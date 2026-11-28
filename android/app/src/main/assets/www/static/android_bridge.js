@@ -1181,9 +1181,22 @@
 
     // Inject Download Quality dropdown before YouTube importing across Create, Instant, and Beta
     window._mobileSelectedImportQuality = window._mobileSelectedImportQuality || '4320';
+    const nativeCreateQuality = document.getElementById('youtubeQuality');
+    if (nativeCreateQuality && !nativeCreateQuality.dataset.mobileSynced) {
+      nativeCreateQuality.dataset.mobileSynced = '1';
+      nativeCreateQuality.value = window._mobileSelectedImportQuality;
+      nativeCreateQuality.addEventListener('change', () => {
+        window._mobileSelectedImportQuality = nativeCreateQuality.value;
+        document.querySelectorAll('.mobile-import-quality-select').forEach(s => { s.value = nativeCreateQuality.value; });
+      });
+    }
     ['youtubeUrl', 'instantYoutubeUrl', 'betaYtUrl'].forEach((inputId) => {
       const ytInput = document.getElementById(inputId);
       if (!ytInput || ytInput.dataset.hasQualitySelect) return;
+      if (inputId === 'youtubeUrl' && document.getElementById('youtubeQuality')) {
+        ytInput.dataset.hasQualitySelect = '1';
+        return;
+      }
       ytInput.dataset.hasQualitySelect = '1';
       const wrap = document.createElement('div');
       wrap.className = 'mobile-import-quality-wrap';

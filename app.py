@@ -2967,6 +2967,299 @@ def upload():
     return jsonify({"job_id": job_id, "filename": safe_name})
 
 
+def _download_youtube_mobile_mechanism(
+    source_url: str,
+    input_dir: Path,
+    max_height: int,
+    ffmpeg_path: str,
+    job_id: str,
+) -> Path | None:
+    """Download YouTube video using the exact mobile InnerTube + chunked Range mechanism:
+    1. Resolve adaptiveFormats via IOS / ANDROID_VR / ANDROID / ANDROID_TESTSUITE InnerTube player API.
+    2. Download video stream first (2 MB chunked Range GETs), then audio stream second.
+    3. Mux video + audio losslessly via FFmpeg (-c copy).
+    4. Fall back to progressive MP4 formats if adaptive streams fail.
+    Returns the final muxed MP4 Path on success, or None to fall back to yt-dlp.
+    """
+    m_vid = re.search(r"(?:v=|/v/|youtu\.be/|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})", source_url)
+    if not m_vid:
+        return None
+    video_id = m_vid.group(1)
+
+    def _fmt_size(n: float | int) -> str:
+        val = float(n)
+        for unit in ("B", "KB", "MB", "GB"):
+            if val < 1024.0:
+                return f"{val:.1f} {unit}"
+            val /= 1024.0
+        return f"{val:.1f} TB"
+
+    def _fmt_eta(sec: float) -> str:
+        eta_val = max(0, int(sec))
+        h, rem = divmod(eta_val, 3600)
+        m, s = divmod(rem, 60)
+        return f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+
+    def _update_job(progress: int, stage: str, detail: str, log_msg: str = "") -> None:
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if not job:
+                return
+            job["progress"] = max(int(job.get("progress", 0)), int(progress))
+            job["progress_indeterminate"] = False
+            job["stage"] = stage
+            job["detail"] = detail
+            if log_msg:
+                job["events"].append({"kind": "log", "message": log_msg})
+
+    def _fetch_player(c_name: str, c_ver: str, c_ua: str) -> dict | None:
+        client_obj: dict[str, Any] = {
+            "clientName": c_name,
+            "clientVersion": c_ver,
+            "hl": "en",
+            "gl": "US",
+        }
+        if c_name == "ANDROID":
+            client_obj["androidSdkVersion"] = 34
+        elif c_name == "IOS":
+            client_obj["deviceMake"] = "Apple"
+            client_obj["deviceModel"] = "iPhone16,2"
+        payload = json.dumps({
+            "videoId": video_id,
+            "context": {"client": client_obj},
+            "contentCheckOk": True,
+            "racyCheckOk": True,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+            data=payload,
+            headers={"User-Agent": c_ua, "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            if isinstance(data, dict) and data.get("streamingData"):
+                return data
+        except Exception:
+            return None
+        return None
+
+    def _download_plain(stream_url: str, target_file: Path, c_ua: str, pct_start: int, pct_span: int, stage_lbl: str) -> bool:
+        try:
+            if target_file.exists():
+                target_file.unlink()
+            req = urllib.request.Request(stream_url, headers={"User-Agent": c_ua}, method="GET")
+            t0 = time.time()
+            last_emit = 0.0
+            offset = 0
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                cl = int(resp.headers.get("Content-Length") or -1)
+                with open(target_file, "wb") as out:
+                    while True:
+                        buf = resp.read(65536)
+                        if not buf:
+                            break
+                        out.write(buf)
+                        offset += len(buf)
+                        now = time.time()
+                        if now - last_emit >= 0.4:
+                            last_emit = now
+                            elapsed = max(0.1, now - t0)
+                            spd = offset / elapsed
+                            if cl > 0:
+                                pct = min(pct_start + pct_span, pct_start + int((offset * pct_span) / cl))
+                                eta = _fmt_eta((cl - offset) / spd) if spd > 0 else "00:00"
+                                _update_job(pct, stage_lbl, f"{stage_lbl} ({_fmt_size(offset)} / {_fmt_size(cl)} · {_fmt_size(spd)}/s · ETA {eta})")
+                            else:
+                                _update_job(pct_start + pct_span // 2, stage_lbl, f"{stage_lbl} ({_fmt_size(offset)} · {_fmt_size(spd)}/s)")
+            return target_file.is_file() and target_file.stat().st_size > 1024
+        except Exception:
+            return False
+
+    def _download_to_file(stream_url: str, target_file: Path, c_ua: str, pct_start: int, pct_span: int, stage_lbl: str) -> bool:
+        if target_file.exists():
+            target_file.unlink()
+        chunk_size = 2 * 1024 * 1024
+        offset = 0
+        total_bytes = -1
+        t0 = time.time()
+        last_emit = 0.0
+        chunked_ok = False
+        try:
+            with open(target_file, "wb") as out:
+                while True:
+                    end_byte = offset + chunk_size - 1
+                    got_bytes = 0
+                    done = False
+                    failed_chunk = False
+                    for attempt in range(4):
+                        got_bytes = 0
+                        failed_chunk = False
+                        chunk_start = offset
+                        buf_chunks: list[bytes] = []
+                        try:
+                            req = urllib.request.Request(
+                                stream_url,
+                                headers={"User-Agent": c_ua, "Range": f"bytes={chunk_start}-{end_byte}"},
+                                method="GET",
+                            )
+                            with urllib.request.urlopen(req, timeout=60) as resp:
+                                code = getattr(resp, "status", 200)
+                                cr = resp.headers.get("Content-Range") or ""
+                                if "/" in cr:
+                                    try:
+                                        total_bytes = int(cr.split("/", 1)[1].strip())
+                                    except ValueError:
+                                        pass
+                                elif total_bytes < 0:
+                                    cl = int(resp.headers.get("Content-Length") or -1)
+                                    if cl > 0:
+                                        total_bytes = cl
+                                while True:
+                                    chunk = resp.read(65536)
+                                    if not chunk:
+                                        break
+                                    buf_chunks.append(chunk)
+                                    got_bytes += len(chunk)
+                                    now = time.time()
+                                    if now - last_emit >= 0.4:
+                                        last_emit = now
+                                        done_bytes = chunk_start + got_bytes
+                                        elapsed = max(0.1, now - t0)
+                                        spd = done_bytes / elapsed
+                                        if total_bytes > 0:
+                                            pct = min(pct_start + pct_span, pct_start + int((done_bytes * pct_span) / total_bytes))
+                                            eta = _fmt_eta((total_bytes - done_bytes) / spd) if spd > 0 else "00:00"
+                                            _update_job(pct, stage_lbl, f"{stage_lbl} ({_fmt_size(done_bytes)} / {_fmt_size(total_bytes)} · {_fmt_size(spd)}/s · ETA {eta})")
+                                        else:
+                                            _update_job(pct_start + pct_span // 2, stage_lbl, f"{stage_lbl} ({_fmt_size(done_bytes)} · {_fmt_size(spd)}/s)")
+                                out.write(b"".join(buf_chunks))
+                                offset = chunk_start + got_bytes
+                                if code == 200 or got_bytes == 0 or (total_bytes > 0 and offset >= total_bytes):
+                                    done = True
+                        except Exception:
+                            failed_chunk = True
+                        if not failed_chunk:
+                            break
+                        time.sleep(0.6 * (attempt + 1))
+                    if failed_chunk:
+                        break
+                    if done:
+                        chunked_ok = True
+                        break
+        except Exception:
+            chunked_ok = False
+        if chunked_ok and target_file.is_file() and target_file.stat().st_size > 1024:
+            return True
+        return _download_plain(stream_url, target_file, c_ua, pct_start, pct_span, stage_lbl)
+
+    _update_job(2, "Connecting to YouTube", f"Resolving mobile HD stream for {video_id}…", f"[Mobile-YT] Resolving InnerTube stream for {video_id}")
+    adaptive_clients = [
+        ("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"),
+        ("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
+        ("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"),
+        ("ANDROID_TESTSUITE", "1.9", "com.google.android.youtube/1.9 (Linux; U; Android 14) gzip"),
+    ]
+
+    dest_file = input_dir / "youtube.mp4"
+    last_player_json: dict | None = None
+    last_player_ua = adaptive_clients[0][2]
+
+    for c_name, c_ver, c_ua in adaptive_clients:
+        p_json = _fetch_player(c_name, c_ver, c_ua)
+        if not p_json:
+            continue
+        if last_player_json is None:
+            last_player_json = p_json
+            last_player_ua = c_ua
+        sd = p_json.get("streamingData") or {}
+        adaptive_formats = sd.get("adaptiveFormats") or []
+
+        best_avc_url, best_avc_h = None, 0
+        best_any_url, best_any_h = None, 0
+        best_aud_url, best_aud_br = None, -1
+
+        for f in adaptive_formats:
+            f_url = f.get("url") or ""
+            if not f_url:
+                continue
+            mime = f.get("mimeType") or ""
+            is_avc = "video/mp4" in mime and "avc1" in mime
+            is_other_mp4 = "video/mp4" in mime and any(c in mime for c in ("av01", "hvc1", "hev1"))
+            if is_avc or is_other_mp4:
+                h = int(f.get("height") or 0)
+                if 1 <= h <= max_height:
+                    if is_avc and h > best_avc_h:
+                        best_avc_h = h
+                        best_avc_url = f_url
+                    if h > best_any_h:
+                        best_any_h = h
+                        best_any_url = f_url
+            elif "audio/mp4" in mime:
+                br = int(f.get("bitrate") or 0)
+                if br >= best_aud_br:
+                    best_aud_br = br
+                    best_aud_url = f_url
+
+        min_h = 360 if max_height <= 480 else 720
+        candidates: list[tuple[str, int]] = []
+        if max_height > 1080 and best_any_url and best_any_h > best_avc_h and best_any_h >= min_h:
+            candidates.append((best_any_url, best_any_h))
+        if best_avc_url and best_avc_h >= min_h:
+            candidates.append((best_avc_url, best_avc_h))
+        if best_any_url and best_any_h >= min_h and best_any_url != best_avc_url and max_height <= 1080:
+            candidates.append((best_any_url, best_any_h))
+        if not candidates and best_any_url:
+            candidates.append((best_any_url, best_any_h))
+
+        if best_aud_url and candidates:
+            for cand_url, cand_h in candidates:
+                tmp_vid = input_dir / "youtube_v.mp4"
+                tmp_aud = input_dir / "youtube_a.m4a"
+                try:
+                    _update_job(5, "Downloading video", f"Starting {cand_h}p video ({c_name})…", f"[Mobile-YT] Downloading {cand_h}p video via {c_name} first, then audio")
+                    v_ok = _download_to_file(cand_url, tmp_vid, c_ua, 5, 65, "Downloading video")
+                    if not v_ok:
+                        continue
+                    _update_job(70, "Downloading audio", "Starting AAC audio track…", f"[Mobile-YT] Video complete ({_fmt_size(tmp_vid.stat().st_size)}); downloading audio")
+                    a_ok = _download_to_file(best_aud_url, tmp_aud, c_ua, 70, 20, "Downloading audio")
+                    if not a_ok:
+                        continue
+                    _update_job(92, "Finalizing download", f"Combining {cand_h}p video & audio…", "[Mobile-YT] Muxing video + audio via FFmpeg (-c copy)")
+                    mux_res = _run_hidden(
+                        [ffmpeg_path, "-y", "-i", str(tmp_vid), "-i", str(tmp_aud), "-c", "copy", "-movflags", "+faststart", str(dest_file)],
+                        capture_output=True, text=True, timeout=300, check=False,
+                    )
+                    if mux_res.returncode == 0 and dest_file.is_file() and dest_file.stat().st_size > 10240:
+                        _update_job(99, "Finalizing download", f"{cand_h}p HD MP4 ready!", f"[Mobile-YT] Complete: {dest_file.name} ({_fmt_size(dest_file.stat().st_size)})")
+                        return dest_file
+                finally:
+                    for p in (tmp_vid, tmp_aud):
+                        try:
+                            if p.exists():
+                                p.unlink()
+                        except OSError:
+                            pass
+
+    # Fallback: progressive combined MP4 from formats
+    if last_player_json:
+        formats = (last_player_json.get("streamingData") or {}).get("formats") or []
+        best_prog_url, best_prog_h = None, -1
+        for f in formats:
+            f_url = f.get("url") or ""
+            mime = f.get("mimeType") or ""
+            h = int(f.get("height") or 0)
+            if f_url and "video/mp4" in mime and h >= best_prog_h and h <= max_height:
+                best_prog_h = h
+                best_prog_url = f_url
+        if best_prog_url:
+            _update_job(10, "Downloading video", f"Downloading {best_prog_h}p MP4…", f"[Mobile-YT] Progressive {best_prog_h}p fallback")
+            if _download_to_file(best_prog_url, dest_file, last_player_ua, 10, 85, "Downloading video"):
+                return dest_file
+    return None
+
+
 @app.post("/api/import-youtube")
 def import_youtube():
     """Start a background yt-dlp download and expose real progress through /api/status."""
@@ -2983,7 +3276,7 @@ def import_youtube():
         max_height = 1080
     max_height = max(360, min(4320, max_height))
     yt_dlp_cmd = _yt_dlp_command()
-    if not yt_dlp_cmd:
+    if not yt_dlp_cmd and not (detected_platform == "youtube" and max_height > 1080):
         return jsonify({"error": "Video import requires yt-dlp. Install the web requirements, then restart Clipify AI."}), 503
 
     job_id = uuid.uuid4().hex[:12]
@@ -2996,7 +3289,8 @@ def import_youtube():
         jobs[job_id] = {
             "id": job_id, "filename": "", "source_url": source_url,
             "status": "downloading", "progress": 0, "stage": f"Connecting to {plat_label}",
-            "detail": "Starting yt-dlp…", "progress_indeterminate": False,
+            "detail": "Resolving 4K mobile stream…" if (detected_platform == "youtube" and max_height > 1080) else "Starting yt-dlp…",
+            "progress_indeterminate": False,
             "events": [], "outputs": [],
         }
 
@@ -3005,196 +3299,208 @@ def import_youtube():
         last_error: str = ""
         try:
             ffmpeg_path = _ffmpeg_path()
-            output_template = str(input_dir / "youtube.%(ext)s")
-            command = [*yt_dlp_cmd, "--no-playlist", "--no-warnings", "--no-simulate", "--newline", "--progress",
-                       "--print", "before_dl:[clip-meta] %(requested_formats.0.filesize,requested_formats.0.filesize_approx)s|%(requested_formats.1.filesize,requested_formats.1.filesize_approx)s",
-                       "--format-sort", f"res:{min(max_height, 2160)},fps,vbr",
-                       "--progress-template", "download:[clip-prog] %(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes|progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
-                       "--restrict-filenames", "--merge-output-format", "mp4/mkv", "--max-filesize", "8G",
-                       "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
-                       "--extractor-retries", "5", "--concurrent-fragments", "4",
-                       "-f", f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={max_height}]+bestaudio/bestvideo[height<={max_height}]/best[height<={max_height}]/best",
-                       "--ffmpeg-location", str(Path(ffmpeg_path).parent)]
-            cookie_candidates = [
-                ROOT / "cookies.txt",
-                USER_DATA_DIR / "cookies.txt",
-                ROOT / "youtube_cookies.txt",
-                USER_DATA_DIR / "youtube_cookies.txt",
-            ]
-            cookie_file = next((str(p) for p in cookie_candidates if p.is_file()), None)
-            if cookie_file:
-                command.extend(["--cookies", cookie_file])
-            node_binary = shutil.which("node") or shutil.which("node.exe")
-            if node_binary:
-                command.extend(["--js-runtimes", f"node:{node_binary}", "--remote-components", "ejs:github"])
-            command.extend(["-o", output_template, source_url])
-            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, encoding="utf-8", errors="replace", bufsize=1,
-                                     creationflags=_hidden_creationflags())
-            assert proc.stdout is not None
+            mobile_mp4: Path | None = None
+            if detected_platform == "youtube" and max_height > 1080:
+                mobile_mp4 = _download_youtube_mobile_mechanism(
+                    source_url, input_dir, max_height, ffmpeg_path, job_id
+                )
 
-            def _fmt_size(n: float | int) -> str:
-                try:
-                    val = float(n)
-                    for unit in ("B", "KB", "MB", "GB"):
-                        if val < 1024.0:
-                            return f"{val:.1f} {unit}"
-                        val /= 1024.0
-                    return f"{val:.1f} TB"
-                except (TypeError, ValueError):
-                    return ""
+            if mobile_mp4 is not None and mobile_mp4.is_file():
+                return_code = 0
+            elif not yt_dlp_cmd:
+                return_code = 1
+                last_error = "Could not resolve direct YouTube stream and yt-dlp is unavailable."
+            else:
+                output_template = str(input_dir / "youtube.%(ext)s")
+                command = [*yt_dlp_cmd, "--no-playlist", "--no-warnings", "--no-simulate", "--newline", "--progress",
+                           "--print", "before_dl:[clip-meta] %(requested_formats.0.filesize,requested_formats.0.filesize_approx)s|%(requested_formats.1.filesize,requested_formats.1.filesize_approx)s",
+                           "--format-sort", f"res:{min(max_height, 2160)},fps,vbr",
+                           "--progress-template", "download:[clip-prog] %(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes|progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
+                           "--restrict-filenames", "--merge-output-format", "mp4/mkv", "--max-filesize", "8G",
+                           "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
+                           "--extractor-retries", "5", "--concurrent-fragments", "4",
+                           "-f", f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={max_height}]+bestaudio/bestvideo[height<={max_height}]/best[height<={max_height}]/best",
+                           "--ffmpeg-location", str(Path(ffmpeg_path).parent)]
+                cookie_candidates = [
+                    ROOT / "cookies.txt",
+                    USER_DATA_DIR / "cookies.txt",
+                    ROOT / "youtube_cookies.txt",
+                    USER_DATA_DIR / "youtube_cookies.txt",
+                ]
+                cookie_file = next((str(p) for p in cookie_candidates if p.is_file()), None)
+                if cookie_file:
+                    command.extend(["--cookies", cookie_file])
+                node_binary = shutil.which("node") or shutil.which("node.exe")
+                if node_binary:
+                    command.extend(["--js-runtimes", f"node:{node_binary}", "--remote-components", "ejs:github"])
+                command.extend(["-o", output_template, source_url])
+                proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                         creationflags=_hidden_creationflags())
+                assert proc.stdout is not None
 
-            stream_count = 0
-            last_dl_bytes = 0.0
-            meta_total_by_stream: dict[int, float] = {}
-            for raw in proc.stdout:
-                line = raw.strip()
-                if not line:
-                    continue
-                with jobs_lock:
-                    job = jobs.get(job_id)
-                    if not job:
-                        return
-                    lower = line.lower()
-                    if "[clip-meta]" in line:
-                        meta_parts = [p.strip().lstrip("~").strip() for p in line.split("[clip-meta]", 1)[1].split("|")]
-                        for idx, mp in enumerate(meta_parts, start=1):
-                            try:
-                                mv = float(mp)
-                                if mv > 0:
-                                    meta_total_by_stream[idx] = mv
-                            except (TypeError, ValueError):
-                                pass
-                    elif "[clip-prog]" in line:
-                        payload = line.split("[clip-prog]", 1)[1].strip()
-                        parts = [p.strip() for p in payload.split("|")]
-                        pct = 0.0
-                        progress_indeterminate = False
-                        pct_m = re.search(r"(\d+(?:\.\d+)?)%", parts[0]) if parts else None
-                        if pct_m:
-                            pct = float(pct_m.group(1))
+                def _fmt_size(n: float | int) -> str:
+                    try:
+                        val = float(n)
+                        for unit in ("B", "KB", "MB", "GB"):
+                            if val < 1024.0:
+                                return f"{val:.1f} {unit}"
+                            val /= 1024.0
+                        return f"{val:.1f} TB"
+                    except (TypeError, ValueError):
+                        return ""
 
-                        def _parse_num(raw_val: str) -> float | None:
-                            cleaned = raw_val.strip().lstrip("~").strip()
-                            if not cleaned or cleaned.upper() in ("NA", "N/A", "NONE", "UNKNOWN"):
-                                return None
-                            try:
-                                return float(cleaned)
-                            except (TypeError, ValueError):
-                                return None
+                stream_count = 0
+                last_dl_bytes = 0.0
+                meta_total_by_stream: dict[int, float] = {}
+                for raw in proc.stdout:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    with jobs_lock:
+                        job = jobs.get(job_id)
+                        if not job:
+                            return
+                        lower = line.lower()
+                        if "[clip-meta]" in line:
+                            meta_parts = [p.strip().lstrip("~").strip() for p in line.split("[clip-meta]", 1)[1].split("|")]
+                            for idx, mp in enumerate(meta_parts, start=1):
+                                try:
+                                    mv = float(mp)
+                                    if mv > 0:
+                                        meta_total_by_stream[idx] = mv
+                                except (TypeError, ValueError):
+                                    pass
+                        elif "[clip-prog]" in line:
+                            payload = line.split("[clip-prog]", 1)[1].strip()
+                            parts = [p.strip() for p in payload.split("|")]
+                            pct = 0.0
+                            progress_indeterminate = False
+                            pct_m = re.search(r"(\d+(?:\.\d+)?)%", parts[0]) if parts else None
+                            if pct_m:
+                                pct = float(pct_m.group(1))
 
-                        info_items: list[str] = []
-                        dl_bytes = _parse_num(parts[1]) if len(parts) >= 2 else None
-                        if dl_bytes is not None and last_dl_bytes > 1024 * 1024 and dl_bytes < last_dl_bytes * 0.4:
-                            stream_count = max(stream_count + 1, 2)
-                        if dl_bytes is not None:
-                            last_dl_bytes = dl_bytes
-                        tot_bytes = _parse_num(parts[2]) if len(parts) >= 3 else None
-                        if (tot_bytes is None or tot_bytes <= 0) and meta_total_by_stream.get(max(1, stream_count)):
-                            tot_bytes = meta_total_by_stream[max(1, stream_count)]
-                        if tot_bytes is not None and dl_bytes is not None and dl_bytes > tot_bytes * 1.05:
-                            tot_bytes = None
-                            meta_total_by_stream.pop(max(1, stream_count), None)
-                            if stream_count <= 1 and job["progress"] >= 80:
-                                job["progress"] = 1
-                        if tot_bytes is not None and dl_bytes is not None and tot_bytes > 0:
-                            pct = min(99.5, (dl_bytes * 100.0) / tot_bytes)
-                        spd = _parse_num(parts[3]) if len(parts) >= 4 else None
-                        eta_raw = _parse_num(parts[4]) if len(parts) >= 5 else None
+                            def _parse_num(raw_val: str) -> float | None:
+                                cleaned = raw_val.strip().lstrip("~").strip()
+                                if not cleaned or cleaned.upper() in ("NA", "N/A", "NONE", "UNKNOWN"):
+                                    return None
+                                try:
+                                    return float(cleaned)
+                                except (TypeError, ValueError):
+                                    return None
 
-                        if dl_bytes is not None and dl_bytes > 0 and tot_bytes is not None and tot_bytes > 0:
-                            info_items.append(f"{_fmt_size(dl_bytes)} / {_fmt_size(tot_bytes)}")
-                        elif dl_bytes is not None and dl_bytes > 0:
-                            info_items.append(_fmt_size(dl_bytes))
-                            if spd is not None and spd > 0 and eta_raw is not None and eta_raw > 0:
-                                pct = min(98.0, max(1.0, (dl_bytes * 100.0) / max(dl_bytes * 1.02, dl_bytes + spd * eta_raw)))
-                                progress_indeterminate = False
-                            elif pct >= 99.0:
-                                pct = 0.0
-                                progress_indeterminate = True
-                            elif eta_raw is not None and eta_raw > 2:
-                                pct = min(pct, 95.0)
+                            info_items: list[str] = []
+                            dl_bytes = _parse_num(parts[1]) if len(parts) >= 2 else None
+                            if dl_bytes is not None and last_dl_bytes > 1024 * 1024 and dl_bytes < last_dl_bytes * 0.4:
+                                stream_count = max(stream_count + 1, 2)
+                            if dl_bytes is not None:
+                                last_dl_bytes = dl_bytes
+                            tot_bytes = _parse_num(parts[2]) if len(parts) >= 3 else None
+                            if (tot_bytes is None or tot_bytes <= 0) and meta_total_by_stream.get(max(1, stream_count)):
+                                tot_bytes = meta_total_by_stream[max(1, stream_count)]
+                            if tot_bytes is not None and dl_bytes is not None and dl_bytes > tot_bytes * 1.05:
+                                tot_bytes = None
+                                meta_total_by_stream.pop(max(1, stream_count), None)
+                                if stream_count <= 1 and job["progress"] >= 80:
+                                    job["progress"] = 1
+                            if tot_bytes is not None and dl_bytes is not None and tot_bytes > 0:
+                                pct = min(99.5, (dl_bytes * 100.0) / tot_bytes)
+                            spd = _parse_num(parts[3]) if len(parts) >= 4 else None
+                            eta_raw = _parse_num(parts[4]) if len(parts) >= 5 else None
 
-                        if spd is not None and spd > 0:
-                            info_items.append(f"{_fmt_size(spd)}/s")
+                            if dl_bytes is not None and dl_bytes > 0 and tot_bytes is not None and tot_bytes > 0:
+                                info_items.append(f"{_fmt_size(dl_bytes)} / {_fmt_size(tot_bytes)}")
+                            elif dl_bytes is not None and dl_bytes > 0:
+                                info_items.append(_fmt_size(dl_bytes))
+                                if spd is not None and spd > 0 and eta_raw is not None and eta_raw > 0:
+                                    pct = min(98.0, max(1.0, (dl_bytes * 100.0) / max(dl_bytes * 1.02, dl_bytes + spd * eta_raw)))
+                                    progress_indeterminate = False
+                                elif pct >= 99.0:
+                                    pct = 0.0
+                                    progress_indeterminate = True
+                                elif eta_raw is not None and eta_raw > 2:
+                                    pct = min(pct, 95.0)
 
-                        if eta_raw is not None and eta_raw >= 0:
-                            eta_val = int(eta_raw)
-                            h, rem = divmod(eta_val, 3600)
-                            m, s = divmod(rem, 60)
-                            info_items.append(f"ETA {h}:{m:02d}:{s:02d}" if h > 0 else f"ETA {m:02d}:{s:02d}")
+                            if spd is not None and spd > 0:
+                                info_items.append(f"{_fmt_size(spd)}/s")
 
-                        if stream_count <= 1:
-                            scaled = int(min(85, max(1, pct * 0.85)))
-                            stage_lbl = "Downloading video"
-                            job["progress"] = max(job["progress"], scaled)
-                        else:
-                            scaled = int(min(96, max(86, 85 + pct * 0.11)))
-                            stage_lbl = "Downloading audio"
-                            job["progress"] = max(job["progress"], scaled)
+                            if eta_raw is not None and eta_raw >= 0:
+                                eta_val = int(eta_raw)
+                                h, rem = divmod(eta_val, 3600)
+                                m, s = divmod(rem, 60)
+                                info_items.append(f"ETA {h}:{m:02d}:{s:02d}" if h > 0 else f"ETA {m:02d}:{s:02d}")
 
-                        job["progress_indeterminate"] = progress_indeterminate
-                        job["stage"] = stage_lbl
-                        summary_info = " · ".join(info_items)
-                        extra = f" ({summary_info})" if info_items else f" ({pct:.1f}%)"
-                        job["detail"] = f"{stage_lbl}{extra}"
-
-                    elif "destination:" in lower:
-                        stream_count += 1
-                        dest_file = line.split(":", 1)[1].strip() if ":" in line else line
-                        dest_name = Path(dest_file).name
-                        if stream_count <= 1:
-                            job["progress"] = max(job["progress"], 1)
-                            job["stage"] = "Downloading video"
-                            job["detail"] = f"Connecting video stream ({dest_name})…"
-                        else:
-                            job["progress"] = max(job["progress"], 85)
-                            job["stage"] = "Downloading audio"
-                            job["detail"] = f"Connecting audio stream ({dest_name})…"
-
-                    elif "[merger]" in lower or "merging" in lower:
-                        job["progress"] = max(job["progress"], 97)
-                        job["progress_indeterminate"] = False
-                        job["stage"] = "Finalizing download"
-                        job["detail"] = "Merging video and audio streams…"
-
-                    elif "[download]" in line and "%" in line:
-                        pct_m = re.search(r"(\d+(?:\.\d+)?)%", line)
-                        if pct_m:
-                            pct = float(pct_m.group(1))
                             if stream_count <= 1:
                                 scaled = int(min(85, max(1, pct * 0.85)))
+                                stage_lbl = "Downloading video"
+                                job["progress"] = max(job["progress"], scaled)
                             else:
-                                scaled = int(min(96, max(85, 85 + pct * 0.11)))
-                            job["progress"] = max(job["progress"], scaled)
-                        job["detail"] = line
+                                scaled = int(min(96, max(86, 85 + pct * 0.11)))
+                                stage_lbl = "Downloading audio"
+                                job["progress"] = max(job["progress"], scaled)
 
-                    job["events"].append({"kind": "log", "message": line})
-            return_code = proc.wait()
+                            job["progress_indeterminate"] = progress_indeterminate
+                            job["stage"] = stage_lbl
+                            summary_info = " · ".join(info_items)
+                            extra = f" ({summary_info})" if info_items else f" ({pct:.1f}%)"
+                            job["detail"] = f"{stage_lbl}{extra}"
 
-            # If YouTube triggered bot verification and no cookies.txt was provided, retry with browser cookies / android_vr client
-            bot_hit = False
-            with jobs_lock:
-                for ev in reversed(jobs.get(job_id, {}).get("events", [])[-25:]):
-                    msg_low = str(ev.get("message", "")).lower()
-                    if "not a bot" in msg_low or "sign in to confirm" in msg_low:
-                        bot_hit = True
-                        break
-            if return_code != 0 and bot_hit and not cookie_file:
-                retry_profiles = [
-                    (["--cookies-from-browser", "edge"], "Retrying with Edge session…"),
-                    (["--cookies-from-browser", "chrome"], "Retrying with Chrome session…"),
-                    (["--extractor-args", "youtube:player_client=android_vr,tv_embedded"], "Retrying with alternate YouTube client…"),
-                ]
-                for extra_flags, status_msg in retry_profiles:
-                    with jobs_lock:
-                        if job_id in jobs:
-                            jobs[job_id].update(stage="Bypassing bot check", detail=status_msg)
-                    retry_cmd = [*command[:-1], *extra_flags, source_url]
-                    r_proc = _run_hidden(retry_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
-                    if r_proc.returncode == 0:
-                        return_code = 0
-                        break
+                        elif "destination:" in lower:
+                            stream_count += 1
+                            dest_file = line.split(":", 1)[1].strip() if ":" in line else line
+                            dest_name = Path(dest_file).name
+                            if stream_count <= 1:
+                                job["progress"] = max(job["progress"], 1)
+                                job["stage"] = "Downloading video"
+                                job["detail"] = f"Connecting video stream ({dest_name})…"
+                            else:
+                                job["progress"] = max(job["progress"], 85)
+                                job["stage"] = "Downloading audio"
+                                job["detail"] = f"Connecting audio stream ({dest_name})…"
+
+                        elif "[merger]" in lower or "merging" in lower:
+                            job["progress"] = max(job["progress"], 97)
+                            job["progress_indeterminate"] = False
+                            job["stage"] = "Finalizing download"
+                            job["detail"] = "Merging video and audio streams…"
+
+                        elif "[download]" in line and "%" in line:
+                            pct_m = re.search(r"(\d+(?:\.\d+)?)%", line)
+                            if pct_m:
+                                pct = float(pct_m.group(1))
+                                if stream_count <= 1:
+                                    scaled = int(min(85, max(1, pct * 0.85)))
+                                else:
+                                    scaled = int(min(96, max(85, 85 + pct * 0.11)))
+                                job["progress"] = max(job["progress"], scaled)
+                            job["detail"] = line
+
+                        job["events"].append({"kind": "log", "message": line})
+                return_code = proc.wait()
+
+                # If YouTube triggered bot verification and no cookies.txt was provided, retry with browser cookies / android_vr client
+                bot_hit = False
+                with jobs_lock:
+                    for ev in reversed(jobs.get(job_id, {}).get("events", [])[-25:]):
+                        msg_low = str(ev.get("message", "")).lower()
+                        if "not a bot" in msg_low or "sign in to confirm" in msg_low:
+                            bot_hit = True
+                            break
+                if return_code != 0 and bot_hit and not cookie_file:
+                    retry_profiles = [
+                        (["--cookies-from-browser", "edge"], "Retrying with Edge session…"),
+                        (["--cookies-from-browser", "chrome"], "Retrying with Chrome session…"),
+                        (["--extractor-args", "youtube:player_client=android_vr,tv_embedded"], "Retrying with alternate YouTube client…"),
+                    ]
+                    for extra_flags, status_msg in retry_profiles:
+                        with jobs_lock:
+                            if job_id in jobs:
+                                jobs[job_id].update(stage="Bypassing bot check", detail=status_msg)
+                        retry_cmd = [*command[:-1], *extra_flags, source_url]
+                        r_proc = _run_hidden(retry_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
+                        if r_proc.returncode == 0:
+                            return_code = 0
+                            break
 
             videos = []
             video_only_candidates = []

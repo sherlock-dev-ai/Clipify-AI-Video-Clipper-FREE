@@ -227,10 +227,11 @@ async function importYouTube() {
   if (bar) bar.style.width = '0%';
 
   try {
+    const qualityVal = parseInt($('#youtubeQuality')?.value || '4320', 10) || 4320;
     const r = await fetch('/api/import-youtube', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url })
+      body: JSON.stringify({ url, quality: qualityVal })
     });
 
     const d = await safeJson(r, 'Could not start YouTube import.');

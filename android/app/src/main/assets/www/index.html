@@ -515,7 +515,13 @@
                 <div class="youtube-input-row"><input id="youtubeUrl" name="youtube_url_no_autofill" type="url"
                     inputmode="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" autocorrect="off"
                     autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
-                    data-form-type="other"><button class="ghost" type="button" id="youtubeImport">Import video</button>
+                    data-form-type="other"><select id="youtubeQuality" class="youtube-quality-select"
+                    aria-label="Import Video Quality">
+                    <option value="4320" selected>Best Available (4K / 1080p)</option>
+                    <option value="1080">1080p Full HD</option>
+                    <option value="720">720p HD</option>
+                    <option value="480">480p / 360p Fast</option>
+                  </select><button class="ghost" type="button" id="youtubeImport">Import video</button>
                 </div><small id="youtubeStatus" class="source-status" aria-live="polite"></small>
                 <div class="youtube-progress" id="youtubeProgress" hidden>
                   <div class="youtube-progress-track">

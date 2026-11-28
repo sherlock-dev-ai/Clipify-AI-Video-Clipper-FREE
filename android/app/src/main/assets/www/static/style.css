@@ -1868,12 +1868,27 @@ button {
 
 .youtube-input-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 8px;
 }
 
 .youtube-input-row input {
   flex: 1;
+  min-width: 180px;
+}
+
+.youtube-quality-select {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0c0c0f;
+  color: #fff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 40px;
 }
 
 .youtube-progress {
@@ -1894,6 +1909,27 @@ button {
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--warm), #f7dba8);
+}
+
+.youtube-progress-track.indeterminate .youtube-progress-bar {
+  width: 35%;
+  animation: youtube-progress-indeterminate 1.4s linear infinite;
+}
+
+@keyframes youtube-progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .youtube-progress-track.indeterminate .youtube-progress-bar {
+    animation: none;
+    transform: translateX(90%);
+  }
 }
 
 input,

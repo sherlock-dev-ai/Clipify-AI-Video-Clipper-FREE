@@ -6033,28 +6033,47 @@ def updater_apply():
                 "    wlog(f'Restart error: {exc}')\n"
             )
             helper_script.write_text(helper_code, encoding="utf-8")
-            base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-            breakaway = 0x01000000
+            wmi_launched = False
             try:
-                subprocess.Popen(
-                    [py_exe, str(helper_script)],
-                    cwd=str(ROOT),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    close_fds=True,
-                    creationflags=base_flags | breakaway,
+                cmd_str = f'"{py_exe}" "{helper_script}"'.replace("'", "''")
+                cwd_str = str(ROOT).replace("'", "''")
+                wmi_ps = (
+                    f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+                    f"-Arguments @{{ CommandLine = '{cmd_str}'; CurrentDirectory = '{cwd_str}' }}; "
+                    f"if ($r.ReturnValue -ne 0) {{ throw ('WMI ' + $r.ReturnValue) }}"
                 )
-            except OSError:
-                subprocess.Popen(
-                    [py_exe, str(helper_script)],
-                    cwd=str(ROOT),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    close_fds=True,
-                    creationflags=base_flags,
+                wmi_res = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", wmi_ps],
+                    capture_output=True, text=True, timeout=8, check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
                 )
+                wmi_launched = (wmi_res.returncode == 0)
+            except Exception:
+                wmi_launched = False
+
+            if not wmi_launched:
+                base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                breakaway = 0x01000000
+                try:
+                    subprocess.Popen(
+                        [py_exe, str(helper_script)],
+                        cwd=str(ROOT),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        close_fds=True,
+                        creationflags=base_flags | breakaway,
+                    )
+                except OSError:
+                    subprocess.Popen(
+                        [py_exe, str(helper_script)],
+                        cwd=str(ROOT),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        close_fds=True,
+                        creationflags=base_flags,
+                    )
         except Exception:
             pass
         finally:

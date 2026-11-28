@@ -5999,46 +5999,62 @@ def updater_apply():
         import time
         time.sleep(0.35)
         try:
-            # Never combine DETACHED_PROCESS with CREATE_NO_WINDOW on Windows (invalid flag combo).
-            spawn_flags = (
-                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-                | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            )
+            runtime_pyw = ROOT / "runtime" / "Scripts" / "pythonw.exe"
             runtime_py = ROOT / "runtime" / "Scripts" / "python.exe"
             py_exe = str(runtime_py) if runtime_py.is_file() else sys.executable
-            app_exe = ROOT / "Clipify AI.exe"
-            target_args = [str(app_exe)] if app_exe.is_file() else [py_exe, str(ROOT / "app.py")]
+            py_launch = str(runtime_pyw) if runtime_pyw.is_file() else py_exe
+            target_args = [py_launch, str(ROOT / "app.py")]
             log_path = str(ROOT / "updater_restart.log")
+            helper_script = ROOT / "_updater_restart.py"
             helper_code = (
                 "import os, socket, subprocess, time\n"
-                "time.sleep(0.3)\n"
-                "for _ in range(75):\n"
+                f"log_path = {repr(log_path)}\n"
+                "def wlog(msg):\n"
+                "    try:\n"
+                "        with open(log_path, 'a', encoding='utf-8') as f: f.write(msg + '\\n')\n"
+                "    except Exception: pass\n"
+                "wlog('Helper started, waiting for port 5000 to close...')\n"
+                "for _ in range(60):\n"
                 "    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n"
                 "        s.settimeout(0.2)\n"
                 "        if s.connect_ex(('127.0.0.1', 5000)) != 0:\n"
                 "            break\n"
                 "    time.sleep(0.2)\n"
-                "time.sleep(0.3)\n"
+                "time.sleep(0.4)\n"
                 "env = os.environ.copy()\n"
                 "env['CLIPPEDAI_NO_BROWSER'] = '1'\n"
+                "flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x200) | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)\n"
                 "try:\n"
-                f"    with open({repr(log_path)}, 'ab') as lf:\n"
-                f"        subprocess.Popen({repr(target_args)}, cwd={repr(str(ROOT))}, env=env, "
-                "stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, "
-                f"close_fds=True, creationflags={spawn_flags})\n"
+                "    with open(log_path, 'ab') as lf:\n"
+                f"        p = subprocess.Popen({repr(target_args)}, cwd={repr(str(ROOT))}, env=env, "
+                "stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True, creationflags=flags)\n"
+                "    wlog(f'Spawned new server pid={p.pid}')\n"
                 "except Exception as exc:\n"
-                f"    with open({repr(log_path)}, 'a', encoding='utf-8') as lf:\n"
-                "        lf.write(f'Restart error: {exc}\\n')\n"
+                "    wlog(f'Restart error: {exc}')\n"
             )
-            subprocess.Popen(
-                [py_exe, "-c", helper_code],
-                cwd=str(ROOT),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                close_fds=True,
-                creationflags=spawn_flags,
-            )
+            helper_script.write_text(helper_code, encoding="utf-8")
+            base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            breakaway = 0x01000000
+            try:
+                subprocess.Popen(
+                    [py_exe, str(helper_script)],
+                    cwd=str(ROOT),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    creationflags=base_flags | breakaway,
+                )
+            except OSError:
+                subprocess.Popen(
+                    [py_exe, str(helper_script)],
+                    cwd=str(ROOT),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    creationflags=base_flags,
+                )
         except Exception:
             pass
         finally:

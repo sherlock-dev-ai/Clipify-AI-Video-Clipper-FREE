@@ -6149,6 +6149,15 @@ def updater_apply():
                 updated_count += 1
 
         tf_path.unlink(missing_ok=True)
+        # Remove legacy top-level platform/ directory from older installs that shadows stdlib platform.py
+        legacy_platform_dir = ROOT / "platform"
+        if legacy_platform_dir.is_dir():
+            shutil.rmtree(legacy_platform_dir, ignore_errors=True)
+        try:
+            _v_data_new = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
+            _sync_windows_uninstall_registry(str(_v_data_new.get("version", APP_VERSION)))
+        except Exception:
+            pass
         threading.Thread(target=_delayed_restart, daemon=True).start()
 
         return jsonify({

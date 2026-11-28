@@ -18,6 +18,19 @@ import statistics
 import subprocess
 import sys
 try:
+    import importlib.util as _ilu
+    import platform as _plat_chk
+    if not hasattr(_plat_chk, "machine"):
+        _stdlib_plat = os.path.join(os.path.dirname(os.__file__), "platform.py")
+        if os.path.isfile(_stdlib_plat):
+            _spec = _ilu.spec_from_file_location("platform", _stdlib_plat)
+            if _spec and _spec.loader:
+                _mod = _ilu.module_from_spec(_spec)
+                sys.modules["platform"] = _mod
+                _spec.loader.exec_module(_mod)
+except Exception:
+    pass
+try:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
     if hasattr(sys.stderr, "reconfigure"):

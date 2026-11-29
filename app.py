@@ -5030,6 +5030,7 @@ def publish_short():
     return jsonify(res)
 
 @app.get("/api/status/<job_id>")
+@app.get("/api/job/<job_id>")
 def status(job_id: str):
     with jobs_lock:
         job = jobs.get(job_id)

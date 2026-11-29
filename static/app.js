@@ -4450,7 +4450,7 @@ function initBetaTestingSection() {
 
   async function loadBetaOutputs(jobId) {
     try {
-      const res = await fetch(`/api/job/${jobId}`);
+      const res = await fetch(`/api/status/${jobId}`, { cache: 'no-store' });
       const data = await res.json();
       const outputs = data.outputs || [];
       if (!outputs.length) {

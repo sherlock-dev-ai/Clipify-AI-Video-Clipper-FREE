@@ -2161,8 +2161,16 @@ def create_transcriber(model_size: str) -> "Transcriber":
             return original_load_model(*args, **kwargs)
         except Exception as exc:
             err_msg = str(exc).lower()
-            if "out of memory" in err_msg or "failed to allocate" in err_msg or "cuda" in err_msg:
-                print(f"  [WhisperX] Memory error on CUDA ({exc}), retrying with CPU and int8...")
+            if (
+                "out of memory" in err_msg
+                or "failed to allocate" in err_msg
+                or "cuda" in err_msg
+                or "cublas" in err_msg
+                or "cudnn" in err_msg
+                or "cannot be loaded" in err_msg
+                or ".dll" in err_msg
+            ):
+                print(f"  [WhisperX] CUDA/DLL error ({exc}), retrying with CPU and int8...")
                 kwargs["device"] = "cpu"
                 kwargs["compute_type"] = "int8"
                 kwargs["local_files_only"] = True
@@ -7073,13 +7081,37 @@ def process_single_video(
                 save_transcription(transcription, save_p)
                 print(f"  [Transcribe] Cached existing transcription: {os.path.basename(save_p)}")
         if transcription is None:
-            transcriber = create_transcriber(
-                model_size=os.getenv("TRANSCRIPTION_MODEL", TRANSCRIPTION_MODEL)
-            )
-            print(
-                f" [Transcribe] Running WhisperX (model={os.getenv('TRANSCRIPTION_MODEL', TRANSCRIPTION_MODEL)})..."
-            )
-            transcription = transcribe_with_progress(input_path, transcriber)
+            model_sz = os.getenv("TRANSCRIPTION_MODEL", TRANSCRIPTION_MODEL)
+            try:
+                transcriber = create_transcriber(model_size=model_sz)
+                print(f" [Transcribe] Running WhisperX (model={model_sz})...")
+                transcription = transcribe_with_progress(input_path, transcriber)
+            except Exception as tx_err:
+                tx_low = str(tx_err).lower()
+                is_cuda_dll_err = any(
+                    tok in tx_low
+                    for tok in ("cublas", "cudnn", "cuda", "cannot be loaded", ".dll", "out of memory", "failed to allocate")
+                )
+                if is_cuda_dll_err and os.getenv("WHISPERX_DEVICE", "").lower() != "cpu":
+                    print(f"  [Transcribe] CUDA/cuBLAS unavailable ({tx_err}); falling back to CPU (int8) so captions still generate...")
+                    prev_dev = os.environ.get("WHISPERX_DEVICE")
+                    prev_ct = os.environ.get("WHISPERX_COMPUTE_TYPE")
+                    os.environ["WHISPERX_DEVICE"] = "cpu"
+                    os.environ["WHISPERX_COMPUTE_TYPE"] = "int8"
+                    try:
+                        transcriber = create_transcriber(model_size=model_sz)
+                        transcription = transcribe_with_progress(input_path, transcriber)
+                    finally:
+                        if prev_dev is None:
+                            os.environ.pop("WHISPERX_DEVICE", None)
+                        else:
+                            os.environ["WHISPERX_DEVICE"] = prev_dev
+                        if prev_ct is None:
+                            os.environ.pop("WHISPERX_COMPUTE_TYPE", None)
+                        else:
+                            os.environ["WHISPERX_COMPUTE_TYPE"] = prev_ct
+                else:
+                    raise
             transcriber = None
             if RESOURCE_MANAGER:
                 RESOURCE_MANAGER.release_gpu_memory()

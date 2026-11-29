@@ -2502,18 +2502,15 @@ def _wrap_caption_words(words: List[Dict], max_width: int = 900, font_size: int 
 
 
 def _caption_line_text(words: List[Dict], active_idx: Optional[int] = None, accent_code: str = "&H0000FFFF&") -> str:
-    """Build one ASS caption line with stable layout and high-contrast styling."""
+    """Build one ASS caption line highlighting only the currently spoken word."""
     parts = []
     for i, w in enumerate(words):
         raw = _ass_encode_text(str(w.get("word", "")).strip())
         if not raw:
             continue
-        important = _is_important_word(str(w.get("word", "")))
         if i == active_idx:
             # Active word: accent color + heavy outline
             parts.append(f"{{\\c{accent_code}\\3c&H000000&\\bord6}}" + raw + "{\\rBase}")
-        elif important:
-            parts.append(f"{{\\c{accent_code}}}" + raw + "{\\rBase}")
         else:
             parts.append(raw)
     return " ".join(parts)

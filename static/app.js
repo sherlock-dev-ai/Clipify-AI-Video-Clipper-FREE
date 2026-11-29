@@ -4287,6 +4287,7 @@ function initBetaTestingSection() {
           situational_cues: captionsEnabled && ($('#betaSituationalCues')?.checked ?? true),
           caption_preset: $('#betaCaptionPreset')?.value || 'center_seam',
           caption_accent: $('#betaCaptionAccent')?.value || 'gold_yellow',
+          upscale_quality: $('#upscaleQuality')?.value || 'ultra',
         };
 
         const splitRatioVal = parseInt($('#betaSplitRatio')?.value || 50);
@@ -4313,6 +4314,7 @@ function initBetaTestingSection() {
           situational_cues: captionsEnabled && ($('#betaSituationalCues')?.checked ?? true),
           caption_preset: $('#betaCaptionPreset')?.value || 'center_seam',
           caption_accent: $('#betaCaptionAccent')?.value || 'gold_yellow',
+          upscale_quality: $('#upscaleQuality')?.value || 'ultra',
         };
 
         if (window.captionPlaygroundState) {

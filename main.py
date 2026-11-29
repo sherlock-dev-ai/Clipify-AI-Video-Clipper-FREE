@@ -522,6 +522,22 @@ def _patch_whisper_tokenizer() -> None:
                     kw["device"] = "cpu"
                 return orig_lam(language_code, *a, **kw)
             whisperx.load_align_model = safe_load_align_model
+        if hasattr(whisperx, "align") and not getattr(whisperx, "_clipify_safe_align_patched", False):
+            orig_wx_align = whisperx.align
+            def safe_wx_align(transcript, model, align_model_metadata, audio, device, *a, **kw):
+                res = orig_wx_align(transcript, model, align_model_metadata, audio, device, *a, **kw)
+                if isinstance(res, dict):
+                    segs = res.get("segments")
+                    if isinstance(segs, list):
+                        for seg in segs:
+                            if isinstance(seg, dict) and not seg.get("chars"):
+                                txt = str(seg.get("text") or " ")
+                                st = float(seg.get("start") or 0.0)
+                                en = float(seg.get("end") or st)
+                                seg["chars"] = [{"char": ch, "start": st, "end": en} for ch in (txt or " ")]
+                return res
+            whisperx.align = safe_wx_align
+            whisperx._clipify_safe_align_patched = True
     except Exception:
         pass
 
@@ -536,7 +552,14 @@ def _patch_whisper_tokenizer() -> None:
                     return orig_transcribe(self, audio_file_path, iso6391_lang_code=iso6391_lang_code, batch_size=batch_size)
                 except Exception as t_err:
                     err_msg = str(t_err).lower()
-                    if "no active speech" in err_msg or "nospeech" in err_msg or "no usable character timestamps" in err_msg or "no segments" in err_msg or "no audio stream" in err_msg:
+                    if (
+                        "no active speech" in err_msg
+                        or "nospeech" in err_msg
+                        or "no usable character timestamps" in err_msg
+                        or "no segments" in err_msg
+                        or "no audio stream" in err_msg
+                        or err_msg.strip("'\" ") == "chars"
+                    ):
                         print(f"  [Transcribe] Notice: Media contains no active speech ({type(t_err).__name__}). Using fallback timeline transcription.")
                         from clipsai.transcribe.transcription import Transcription
                         import datetime
@@ -609,6 +632,24 @@ def _ensure_nltk_punkt() -> bool:
         pass
     try:
         nltk.download("punkt_tab", quiet=True, raise_on_error=False)
+    except Exception:
+        pass
+    try:
+        import nltk.tokenize as _ntok
+        if not getattr(_ntok, "_clipify_safe_sent_patched", False):
+            _orig_sent_tok = _ntok.sent_tokenize
+            def _safe_sent_tokenize(text, language="english"):
+                try:
+                    return _orig_sent_tok(text, language=language)
+                except LookupError:
+                    cleaned = str(text or "").strip()
+                    if not cleaned:
+                        return []
+                    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", cleaned) if p.strip()]
+                    return parts or [cleaned]
+            _ntok.sent_tokenize = _safe_sent_tokenize
+            nltk.sent_tokenize = _safe_sent_tokenize
+            _ntok._clipify_safe_sent_patched = True
     except Exception:
         pass
     return _nltk_resource_available(nltk.data, punkt_resources)
@@ -843,15 +884,45 @@ def _scale_filter(w: int | str, h: int | str, force_original_aspect_ratio: str |
         parts.append(prof["unsharp"])
     return ",".join(parts)
 
+_HW_ENC_PROBE_CACHE: dict[str, bool] = {}
+
+def _is_ffmpeg_hw_encoder_usable(enc_name: str) -> bool:
+    if enc_name in _HW_ENC_PROBE_CACHE:
+        return _HW_ENC_PROBE_CACHE[enc_name]
+    ok = False
+    try:
+        probe = _run_hidden(
+            [
+                FFMPEG_BIN, "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+                "-c:v", enc_name, "-f", "null", "-",
+            ],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        ok = (probe.returncode == 0)
+        if not ok:
+            print(f"  [Encoder] Hardware encoder {enc_name} unavailable ({(probe.stderr or '').strip()[:120]}); using libx264.")
+    except Exception:
+        ok = False
+    _HW_ENC_PROBE_CACHE[enc_name] = ok
+    return ok
+
+
 def _video_encode_args(quality_override: str | None = None) -> list[str]:
     prof = get_upscale_profile(quality_override)
     try:
         from clipify.platform.gpu_manager import get_ffmpeg_video_encoder_flags
-        return get_ffmpeg_video_encoder_flags(
+        flags = get_ffmpeg_video_encoder_flags(
             bitrate=prof["video_bitrate"],
             preset=prof["preset"],
             crf=int(prof["crf"]),
         )
+        if "-c:v" in flags:
+            idx = flags.index("-c:v")
+            if idx + 1 < len(flags) and flags[idx + 1] in ("h264_nvenc", "h264_qsv"):
+                if not _is_ffmpeg_hw_encoder_usable(flags[idx + 1]):
+                    raise RuntimeError("hw encoder probe failed")
+        return flags
     except Exception:
         return [
             "-c:v", "libx264",

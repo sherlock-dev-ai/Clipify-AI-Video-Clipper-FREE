@@ -193,6 +193,36 @@ def apply_gpu_selection(gpu_id: str) -> Dict[str, Any]:
     return chosen
 
 
+_ENCODER_PROBE_CACHE: Dict[str, bool] = {}
+
+
+def _is_ffmpeg_encoder_usable(encoder_name: str) -> bool:
+    """Probe whether FFmpeg can actually initialize a hardware encoder on this machine."""
+    if encoder_name in _ENCODER_PROBE_CACHE:
+        return _ENCODER_PROBE_CACHE[encoder_name]
+    try:
+        ffmpeg_bin = "ffmpeg"
+        for cand in [
+            Path(__file__).resolve().parents[2] / "tools" / "ffmpeg" / "ffmpeg-9.0.1-essentials_build" / "bin" / "ffmpeg.exe",
+            Path(__file__).resolve().parents[2] / "ffmpeg.exe",
+        ]:
+            if cand.is_file():
+                ffmpeg_bin = str(cand)
+                break
+        kwargs: Dict[str, Any] = {"capture_output": True, "timeout": 8}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(
+            [ffmpeg_bin, "-v", "error", "-f", "lavfi", "-i", "color=black:s=256x256:d=0.1", "-c:v", encoder_name, "-f", "null", "-"],
+            **kwargs,
+        )
+        ok = (res.returncode == 0)
+    except Exception:
+        ok = False
+    _ENCODER_PROBE_CACHE[encoder_name] = ok
+    return ok
+
+
 def get_ffmpeg_video_encoder_flags(bitrate: str = "12M", preset: str = "fast", crf: int = 18) -> List[str]:
     """Return the optimal FFmpeg encoding flags according to user's selected GPU."""
     active_id = get_active_gpu_id()
@@ -200,7 +230,7 @@ def get_ffmpeg_video_encoder_flags(bitrate: str = "12M", preset: str = "fast", c
     active_gpu = next((g for g in all_gpus if g["id"] == active_id), None)
     vendor = active_gpu.get("vendor", "cpu") if active_gpu else "cpu"
 
-    if vendor == "nvidia":
+    if vendor == "nvidia" and _is_ffmpeg_encoder_usable("h264_nvenc"):
         # Hardware NVENC on discrete NVIDIA GPU
         return [
             "-c:v", "h264_nvenc",
@@ -211,7 +241,7 @@ def get_ffmpeg_video_encoder_flags(bitrate: str = "12M", preset: str = "fast", c
             "-bufsize", "30M",
             "-pix_fmt", "yuv420p"
         ]
-    elif vendor == "intel":
+    elif vendor == "intel" and _is_ffmpeg_encoder_usable("h264_qsv"):
         # Hardware Quick Sync Video on Intel Integrated GPU
         return [
             "-c:v", "h264_qsv",

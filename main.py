@@ -812,10 +812,19 @@ WATERMARK_TEXT_Y = max(0.0, min(100.0, float(os.getenv("CLIPPEDAI_WATERMARK_TEXT
 PREMIUM_CAPTIONS = os.getenv("CLIPPEDAI_PREMIUM_CAPTIONS", "1").strip().lower() in {"1", "true", "yes", "on"}
 SITUATIONAL_CUES = os.getenv("CLIPPEDAI_SITUATIONAL_CUES", "1").strip().lower() in {"1", "true", "yes", "on"}
 CAPTION_PRESET = os.getenv("CLIPPEDAI_CAPTION_PRESET", "auto").strip().lower()
-CAPTION_ACCENT = os.getenv("CLIPPEDAI_CAPTION_ACCENT", "gold_yellow").strip().lower()
+CAPTION_ACCENT = os.getenv("CLIPPEDAI_CAPTION_ACCENT", "dynamic").strip().lower()
 CAPTION_MARGIN_V = int(os.getenv("CLIPPEDAI_CAPTION_MARGIN_V", "920" if (os.getenv("CLIPPEDAI_GAMING_SPLIT", "1") == "1" or SPLIT_SCREEN) else "300"))
 
+DYNAMIC_ACCENT_PALETTE = [
+    "&H0048FF5C&",  # Vibrant Green
+    "&H0000E6FF&",  # Warm Yellow
+    "&H004444FF&",  # Punchy Red
+    "&H00FFCC33&",  # Electric Sky Blue
+]
+
 ACCENT_COLOR_MAP = {
+    "dynamic": "&H0048FF5C&",
+    "multicolor": "&H0048FF5C&",
     "gold_yellow": "&H0000FFFF&",
     "lime_green": "&H0000FF7F&",
     "cyan_sky": "&H00FFD700&",
@@ -2572,16 +2581,22 @@ def _wrap_caption_words(words: List[Dict], max_width: int = 900, font_size: int 
     return [words[:mid], words[mid:]]
 
 
-def _caption_line_text(words: List[Dict], active_idx: Optional[int] = None, accent_code: str = "&H0000FFFF&") -> str:
-    """Build one ASS caption line highlighting only the currently spoken word."""
+def _caption_line_text(
+    words: List[Dict],
+    active_idx: Optional[int] = None,
+    accent_code: str = "&H0000FFFF&",
+    active_scale: int = 116,
+) -> str:
+    """Build one ASS caption line highlighting only the currently spoken word with color + subtle scale pop."""
     parts = []
     for i, w in enumerate(words):
         raw = _ass_encode_text(str(w.get("word", "")).strip())
         if not raw:
             continue
         if i == active_idx:
-            # Active word: accent color + heavy outline
-            parts.append(f"{{\\c{accent_code}\\3c&H000000&\\bord6}}" + raw + "{\\rBase}")
+            # Active spoken word: vibrant accent color + slightly larger scale + heavy outline
+            scale_tag = f"\\fscx{active_scale}\\fscy{active_scale}" if active_scale and active_scale != 100 else ""
+            parts.append(f"{{\\c{accent_code}{scale_tag}\\3c&H000000&\\bord7}}" + raw + "{\\rBase}")
         else:
             parts.append(raw)
     return " ".join(parts)
@@ -2739,7 +2754,8 @@ def create_animated_subtitles(video_path, transcription, clip, output_path):
                     color_tag = f"{{\\c{cue_color}}}"
                     f.write(_dialogue_line(ass_time(cue["start_time"]), ass_time(cue["end_time"]), "SituationalCue", 1, cue_pop + color_tag + cue["text"]))
 
-            for beat in beats:
+            use_dynamic_palette = CAPTION_ACCENT in ("dynamic", "multicolor", "viral_mix")
+            for beat_idx, beat in enumerate(beats):
                 lines = _wrap_caption_words(beat, max_width=900, font_size=font_size)
                 beat_start = max(0.0, float(beat[0]["start_time"]))
                 beat_end = max(beat_start + 0.12, float(beat[-1]["end_time"]))
@@ -2748,12 +2764,18 @@ def create_animated_subtitles(video_path, transcription, clip, output_path):
                     end = beat_end if active_idx == len(beat) - 1 else min(beat_end, float(beat[active_idx + 1]["start_time"]))
                     if end <= start:
                         continue
+                    word_accent = (
+                        DYNAMIC_ACCENT_PALETTE[(beat_idx + active_idx) % len(DYNAMIC_ACCENT_PALETTE)]
+                        if use_dynamic_palette
+                        else accent_code
+                    )
                     line_texts = []
                     for line in lines:
                         local_active = next((i for i, item in enumerate(line) if item is active_word), None)
-                        line_texts.append(_caption_line_text(line, local_active, accent_code=accent_code))
+                        line_texts.append(_caption_line_text(line, local_active, accent_code=word_accent, active_scale=116 if PREMIUM_CAPTIONS else 108))
                     text = "\\N".join(line_texts)
-                    f.write(_dialogue_line(ass_time(start), ass_time(end), "Base", 0, pop_tag + text))
+                    prefix_tag = pop_tag if active_idx == 0 else ""
+                    f.write(_dialogue_line(ass_time(start), ass_time(end), "Base", 0, prefix_tag + text))
 
         if not os.path.isfile(ass_file) or os.path.getsize(ass_file) < 200:
             raise RuntimeError("Caption ASS file was not created correctly.")

@@ -9,10 +9,11 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='4.0.12.3') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='studio.css', v='4.0.12') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='model_hub.css', v='4.0.12') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='4.0.12.3') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='6.0.14') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='cache_manager.css', v='4.0.12') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='trending.css', v='5.0.2') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='caption_playground.css', v='5.0.2') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pro_editor.css', v='6.0.14') }}">
 </head>
 
 <body>
@@ -28,9 +29,9 @@
         <div class="brand-title-wrap">
           <b>Clipify AI</b>
           <span class="cool-version-badge" id="topBrandVersionBadge"
-            title="Clipify AI v6.0.13 · Click for updates & release info">
+            title="Clipify AI v6.0.15 · Click for updates & release info">
             <span class="version-dot"></span>
-            <span class="version-num">v6.0.13</span>
+            <span class="version-num">v6.0.15</span>
             <span class="version-shimmer-sweep"></span>
           </span>
         </div>
@@ -483,8 +484,13 @@
               <div class="source-divider"><span>OR</span></div>
               <div class="youtube-import">
                 <div class="youtube-mark">▶</div>
+                <div class="source-platform-row" id="createSourcePlatformGroup">
+                  <button type="button" class="source-plat-pill active" data-platform="youtube">YouTube</button>
+                  <button type="button" class="source-plat-pill" data-platform="twitch">Twitch</button>
+                  <button type="button" class="source-plat-pill" data-platform="kick">Kick</button>
+                </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;">
-                  <div><strong>Paste a YouTube link</strong><span>Download a video you have permission to use.</span>
+                  <div><strong id="sourceLinkTitle">Paste a YouTube link</strong><span>Download a video you have permission to use.</span>
                   </div>
                   <button type="button" class="btn-clear-cache-link" title="Clear downloaded YouTube footage & cache">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
@@ -747,14 +753,15 @@
               </div>
             </div>
           </section>
-          <section class="panel watermark-panel" id="watermarkPanel">
-            <div class="section-head">
-              <div><span class="kicker">03B</span>
-                <h2>Add Watermark (Transparent Text)</h2>
-              </div><span class="optional">OPTIONAL</span>
+          <section class="panel watermark-panel" id="watermarkPanel" style="padding:12px 18px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span class="kicker" style="margin:0;">03B</span>
+                <b style="font-size:0.95rem;color:#fff;">Watermark</b>
+              </div>
+              <label class="toggle-row" style="margin:0;"><input type="checkbox" id="watermarkTextEnabled"><span
+                  class="switch"></span><b>Enable Transparent Text</b></label>
             </div>
-            <label class="toggle-row"><input type="checkbox" id="watermarkTextEnabled"><span
-                class="switch"></span><b>Enable Watermark Text</b></label>
             <div class="watermark-controls-drawer" id="watermarkControlsDrawer" style="display:none;margin-top:12px;">
               <div class="two">
                 <label>Watermark text<input type="text" id="watermarkTextInput"
@@ -804,7 +811,14 @@
               <div class="text-controls"><label>Position<select id="textPosition">{% for p in
                     ['top-left','top-center','top-right','center-left','center','center-right','bottom-left','bottom-center','bottom-right']
                     %}<option value="{{p}}">{{p|replace('-',' ')|title}}</option>{% endfor %}<option value="custom">
-                      Custom / Drag in Preview</option></select></label><label>Size<input id="textSize" type="number"
+                      Custom / Drag in Preview</option></select></label><label>Font<select id="textFont">
+                    <option value="Montserrat Extra Bold" selected>Montserrat Extra Bold</option>
+                    <option value="Impact">Impact</option>
+                    <option value="Arial Black">Arial Black</option>
+                    <option value="Segoe UI Black">Segoe UI Black</option>
+                    <option value="Courier New">Courier New</option>
+                    <option value="Georgia">Georgia</option>
+                  </select></label><label>Size<input id="textSize" type="number"
                     min="2" max="25" value="6"> %</label><label>Margin<input id="textMargin" type="number" min="20"
                     max="500" value="110"> px</label></div>
             </div>
@@ -869,16 +883,270 @@
                 <div class="overlay-resize-handle" id="previewTextResizeHandle" title="Drag corner to resize text">⤡
                 </div>
               </div>
-              <div class="preview-watermark-overlay" id="previewWatermark"
-                style="display:none;position:absolute;pointer-events:none;z-index:4;font-family:inherit;font-weight:900;text-shadow:0 2px 8px rgba(0,0,0,0.6);white-space:nowrap;">
+              <div class="preview-watermark-overlay draggable-overlay" id="previewWatermark"
+                title="Drag to position watermark"
+                style="display:none;position:absolute;z-index:5;font-family:inherit;font-weight:900;text-shadow:0 2px 8px rgba(0,0,0,0.6);white-space:nowrap;">
               </div>
-              <div class="drag-hint">Drag logo or text to position</div>
+              <video id="betaResultVideo" controls playsinline style="width:100%;height:100%;object-fit:contain;display:none;position:relative;z-index:3;"></video>
+              <div id="betaPlaceholder" style="display:none;"></div>
+              <div id="betaSplitOverlay" class="split-screen-resizer-overlay" style="display:none;">
+                <div id="betaSplitTop" class="split-panel-top"><span class="split-panel-label">🎮 Top: Gameplay</span></div>
+                <div id="betaSplitHandle" class="split-divider-handle"><div class="handle-line"></div><div class="handle-badge" id="betaSplitBadge">⇕ Top 50% · Bottom 50%</div><div class="handle-line"></div></div>
+                <div id="betaSplitBottom" class="split-panel-bottom"><span class="split-panel-label">🎙️ Bottom: Camera</span></div>
+              </div>
+              <div id="betaTextDragOverlay" class="beta-text-drag-overlay" style="display:none;position:absolute;left:50%;top:25%;transform:translate(-50%,-50%);z-index:6;">
+                <div id="betaTextDragContent" class="beta-text-drag-content">WAIT FOR IT! 😱</div>
+                <div class="beta-drag-badge">
+                  <button type="button" class="ctrl-btn-size" id="betaTextSizeDec" style="margin-right:2px;">−</button>
+                  <span id="betaTextSizeBadge" class="ctrl-size-badge" style="margin-right:2px;">42px</span>
+                  <button type="button" class="ctrl-btn-size" id="betaTextSizeInc" style="margin-right:6px;">+</button>
+                  <span class="ctrl-drag-icon">✥ Drag</span> · <span id="betaDragCoordBadge">50%, 25%</span> · <span id="betaDragTimeBadge">0.0s – 5.0s</span>
+                </div>
+                <div class="overlay-resize-handle" id="betaTextResizeHandle">⤡</div>
+              </div>
+              <div class="drag-hint">Drag logo, watermark, or text to position</div>
             </div>
-            <div class="preview-meta" id="previewMeta">Upload a video to preview the source. Branding previews update
-              instantly.</div>
-            <div class="preview-actions"><button class="ghost" id="previewReview">Open Editor</button><button
-                class="ghost" id="openOutput2">Open Output</button></div>
+            <div id="betaClipSwitcher" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;"></div>
+            <div id="betaClipMeta"
+              style="font-size:0.75rem;color:var(--muted-2);margin-top:6px;display:none;align-items:center;gap:6px;background:rgba(255,255,255,0.03);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);flex-wrap:wrap;">
+            </div>
+            <div id="betaScrubberTimeline" class="beta-scrubber-timeline"
+              style="display:none;margin-top:12px;padding:12px 14px;background:#0a0a0c;border:1px solid rgba(255,255,255,0.1);border-radius:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span style="font-size:0.85rem;">✂️</span>
+                  <b style="font-size:0.82rem;color:#ffffff;">Clip Scrubber &amp; Trim</b>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span id="betaTrimSpanBadge" class="format-pill" style="font-size:0.72rem;">0.0s – 5.0s (5.0s)</span>
+                  <button type="button" class="ghost compact" id="betaTrimResetFull" style="padding:2px 8px;font-size:0.7rem;">Reset Full</button>
+                </div>
+              </div>
+              <div class="beta-scrub-track-container" id="betaScrubTrackContainer">
+                <div class="beta-scrub-track" id="betaScrubTrack">
+                  <div class="beta-scrub-highlight" id="betaScrubHighlight"></div>
+                  <div class="beta-scrub-handle beta-scrub-handle-start" id="betaHandleStart"><div class="beta-handle-line"></div><div class="beta-handle-tooltip" id="betaTooltipStart">0.0s</div></div>
+                  <div class="beta-scrub-handle beta-scrub-handle-end" id="betaHandleEnd"><div class="beta-handle-line"></div><div class="beta-handle-tooltip" id="betaTooltipEnd">5.0s</div></div>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:0.72rem;color:var(--muted-2);">
+                <span id="betaTrackMinLabel">00:00</span>
+                <span id="betaTrackMidLabel" style="color:rgba(255,255,255,0.4);">Drag handles to trim</span>
+                <span id="betaTrackMaxLabel">00:00</span>
+              </div>
+            </div>
+            <div class="preview-meta" id="previewMeta">Upload a video to preview the source. Drag logo, watermark, or text directly on the screen.</div>
+            <div class="preview-actions" style="flex-wrap:wrap;">
+              <a id="betaDownloadBtn" class="primary" href="#" download style="display:none;flex:1;text-align:center;text-decoration:none;justify-content:center;padding:10px 14px;">Download Short ↓</a>
+              <button class="ghost" id="previewReview">Open Editor</button>
+              <button class="ghost" id="openOutput2">Open Output</button>
+            </div>
+            <details id="betaTextEditorPanel" class="beta-text-editor-panel" style="margin-top:12px;display:none;">
+              <summary style="cursor:pointer;font-size:0.86rem;font-weight:700;color:#ffffff;padding:6px 0;">✏️ Timed Text Overlay &amp; Burn to Short</summary>
+              <div style="margin-top:10px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                  <label class="toggle-row compact" style="margin:0;"><input type="checkbox" id="betaTextEnableToggle" checked><span style="font-size:0.78rem;color:#cbd5e1;">Live Preview</span></label>
+                </div>
+                <input type="text" id="betaTextInput" class="beta-text-input" value="WAIT FOR IT! 😱" placeholder="e.g. WATCH TILL END! 🔥"
+                  style="width:100%;padding:9px 12px;border-radius:10px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.15);color:#fff;font-size:0.88rem;font-weight:600;margin-bottom:8px;">
+                <div style="display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;">
+                  <button type="button" class="ghost compact" id="betaBtnSetStart" style="padding:2px 8px;font-size:0.72rem;">Start: Current (0.0s)</button>
+                  <button type="button" class="ghost compact" id="betaBtnSetEnd" style="padding:2px 8px;font-size:0.72rem;">End: Current (0.0s)</button>
+                  <button type="button" class="ghost compact" id="betaBtnFullDuration" style="padding:2px 8px;font-size:0.72rem;">Entire Clip</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;">
+                  <input type="number" id="betaTextStart" min="0" step="0.1" value="0.0" style="width:100%;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:0.82rem;">
+                  <input type="number" id="betaTextEnd" min="0.1" step="0.1" value="5.0" style="width:100%;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:0.82rem;">
+                </div>
+                <div style="position:relative;height:6px;background:rgba(255,255,255,0.1);border-radius:4px;overflow:hidden;margin-bottom:8px;">
+                  <div id="betaTimelineSpanBar" style="position:absolute;left:0%;width:25%;height:100%;background:#ffffff;border-radius:4px;"></div>
+                  <div id="betaTimelineCurrentMarker" style="position:absolute;left:0%;width:3px;height:100%;background:#ffffff;"></div>
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.68rem;color:var(--muted-2);">
+                  <span id="betaTimelineStartLabel">0:00</span>
+                  <span id="betaTimelineActiveLabel" style="color:#ffffff;font-weight:600;">Active: 0.0s – 5.0s</span>
+                  <span id="betaTimelineEndLabel">Clip End</span>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;">
+                  <div><div style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--muted-2);"><span>X</span><output id="betaTextXOut">50%</output></div><input type="range" id="betaTextX" min="5" max="95" value="50" style="width:100%;"></div>
+                  <div><div style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--muted-2);"><span>Y</span><output id="betaTextYOut">25%</output></div><input type="range" id="betaTextY" min="5" max="95" value="25" style="width:100%;"></div>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(100px, 1fr));gap:8px;margin-bottom:10px;">
+                  <div><small style="display:block;font-size:0.7rem;color:var(--muted-2);">Size (<span id="betaTextSizeOut">42px</span>)</small><input type="range" id="betaTextSize" min="20" max="80" value="42" style="width:100%;"></div>
+                  <div><small style="display:block;font-size:0.7rem;color:var(--muted-2);">Color</small><input type="color" id="betaTextColor" value="#ffffff" style="width:100%;height:28px;border:none;background:transparent;"></div>
+                  <div><small style="display:block;font-size:0.7rem;color:var(--muted-2);">Font</small><select id="betaTextFont" style="width:100%;padding:4px;font-size:0.75rem;"><option value="Montserrat Extra Bold">Montserrat Extra Bold</option><option value="Impact">Impact</option><option value="Arial Black">Arial Black</option></select></div>
+                  <div><small style="display:block;font-size:0.7rem;color:var(--muted-2);">Badge</small><div style="display:flex;align-items:center;gap:6px;height:28px;"><input type="checkbox" id="betaTextBgEnable" checked><input type="color" id="betaTextBgColor" value="#000000" style="width:32px;height:22px;border:none;background:transparent;"></div></div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="primary" id="betaApplyTextBtn" style="flex:2;padding:9px 14px;font-size:0.82rem;justify-content:center;font-weight:700;"><span>✨ Burn Text to Short</span></button>
+                  <button type="button" class="ghost" id="betaResetTextBtn" style="flex:1;padding:9px 12px;font-size:0.82rem;"><span>↶ Original</span></button>
+                </div>
+                <div id="betaTextStatusMsg" style="font-size:0.75rem;margin-top:6px;color:var(--muted-2);display:none;"></div>
+              </div>
+            </details>
           </section>
+
+          <!-- Moved from Beta Testing: 02 AI Pipeline & Feature Controls -->
+          <div class="panel beta-card create-beta-addon-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span
+                  style="display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:rgba(255,255,255,0.08);color:#fff;font-size:0.75rem;font-weight:700;">02</span>
+                <strong style="font-size:1rem;color:#ffffff;">Caption Studio &amp; Pipeline Controls</strong>
+              </div>
+              <span style="font-size:0.75rem;color:rgba(255,255,255,0.65);">● Synced</span>
+            </div>
+
+            <div class="two" style="gap:12px;">
+              <label>Target Shorts Count
+                <select id="betaClipsCount">
+                  <option value="1">1 Short</option>
+                  <option value="2" selected>2 Shorts</option>
+                  <option value="3">3 Shorts</option>
+                  <option value="4">4 Shorts</option>
+                </select>
+              </label>
+              <label>Composition Layout
+                <select id="betaLayout">
+                  <option value="gaming_split" selected>Gaming Split (Gameplay Top + Webcam Bottom)</option>
+                  <option value="normal">Normal 9:16 Vertical (Center Focus)</option>
+                  <option value="two_person">2-Person Conversation Split</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="betaSplitRatioRow"
+              style="margin-top:12px;padding:10px 14px;border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:rgba(255,255,255,0.02);">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span style="font-size:0.8rem;color:var(--muted-2);font-weight:600;">Split Screen Height Ratio</span>
+                <b id="betaSplitRatioText"
+                  style="font-size:0.75rem;color:#ffffff;background:rgba(255,255,255,0.08);padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.14);">Top
+                  50% / Bottom 50%</b>
+              </div>
+              <input type="range" id="betaSplitRatio" min="30" max="70" value="50" style="width:100%;cursor:pointer;">
+            </div>
+
+            <div
+              style="margin-top:14px;padding:12px 14px;border:1px solid rgba(255,255,255,0.1);border-radius:12px;background:rgba(255,255,255,0.02);">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <label class="toggle-row" style="margin:0;"><input type="checkbox" id="betaCaptionsToggle" checked><span
+                    class="switch"></span><b>💬 Subtitle Captions</b></label>
+                <b id="betaCaptionsBadge"
+                  style="font-size:0.75rem;color:#ffffff;background:rgba(255,255,255,0.1);padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);">ENABLED</b>
+              </div>
+
+              <div id="betaCaptionsSettingsContainer">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+                  <label>Audio Language
+                    <select id="betaLanguageSelect">
+                      <option value="auto" selected>🌐 Auto-Detect</option>
+                      <option value="en">English (en)</option>
+                      <option value="hi">Hindi (Written in English / Hinglish)</option>
+                      <option value="hinglish">Hinglish (Hindi in English text)</option>
+                      <option value="es">Spanish (Español)</option>
+                      <option value="fr">French (Français)</option>
+                      <option value="de">German (Deutsch)</option>
+                      <option value="pt">Portuguese (Português)</option>
+                      <option value="ja">Japanese (日本語)</option>
+                      <option value="ko">Korean (한국어)</option>
+                      <option value="zh">Chinese (中文)</option>
+                      <option value="ru">Russian (Русский)</option>
+                      <option value="ar">Arabic (العربية)</option>
+                    </select>
+                  </label>
+                  <label>Placement
+                    <select id="betaCaptionPreset">
+                      <option value="center_seam" selected>Center Seam (48%-52%)</option>
+                      <option value="lower_safe">Lower Safe Band (72%-82%)</option>
+                      <option value="top_safe">Top Safe Band</option>
+                    </select>
+                  </label>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+                  <label>Accent Color
+                    <select id="betaCaptionAccent">
+                      <option value="dynamic" selected>Dynamic Multi-Color (Viral Mix)</option>
+                      <option value="gold_yellow">Gold Yellow</option>
+                      <option value="lime_green">Lime Green</option>
+                      <option value="cyan_sky">Cyan Sky</option>
+                      <option value="coral_red">Coral Red</option>
+                      <option value="pink_lavender">Pink Lavender</option>
+                    </select>
+                  </label>
+                  <div style="display:flex;align-items:center;padding-top:14px;">
+                    <label class="toggle-row compact" style="margin:0;"><input type="checkbox" id="betaPremiumCaptions"
+                        checked><span class="switch"></span><b style="font-size:0.75rem;">Scale Pop
+                        Animation</b></label>
+                  </div>
+                </div>
+                <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.05);">
+                  <label class="toggle-row compact"><input type="checkbox" id="betaSituationalCues" checked><span
+                      class="switch"></span><b>Situational Action Cues (*ACTION CUE*)</b></label>
+                </div>
+
+                <!-- Caption Style Designs Showcase & Mouse Playground -->
+                <div class="caption-studio-panel">
+                  <div class="caption-studio-head">
+                    <div class="caption-studio-title">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                        stroke-width="2">
+                        <rect x="2" y="2" width="20" height="20" rx="4" />
+                        <line x1="7" y1="9" x2="17" y2="9" />
+                        <line x1="7" y1="13" x2="14" y2="13" />
+                        <line x1="7" y1="17" x2="11" y2="17" />
+                      </svg>
+                      <span>Caption Designs &amp; Position Playground</span>
+                    </div>
+                    <span class="caption-studio-badge">DRAG &amp; RESIZE WITH MOUSE</span>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px;">
+                    <span style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:0.04em;font-weight:700;">Choose Caption Design (Live Preview)</span>
+                    <div class="caption-styles-grid" id="captionStylesGrid"></div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+                    <span style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:0.04em;font-weight:700;">Interactive 9:16 Stage · Drag Position &amp; Scale with Mouse</span>
+                    <div class="caption-stage-container">
+                      <div class="caption-phone-stage" id="captionPhoneStage" title="Click &amp; Drag caption with mouse to move vertically">
+                        <div class="caption-stage-guide caption-guide-top"><span class="caption-guide-label">Top Safe</span></div>
+                        <div class="caption-stage-guide caption-guide-center"><span class="caption-guide-label">Center Seam</span></div>
+                        <div class="caption-stage-guide caption-guide-lower"><span class="caption-guide-label">Lower Safe</span></div>
+                        <div class="caption-drag-box" id="captionDragBox" style="top:75%;">
+                          <span class="caption-pos-tag" id="captionPosTag">Y: 75% · Lower Safe</span>
+                          <div class="caption-drag-text cap-style-gold" id="captionDragText">MAKE EVERY CLIP <span class="cap-word-pop">VIRAL</span> TODAY</div>
+                          <div class="caption-resize-corner" id="captionResizeCorner" title="Drag corner or scroll mouse wheel to resize"></div>
+                        </div>
+                      </div>
+                      <div class="caption-stage-controls">
+                        <div class="caption-control-group">
+                          <label>Vertical Position <span>Mouse Drag Enabled</span></label>
+                          <div class="caption-pos-quick-row">
+                            <button type="button" class="caption-btn-pill caption-pos-pill" data-pos="top">Top (25%)</button>
+                            <button type="button" class="caption-btn-pill caption-pos-pill" data-pos="center">Center (50%)</button>
+                            <button type="button" class="caption-btn-pill caption-pos-pill active" data-pos="lower">Lower Safe (75%)</button>
+                            <button type="button" class="caption-btn-pill caption-pos-pill" data-pos="bottom">Bottom (84%)</button>
+                          </div>
+                        </div>
+                        <div class="caption-control-group">
+                          <label>Caption Size <span id="captionSizeBadge" class="caption-size-badge">44px</span></label>
+                          <div class="caption-size-row">
+                            <button type="button" class="caption-btn-step" id="captionSizeDec">-</button>
+                            <input type="range" class="caption-size-slider" id="captionSizeSlider" min="24" max="76" value="44">
+                            <button type="button" class="caption-btn-step" id="captionSizeInc">+</button>
+                          </div>
+                          <div class="caption-pos-quick-row" style="margin-top:4px;">
+                            <button type="button" class="caption-btn-pill caption-size-preset-pill" data-size="32">Small (32px)</button>
+                            <button type="button" class="caption-btn-pill caption-size-preset-pill active" data-size="44">Medium (44px)</button>
+                            <button type="button" class="caption-btn-pill caption-size-preset-pill" data-size="56">Large (56px)</button>
+                            <button type="button" class="caption-btn-pill caption-size-preset-pill" data-size="68">Extra Large (68px)</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </aside>
       </div>
       <section class="panel progress-panel" id="progressPanel" data-state="idle" hidden>
@@ -1445,635 +1713,242 @@
     </section>
 
     <section id="beta" class="page-section secondary-section" style="position:relative;overflow:hidden;">
-      <!-- Interactive ASCII Dot Matrix with Shimmering "CLIPIFY" Background -->
       <canvas id="betaMatrixCanvas" class="beta-matrix-canvas"></canvas>
-      <header class="section-page-head">
+      <header class="section-page-head" style="position:relative;z-index:2;">
         <div>
           <span class="eyebrow" style="color:var(--accent);display:flex;align-items:center;gap:6px;"><span
-              class="nav-beta-tag" style="font-size:0.68rem;padding:2px 6px;">BETA</span> ALL-IN-ONE TESTING
-            WORKSPACE</span>
-          <h1>Beta Testing Lab</h1>
-          <p>Test the experimental AI Video Clipping Pipeline with live preview, situational cues, transparent
-            watermarks, and direct exports.</p>
+              class="nav-beta-tag" style="font-size:0.68rem;padding:2px 6px;">BETA</span> PRO VIDEO STUDIO</span>
+          <h1>Pro Video Editor &amp; Visual Cropper</h1>
+          <p>Trim, Split, Delete Left/Right, Visual Screen Crop, Speed, Audio, Filters &amp; Multi-Color Kinetic Captions — built in Clipify AI monochrome.</p>
         </div>
       </header>
 
-      <!-- Video Clipping & Overlays Workspace -->
-      <div id="betaClipperWorkspace" class="beta-workspace-layout"
-        style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(360px,0.8fr);gap:24px;margin-top:20px;">
-        <!-- Left Column: Step 1 (Upload) & Step 2 (AI Config & Execution) -->
-        <div class="beta-controls-col" style="display:flex;flex-direction:column;gap:18px;">
+      <div id="proEditorShell" class="pro-editor-shell">
+        <div class="pro-topbar">
+          <div class="pro-source-controls">
+            <input type="file" id="proFileInput" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" hidden>
+            <button type="button" class="pro-btn" id="proUploadBtn">📁 Upload Video</button>
+            <select id="proProjectSelect" class="pro-select" style="max-width:220px;">
+              <option value="">Load from Projects...</option>
+            </select>
+            <input type="url" id="proYtUrlInput" class="pro-url-input" placeholder="Paste YouTube link..." autocomplete="off">
+            <select id="proYtQualitySelect" class="pro-select">
+              <option value="1080" selected>1080p</option>
+              <option value="4320">4K</option>
+              <option value="720">720p</option>
+            </select>
+            <button type="button" class="pro-btn" id="proYtFetchBtn">Fetch</button>
+          </div>
 
-          <!-- Step 1 Card: Video Source -->
-          <div class="panel beta-card" style="padding:20px;border-radius:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span
-                  style="display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:rgba(255,255,255,0.08);color:#fff;font-size:0.75rem;font-weight:700;">01</span>
-                <strong style="font-size:1rem;color:#ffffff;">Source Footage</strong>
+          <div class="pro-transport-group">
+            <button type="button" class="pro-btn" id="proUndoBtn" disabled title="Undo">↺ Undo</button>
+            <button type="button" class="pro-btn" id="proRedoBtn" disabled title="Redo">↻ Redo</button>
+            <button type="button" class="pro-btn" id="proResetAllBtn" title="Reset All Edits">⟲ Reset</button>
+            <a id="proDownloadExportBtn" class="pro-btn" href="#" download style="display:none;border-color:#ffffff;color:#ffffff;">⬇ Download Export</a>
+            <button type="button" class="pro-btn" id="proExportToCreateBtn" disabled title="Export edited video into Create Studio">📤 Export to Create</button>
+            <button type="button" class="pro-btn-primary" id="proExportBtn" disabled>✨ Export Video</button>
+          </div>
+        </div>
+
+        <div id="proExportStatusBox" style="display:none;padding:10px 14px;background:#0a0a0c;border:1px solid rgba(255,255,255,0.12);border-radius:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:#fff;margin-bottom:6px;">
+            <span id="proExportStatusText">Ready</span>
+          </div>
+          <div style="height:5px;background:rgba(255,255,255,0.1);border-radius:3px;overflow:hidden;">
+            <div id="proExportProgressFill" style="height:100%;width:0%;background:#ffffff;transition:width 0.2s;"></div>
+          </div>
+        </div>
+
+        <div class="pro-workspace-grid">
+          <div class="pro-canvas-card">
+            <div class="pro-stage-wrap" id="proStageWrap">
+              <div id="proEmptyStage" class="pro-empty-stage">
+                <div style="font-size:2.2rem;margin-bottom:8px;">🎬</div>
+                <b>Load a Video to Start Editing</b>
+                <small>Upload a file, load a Project clip, or paste a YouTube link above</small>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <button type="button" class="btn-clear-cache-link" title="Clear downloaded YouTube footage & cache">
-                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                  </svg>
-                  <span>Clear Cache</span>
-                </button>
-                <span style="font-size:0.75rem;color:var(--muted-2);">MP4 / MOV / MKV / YouTube</span>
-              </div>
-            </div>
-
-            <div class="beta-upload-drop" id="betaDropZone"
-              style="border:1.5px dashed rgba(255,255,255,0.18);border-radius:12px;padding:24px;text-align:center;cursor:pointer;background:rgba(255,255,255,0.015);transition:border-color 0.2s,background 0.2s;">
-              <input type="file" id="betaFileInput" accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
-                hidden>
-              <div style="font-size:1.8rem;margin-bottom:6px;">🎬</div>
-              <b style="display:block;font-size:0.92rem;color:#ffffff;">Drop source video here or click to browse</b>
-              <small style="display:block;margin-top:4px;color:var(--muted-2);font-size:0.78rem;">Files stay 100% local
-                inside project workspace</small>
-            </div>
-
-            <div style="display:flex;align-items:center;gap:10px;margin-top:14px;">
-              <div style="flex:1;height:1px;background:rgba(255,255,255,0.08);"></div>
-              <span style="font-size:0.75rem;color:var(--muted-2);text-transform:uppercase;">or YouTube link</span>
-              <div style="flex:1;height:1px;background:rgba(255,255,255,0.08);"></div>
-            </div>
-
-            <div id="betaSourcePlatformGroup"
-              style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center;">
-              <span
-                style="font-size:0.75rem;color:rgba(255,255,255,0.55);text-transform:uppercase;letter-spacing:0.06em;font-weight:700;margin-right:4px;">Source
-                Platform:</span>
-              <button type="button" class="beta-platform-pill active" data-platform="youtube"
-                style="padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,0.35);background:#ffffff;color:#050507;font-size:0.78rem;font-weight:700;cursor:pointer;">YouTube</button>
-              <button type="button" class="beta-platform-pill" data-platform="twitch"
-                style="padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.82);font-size:0.78rem;font-weight:600;cursor:pointer;">Twitch</button>
-              <button type="button" class="beta-platform-pill" data-platform="kick"
-                style="padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.82);font-size:0.78rem;font-weight:600;cursor:pointer;">Kick</button>
-            </div>
-
-            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
-              <input type="url" id="betaYtUrl" name="beta_youtube_url_no_autofill"
-                placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" autocorrect="off"
-                autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
-                data-form-type="other"
-                style="flex:1;min-width:220px;padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:rgba(0,0,0,0.3);color:#fff;font-size:0.88rem;">
-              <select id="betaYtQuality" aria-label="Import Video Quality"
-                style="padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:#0c0c0f;color:#fff;font-size:0.84rem;cursor:pointer;">
-                <option value="4320" selected>Best Available (4K / 1080p)</option>
-                <option value="1080">1080p Full HD</option>
-                <option value="720">720p HD</option>
-                <option value="480">480p / 360p Fast</option>
-              </select>
-              <button type="button" class="ghost" id="betaYtImportBtn" style="white-space:nowrap;padding:10px 16px;">Fetch
-                Link</button>
-            </div>
-
-            <div id="betaSourceInfo"
-              style="display:none;margin-top:14px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);align-items:center;justify-content:space-between;">
-              <div style="display:flex;align-items:center;gap:10px;">
-                <span style="color:#88c995;">✓</span>
-                <div><b id="betaSourceName" style="font-size:0.85rem;color:#fff;">video.mp4</b><small
-                    id="betaSourceMeta" style="display:block;font-size:0.75rem;color:var(--muted-2);">Ready</small>
+              <div class="pro-video-box" id="proVideoBox">
+                <video id="proEditorVideo" playsinline style="display:none;"></video>
+                <div id="proTextPreviewPill" class="pro-text-preview-pill" style="display:none;">EPIC MOMENT</div>
+                <div id="proCropOverlay" class="pro-crop-overlay" style="display:none;">
+                  <div id="proCropBox" class="pro-crop-box">
+                    <div class="pro-crop-grid-h"></div>
+                    <div class="pro-crop-grid-v"></div>
+                    <div class="pro-crop-handle nw" data-handle="nw"></div>
+                    <div class="pro-crop-handle n" data-handle="n"></div>
+                    <div class="pro-crop-handle ne" data-handle="ne"></div>
+                    <div class="pro-crop-handle e" data-handle="e"></div>
+                    <div class="pro-crop-handle se" data-handle="se"></div>
+                    <div class="pro-crop-handle s" data-handle="s"></div>
+                    <div class="pro-crop-handle sw" data-handle="sw"></div>
+                    <div class="pro-crop-handle w" data-handle="w"></div>
+                  </div>
+                  <div id="proCropBadge" class="pro-crop-badge">Crop: Full</div>
                 </div>
               </div>
-              <button type="button" id="betaClearSource"
-                style="background:none;border:none;color:var(--muted-2);cursor:pointer;font-size:0.8rem;">Change</button>
+            </div>
+
+            <div class="pro-transport">
+              <div class="pro-transport-group">
+                <button type="button" class="pro-btn" id="proFrameBackBtn" title="-1 Frame">◀|</button>
+                <button type="button" class="pro-btn" id="proStepBackBtn" title="-1s">-1s</button>
+                <button type="button" class="pro-btn-primary" id="proPlayPauseBtn">▶ Play</button>
+                <button type="button" class="pro-btn" id="proStepFwdBtn" title="+1s">+1s</button>
+                <button type="button" class="pro-btn" id="proFrameFwdBtn" title="+1 Frame">|▶</button>
+              </div>
+              <span id="proTimecode" class="pro-timecode">00:00.00 / 00:00.00</span>
             </div>
           </div>
 
-          <!-- Step 2 Card: Pipeline Settings & Real-Time Runner -->
-          <div class="panel beta-card" style="padding:20px;border-radius:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span
-                  style="display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:rgba(255,255,255,0.08);color:#fff;font-size:0.75rem;font-weight:700;">02</span>
-                <strong style="font-size:1rem;color:#ffffff;">AI Pipeline & Feature Controls</strong>
-              </div>
-              <span style="font-size:0.75rem;color:#88c995;">● Ready</span>
+          <div class="pro-inspector-card">
+            <div class="pro-tabs">
+              <button type="button" class="pro-tab-btn active" data-tab="crop">Crop</button>
+              <button type="button" class="pro-tab-btn" data-tab="adjust">Adjust</button>
+              <button type="button" class="pro-tab-btn" data-tab="audio">Speed/Audio</button>
+              <button type="button" class="pro-tab-btn" data-tab="text">Text/CC</button>
             </div>
 
-            <div class="two" style="gap:12px;">
-              <label>Target Shorts Count
-                <select id="betaClipsCount">
-                  <option value="1">1 Short</option>
-                  <option value="2" selected>2 Shorts</option>
-                  <option value="3">3 Shorts</option>
-                  <option value="4">4 Shorts</option>
-                </select>
-              </label>
-              <label>Composition Layout
-                <select id="betaLayout">
-                  <option value="gaming_split" selected>Gaming Split (Gameplay Top + Webcam Bottom)</option>
-                  <option value="normal">Normal 9:16 Vertical (Center Focus)</option>
-                  <option value="two_person">2-Person Conversation Split</option>
-                </select>
-              </label>
-            </div>
-
-            <!-- Dynamic Split Ratio Control -->
-            <div id="betaSplitRatioRow"
-              style="margin-top:12px;padding:10px 14px;border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:rgba(255,255,255,0.02);">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span style="font-size:0.8rem;color:var(--muted-2);font-weight:600;">Split Screen Height Ratio</span>
-                <b id="betaSplitRatioText"
-                  style="font-size:0.75rem;color:#ffffff;background:rgba(255,255,255,0.08);padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.14);">Top
-                  50% / Bottom 50%</b>
+            <div class="pro-tab-pane active" id="proTab-crop">
+              <div>
+                <div class="pro-field-label"><span>Interactive Screen Crop Ratio</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="free">Free Select</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="9:16">9:16 Short</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="16:9">16:9 Wide</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="1:1">1:1 Square</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="4:5">4:5 Portrait</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="reset">Reset Crop</button>
+                </div>
+                <small style="display:block;margin-top:6px;font-size:0.72rem;color:rgba(255,255,255,0.5);">Click any ratio or toggle Crop on the timeline, then drag the box directly on the video.</small>
               </div>
-              <input type="range" id="betaSplitRatio" min="30" max="70" value="50" style="width:100%;cursor:pointer;">
-              <small style="color:var(--muted-2);font-size:0.72rem;display:block;margin-top:4px;">Drag the middle bar in
-                the preview or adjust this slider to resize top/bottom screen</small>
-            </div>
-
-            <!-- Captions & Language Controls in Beta Lab -->
-            <div
-              style="margin-top:14px;padding:12px 14px;border:1px solid rgba(255,255,255,0.1);border-radius:12px;background:rgba(255,255,255,0.02);">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <label class="toggle-row" style="margin:0;"><input type="checkbox" id="betaCaptionsToggle" checked><span
-                    class="switch"></span><b>💬 Subtitle Captions</b></label>
-                <b id="betaCaptionsBadge"
-                  style="font-size:0.75rem;color:#4ade80;background:rgba(74,222,128,0.1);padding:2px 8px;border-radius:6px;border:1px solid rgba(74,222,128,0.2);">ENABLED</b>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Output Frame Size (Screen Ratio)</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-canvas-pill active" data-canvas="original">Original</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="9:16">9:16 Short</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="16:9">16:9 Wide</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="1:1">1:1 Square</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="4:5">4:5 Social</button>
+                </div>
               </div>
-
-              <div id="betaCaptionsSettingsContainer">
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
-                  <label>Audio Language
-                    <select id="betaLanguageSelect">
-                      <option value="auto" selected>🌐 Auto-Detect</option>
-                      <option value="en">English (en)</option>
-                      <option value="hi">Hindi (Written in English / Hinglish)</option>
-                      <option value="hinglish">Hinglish (Hindi in English text)</option>
-                      <option value="es">Spanish (Español)</option>
-                      <option value="fr">French (Français)</option>
-                      <option value="de">German (Deutsch)</option>
-                      <option value="pt">Portuguese (Português)</option>
-                      <option value="ja">Japanese (日本語)</option>
-                      <option value="ko">Korean (한국어)</option>
-                      <option value="zh">Chinese (中文)</option>
-                      <option value="ru">Russian (Русский)</option>
-                      <option value="ar">Arabic (العربية)</option>
-                      <option value="it">Italian (Italiano)</option>
-                      <option value="id">Indonesian (Bahasa Indonesia)</option>
-                      <option value="tr">Turkish (Türkçe)</option>
-                      <option value="nl">Dutch (Nederlands)</option>
-                      <option value="pl">Polish (Polski)</option>
-                      <option value="vi">Vietnamese (Tiếng Việt)</option>
-                    </select>
-                  </label>
-                  <label>Placement
-                    <select id="betaCaptionPreset">
-                      <option value="center_seam" selected>Center Seam (48%-52%)</option>
-                      <option value="lower_safe">Lower Safe Band (72%-82%)</option>
-                      <option value="top_safe">Top Safe Band</option>
-                    </select>
-                  </label>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Video Zoom Inside Frame</span><span id="proVideoZoomOut">100%</span></div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="pro-btn" id="proZoomOutBtn" style="padding:0 10px;">−</button>
+                  <input type="range" class="pro-range" id="proVideoZoomRange" min="50" max="300" value="100">
+                  <button type="button" class="pro-btn" id="proZoomInBtn" style="padding:0 10px;">+</button>
+                  <button type="button" class="pro-btn" id="proZoomResetBtn" style="padding:0 10px;">Fit</button>
                 </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
-                  <label>Accent Color
-                    <select id="betaCaptionAccent">
-                      <option value="gold_yellow" selected>Gold Yellow</option>
-                      <option value="lime_green">Lime Green</option>
-                      <option value="cyan_sky">Cyan Sky</option>
-                      <option value="coral_red">Coral Red</option>
-                      <option value="pink_lavender">Pink Lavender</option>
-                    </select>
-                  </label>
-                  <div style="display:flex;align-items:center;padding-top:14px;">
-                    <label class="toggle-row compact" style="margin:0;"><input type="checkbox" id="betaPremiumCaptions"
-                        checked><span class="switch"></span><b style="font-size:0.75rem;">Scale Pop
-                        Animation</b></label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+                  <div>
+                    <div class="pro-field-label"><span>Pan X</span><span id="proPanXOut">0%</span></div>
+                    <input type="range" class="pro-range" id="proPanXRange" min="-50" max="50" value="0">
                   </div>
-                </div>
-                <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.05);">
-                  <label class="toggle-row compact"><input type="checkbox" id="betaSituationalCues" checked><span
-                      class="switch"></span><b>Situational Action Cues (*ACTION CUE*)</b></label>
-                </div>
-
-                <!-- Caption Style Designs Showcase & Mouse Playground -->
-                <div class="caption-studio-panel">
-                  <div class="caption-studio-head">
-                    <div class="caption-studio-title">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                        stroke-width="2">
-                        <rect x="2" y="2" width="20" height="20" rx="4" />
-                        <line x1="7" y1="9" x2="17" y2="9" />
-                        <line x1="7" y1="13" x2="14" y2="13" />
-                        <line x1="7" y1="17" x2="11" y2="17" />
-                      </svg>
-                      <span>Caption Designs &amp; Position Playground</span>
-                    </div>
-                    <span class="caption-studio-badge">DRAG &amp; RESIZE WITH MOUSE</span>
-                  </div>
-
-                  <!-- 1. All Caption Designs Showcase -->
-                  <div style="display:flex;flex-direction:column;gap:6px;">
-                    <span
-                      style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:0.04em;font-weight:700;">Choose
-                      Caption Design (Live Preview)</span>
-                    <div class="caption-styles-grid" id="captionStylesGrid">
-                      <!-- Rendered dynamically by caption_playground.js -->
-                    </div>
-                  </div>
-
-                  <!-- 2. Interactive 9:16 Phone Canvas & Mouse Adjusters -->
-                  <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-                    <span
-                      style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:0.04em;font-weight:700;">Interactive
-                      9:16 Stage · Drag Position &amp; Scale with Mouse</span>
-                    <div class="caption-stage-container">
-                      <!-- Phone Mockup Stage -->
-                      <div class="caption-phone-stage" id="captionPhoneStage"
-                        title="Click &amp; Drag caption with mouse to move vertically">
-                        <div class="caption-stage-guide caption-guide-top"><span class="caption-guide-label">Top
-                            Safe</span></div>
-                        <div class="caption-stage-guide caption-guide-center"><span class="caption-guide-label">Center
-                            Seam</span></div>
-                        <div class="caption-stage-guide caption-guide-lower"><span class="caption-guide-label">Lower
-                            Safe</span></div>
-
-                        <!-- Draggable / Resizable Caption Box -->
-                        <div class="caption-drag-box" id="captionDragBox" style="top:75%;">
-                          <span class="caption-pos-tag" id="captionPosTag">Y: 75% · Lower Safe</span>
-                          <div class="caption-drag-text cap-style-gold" id="captionDragText">
-                            MAKE EVERY CLIP <span class="cap-word-pop">VIRAL</span> TODAY
-                          </div>
-                          <div class="caption-resize-corner" id="captionResizeCorner"
-                            title="Drag corner or scroll mouse wheel to resize"></div>
-                        </div>
-                      </div>
-
-                      <!-- Beside-Stage Controls -->
-                      <div class="caption-stage-controls">
-                        <div class="caption-control-group">
-                          <label>Vertical Position <span>Mouse Drag Enabled</span></label>
-                          <div class="caption-pos-quick-row">
-                            <button type="button" class="caption-btn-pill caption-pos-pill" data-pos="top">Top
-                              (25%)</button>
-                            <button type="button" class="caption-btn-pill caption-pos-pill" data-pos="center">Center
-                              (50%)</button>
-                            <button type="button" class="caption-btn-pill caption-pos-pill active"
-                              data-pos="lower">Lower Safe (75%)</button>
-                            <button type="button" class="caption-btn-pill caption-pos-pill" data-pos="bottom">Bottom
-                              (84%)</button>
-                          </div>
-                        </div>
-
-                        <div class="caption-control-group">
-                          <label>Caption Size <span id="captionSizeBadge" class="caption-size-badge">44px</span></label>
-                          <div class="caption-size-row">
-                            <button type="button" class="caption-btn-step" id="captionSizeDec"
-                              title="Decrease font size">-</button>
-                            <input type="range" class="caption-size-slider" id="captionSizeSlider" min="24" max="76"
-                              value="44">
-                            <button type="button" class="caption-btn-step" id="captionSizeInc"
-                              title="Increase font size">+</button>
-                          </div>
-                          <div class="caption-pos-quick-row" style="margin-top:4px;">
-                            <button type="button" class="caption-btn-pill caption-size-preset-pill" data-size="32">Small
-                              (32px)</button>
-                            <button type="button" class="caption-btn-pill caption-size-preset-pill active"
-                              data-size="44">Medium (44px)</button>
-                            <button type="button" class="caption-btn-pill caption-size-preset-pill" data-size="56">Large
-                              (56px)</button>
-                            <button type="button" class="caption-btn-pill caption-size-preset-pill" data-size="68">Extra
-                              Large (68px)</button>
-                          </div>
-                          <small style="color:rgba(255,255,255,0.45);font-size:0.72rem;margin-top:2px;">Tip: You can
-                            also hover over the caption and scroll your mouse wheel to resize!</small>
-                        </div>
-                      </div>
-                    </div>
+                  <div>
+                    <div class="pro-field-label"><span>Pan Y</span><span id="proPanYOut">0%</span></div>
+                    <input type="range" class="pro-range" id="proPanYRange" min="-50" max="50" value="0">
                   </div>
                 </div>
               </div>
-            </div>
-
-            <!-- Transparent Watermark Toggle -->
-            <div
-              style="margin-top:12px;padding:12px 14px;border:1px solid rgba(255,255,255,0.1);border-radius:12px;background:rgba(255,255,255,0.02);">
-              <label class="toggle-row"><input type="checkbox" id="betaWatermarkEnabled" checked><span
-                  class="switch"></span><b>Add Watermark (Transparent Text)</b></label>
-              <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:10px;margin-top:8px;">
-                <label>Watermark Text<input type="text" id="betaWatermarkText" value="@ClipifyAI"
-                    maxlength="60"></label>
-                <label>Position
-                  <select id="betaWatermarkPosition">
-                    <option value="center" selected>Center</option>
-                    <option value="top-left">Top-Left</option>
-                    <option value="top-right">Top-Right</option>
-                    <option value="lower-middle">Lower-Middle</option>
-                    <option value="bottom-center">Bottom-Center</option>
-                    <option value="bottom-right">Bottom-Right</option>
-                  </select>
-                </label>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
-                <div class="slider-row"><label>Opacity <output id="betaWmOpacityOut">35%</output></label><input
-                    id="betaWmOpacity" type="range" min="10" max="100" value="35"></div>
-                <div class="slider-row"><label>Rotation <output id="betaWmAngleOut">-20°</output></label><input
-                    id="betaWmAngle" type="range" min="-45" max="45" value="-20"></div>
-              </div>
-            </div>
-
-            <button type="button" class="primary big" id="betaRunPipelineBtn"
-              style="width:100%;margin-top:18px;justify-content:center;padding:14px;font-size:1rem;">
-              <span>⚡ Run Beta AI Pipeline</span><b>→</b>
-            </button>
-
-            <!-- Live Progress & Log -->
-            <div id="betaProgressBox"
-              style="display:none;margin-top:14px;padding:14px;border-radius:12px;background:#09090b;border:1px solid rgba(255,255,255,0.1);">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <b id="betaStageText" style="font-size:0.85rem;color:#ffffff;">Starting pipeline...</b>
-                <span id="betaProgressPct" style="font-size:0.85rem;font-weight:700;color:var(--accent);">0%</span>
-              </div>
-              <div style="width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;">
-                <div id="betaProgressBar" style="width:0%;height:100%;background:#ffffff;transition:width 0.25s ease;">
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Rotate &amp; Flip</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-btn" id="proRotLeftBtn">↺ -90°</button>
+                  <button type="button" class="pro-btn" id="proRotRightBtn">↻ +90°</button>
+                  <button type="button" class="pro-btn" id="proFlipHBtn">⇄ Flip H</button>
+                  <button type="button" class="pro-btn" id="proFlipVBtn">⇅ Flip V</button>
                 </div>
               </div>
-              <pre id="betaLog"
-                style="margin-top:10px;max-height:120px;overflow-y:auto;font-size:0.72rem;color:rgba(255,255,255,0.6);font-family:monospace;white-space:pre-wrap;"></pre>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-adjust">
+              <div>
+                <div class="pro-field-label"><span>Filter Presets</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-filter-pill active" data-filter="original">Original</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="bw_noir">B&amp;W Noir</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="high_contrast">High Contrast</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="vivid">Vivid</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="warm">Warm</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="cool">Cool</button>
+                </div>
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Brightness</span><span id="proBrightnessOut">100%</span></div>
+                <input type="range" class="pro-range" id="proBrightnessRange" min="50" max="150" value="100">
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Contrast</span><span id="proContrastOut">100%</span></div>
+                <input type="range" class="pro-range" id="proContrastRange" min="50" max="160" value="100">
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Saturation</span><span id="proSaturationOut">100%</span></div>
+                <input type="range" class="pro-range" id="proSaturationRange" min="0" max="200" value="100">
+              </div>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-audio">
+              <div>
+                <div class="pro-field-label"><span>Playback Speed</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="0.5">0.5x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="0.75">0.75x</button>
+                  <button type="button" class="pro-pill pro-speed-pill active" data-speed="1">1.0x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="1.25">1.25x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="1.5">1.5x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="2">2.0x</button>
+                </div>
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Audio Volume</span><span id="proVolumeOut">100%</span></div>
+                <input type="range" class="pro-range" id="proVolumeRange" min="0" max="200" value="100">
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <label class="toggle-row compact"><input type="checkbox" id="proMuteToggle"><span class="switch"></span><b>Mute Audio</b></label>
+                <label class="toggle-row compact"><input type="checkbox" id="proFadeInToggle"><span class="switch"></span><b>Audio Fade In (0.6s)</b></label>
+                <label class="toggle-row compact"><input type="checkbox" id="proFadeOutToggle"><span class="switch"></span><b>Audio Fade Out (0.6s)</b></label>
+              </div>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-text">
+              <label class="toggle-row compact"><input type="checkbox" id="proTextEnabled"><span class="switch"></span><b>Enable Text Overlay</b></label>
+              <input type="text" id="proTextInput" class="pro-url-input" value="EPIC MOMENT" placeholder="Enter overlay text...">
+              <div style="display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center;">
+                <div>
+                  <div class="pro-field-label"><span>Font Size</span></div>
+                  <input type="range" class="pro-range" id="proTextSize" min="20" max="84" value="42">
+                </div>
+                <input type="color" id="proTextColor" value="#ffffff" style="width:100%;height:34px;border:none;background:transparent;cursor:pointer;">
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <label class="toggle-row compact"><input type="checkbox" id="proCaptionsEnabled"><span class="switch"></span><b>Auto Multi-Color Kinetic Captions</b></label>
+                <small style="display:block;margin-top:4px;font-size:0.72rem;color:rgba(255,255,255,0.5);">Highlights each spoken word with dynamic color &amp; scale pop on export.</small>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Right Column: Step 3 (Review & Export) -->
-        <div class="beta-preview-col" style="display:flex;flex-direction:column;gap:18px;">
-          <div class="panel beta-card" style="padding:20px;border-radius:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span
-                  style="display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:rgba(255,255,255,0.08);color:#fff;font-size:0.75rem;font-weight:700;">03</span>
-                <strong style="font-size:1rem;color:#ffffff;">Review & Multi-Clip Export</strong>
-              </div>
-              <span class="format-pill">1080 × 1920 · 9:16</span>
+        <div class="pro-timeline-card">
+          <div class="pro-timeline-toolbar">
+            <div class="pro-transport-group" style="flex-wrap:wrap;">
+              <button type="button" class="pro-btn" id="proSplitBtn">✂️ Split</button>
+              <button type="button" class="pro-btn" id="proDeleteLeftBtn">⇤ Delete Left</button>
+              <button type="button" class="pro-btn" id="proDeleteRightBtn">Delete Right ⇥</button>
+              <button type="button" class="pro-btn pro-btn-danger" id="proDeleteSegBtn">🗑 Delete Clip</button>
+              <button type="button" class="pro-btn" id="proToggleCropBtn">⊡ Visual Crop</button>
             </div>
-
-            <div id="betaClipSwitcher" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
-              <span style="font-size:0.78rem;color:var(--muted-2);">Renders will appear here after execution</span>
+            <div class="pro-transport-group">
+              <span style="font-size:0.74rem;color:rgba(255,255,255,0.6);">Zoom</span>
+              <input type="range" id="proZoomRange" class="pro-range" min="1" max="5" step="0.2" value="1" style="width:110px;">
             </div>
-            <div id="betaClipMeta"
-              style="font-size:0.75rem;color:var(--muted-2);margin-bottom:10px;display:none;align-items:center;gap:6px;background:rgba(255,255,255,0.03);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);flex-wrap:wrap;">
-            </div>
+          </div>
 
-            <div class="preview-frame" id="betaPreviewFrame"
-              style="aspect-ratio:9/16;max-height:560px;margin:0 auto;position:relative;background:#050507;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,0.14);display:grid;place-items:center;">
-              <video id="betaResultVideo" controls playsinline
-                style="width:100%;height:100%;object-fit:contain;display:none;"></video>
-              <div id="betaPlaceholder" style="text-align:center;padding:20px;color:var(--muted-2);">
-                <div style="font-size:2rem;margin-bottom:8px;">📱</div>
-                <b style="color:#ffffff;display:block;">Short Output Preview</b>
-                <small style="display:block;margin-top:4px;">Run pipeline above to inspect finished render</small>
-              </div>
-
-              <!-- Interactive Draggable Split Screen Resizer Overlay -->
-              <div id="betaSplitOverlay" class="split-screen-resizer-overlay">
-                <div id="betaSplitTop" class="split-panel-top">
-                  <span class="split-panel-label">🎮 Top: Gameplay</span>
-                </div>
-                <div id="betaSplitHandle" class="split-divider-handle"
-                  title="Drag up or down to resize top/bottom screen">
-                  <div class="handle-line"></div>
-                  <div class="handle-badge" id="betaSplitBadge">⇕ Top 50% · Bottom 50%</div>
-                  <div class="handle-line"></div>
-                </div>
-                <div id="betaSplitBottom" class="split-panel-bottom">
-                  <span class="split-panel-label">🎙️ Bottom: Camera / Reaction</span>
-                </div>
-              </div>
-
-              <!-- Interactive Draggable Text Layer Overlay on Video Preview -->
-              <div id="betaTextDragOverlay" class="beta-text-drag-overlay"
-                style="display:none;position:absolute;left:50%;top:25%;transform:translate(-50%,-50%);">
-                <div id="betaTextDragContent" class="beta-text-drag-content">WAIT FOR IT! 😱</div>
-                <div class="beta-drag-badge">
-                  <button type="button" class="ctrl-btn-size" id="betaTextSizeDec" title="Decrease font size (−)"
-                    style="margin-right:2px;">−</button>
-                  <span id="betaTextSizeBadge" class="ctrl-size-badge" style="margin-right:2px;">42px</span>
-                  <button type="button" class="ctrl-btn-size" id="betaTextSizeInc" title="Increase font size (+)"
-                    style="margin-right:6px;">+</button>
-                  <span class="ctrl-drag-icon">✥ Drag</span> · <span id="betaDragCoordBadge">50%, 25%</span> · <span
-                    id="betaDragTimeBadge">0.0s – 5.0s</span>
-                </div>
-                <div class="overlay-resize-handle" id="betaTextResizeHandle" title="Drag corner to resize text">⤡</div>
-              </div>
-            </div>
-
-            <!-- Interactive Dual-Handle Scrubber Timeline Under Video Preview (Visible once video is previewed) -->
-            <div id="betaScrubberTimeline" class="beta-scrubber-timeline"
-              style="display:none;margin-top:14px;padding:12px 14px;background:#121215;border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
-              <div
-                style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:0.85rem;">✂️</span>
-                  <b style="font-size:0.82rem;color:#ffffff;">Visual Dual-Handle Timeline Scrubber</b>
-                  <span style="font-size:0.7rem;color:var(--muted-2);">(Drag handles to cut)</span>
-                </div>
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <span id="betaTrimSpanBadge" class="format-pill"
-                    style="font-size:0.72rem;background:rgba(155,92,255,0.15);color:#c084fc;border-color:rgba(155,92,255,0.3);">0.0s
-                    – 5.0s (5.0s)</span>
-                  <button type="button" class="ghost compact" id="betaTrimResetFull"
-                    style="padding:2px 8px;font-size:0.7rem;">Reset Full</button>
-                </div>
-              </div>
-
-              <div class="beta-scrub-track-container" id="betaScrubTrackContainer">
-                <div class="beta-scrub-track" id="betaScrubTrack">
-                  <!-- Active span highlight -->
-                  <div class="beta-scrub-highlight" id="betaScrubHighlight"></div>
-                  <!-- Left / Start Handle -->
-                  <div class="beta-scrub-handle beta-scrub-handle-start" id="betaHandleStart"
-                    title="Drag to adjust Start Time">
-                    <div class="beta-handle-line"></div>
-                    <div class="beta-handle-tooltip" id="betaTooltipStart">0.0s</div>
-                  </div>
-                  <!-- Right / End Handle -->
-                  <div class="beta-scrub-handle beta-scrub-handle-end" id="betaHandleEnd"
-                    title="Drag to adjust End Time">
-                    <div class="beta-handle-line"></div>
-                    <div class="beta-handle-tooltip" id="betaTooltipEnd">5.0s</div>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:0.72rem;color:var(--muted-2);">
-                <span id="betaTrackMinLabel">00:00</span>
-                <span id="betaTrackMidLabel" style="color:rgba(255,255,255,0.4);">Drag left/right bars to preview
-                  trimmed cut points</span>
-                <span id="betaTrackMaxLabel">00:00</span>
-              </div>
-            </div>
-
-            <div style="display:flex;gap:10px;margin-top:16px;">
-              <a id="betaDownloadBtn" class="primary" href="#" download
-                style="flex:1;text-align:center;text-decoration:none;pointer-events:none;opacity:0.5;justify-content:center;padding:12px;">Download
-                Short ↓</a>
-              <button type="button" class="ghost" id="betaOpenInEditor" style="flex:1;padding:12px;" disabled>Open in
-                Editor</button>
-            </div>
-
-            <!-- Dynamic Timed & Draggable Text Overlay Editor (Beta Feature) -->
-            <div id="betaTextEditorPanel" class="beta-text-editor-panel">
-              <div
-                style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="font-size:1.15rem;">✏️</span>
-                  <strong style="color:#ffffff;font-size:0.95rem;">Interactive Text Overlay & Timing</strong>
-                  <span class="format-pill"
-                    style="background:rgba(250,204,21,0.15);color:#facc15;border-color:rgba(250,204,21,0.3);font-size:0.7rem;">Draggable
-                    on Preview</span>
-                </div>
-                <label class="toggle-row compact" style="margin:0;">
-                  <input type="checkbox" id="betaTextEnableToggle" checked>
-                  <span style="font-size:0.78rem;color:#cbd5e1;">Live Preview</span>
-                </label>
-              </div>
-
-              <!-- Text Input -->
-              <div style="margin-bottom:12px;">
-                <label
-                  style="display:block;font-size:0.75rem;color:var(--muted-2);margin-bottom:4px;font-weight:600;">Text
-                  to Overlay (Emojis & Punctuation Supported)</label>
-                <input type="text" id="betaTextInput" class="beta-text-input" value="WAIT FOR IT! 😱"
-                  placeholder="e.g. WATCH TILL END! 🔥, EPIC CLUTCH 😂, SUBSCRIBE..."
-                  style="width:100%;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.15);color:#fff;font-size:0.9rem;font-weight:600;">
-              </div>
-
-              <!-- Time Range Selector ("From Where to When") -->
-              <div
-                style="margin-bottom:12px;padding:10px 12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:10px;">
-                <div
-                  style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
-                  <label style="font-size:0.75rem;color:var(--muted-2);font-weight:600;">⏱️ Timing: From Where to
-                    When</label>
-                  <div style="display:flex;gap:4px;">
-                    <button type="button" class="ghost compact" id="betaBtnSetStart"
-                      style="padding:2px 8px;font-size:0.72rem;"
-                      title="Set start time to current video playback time">Start: Current (0.0s)</button>
-                    <button type="button" class="ghost compact" id="betaBtnSetEnd"
-                      style="padding:2px 8px;font-size:0.72rem;"
-                      title="Set end time to current video playback time">End: Current (0.0s)</button>
-                    <button type="button" class="ghost compact" id="betaBtnFullDuration"
-                      style="padding:2px 8px;font-size:0.72rem;">Entire Clip</button>
-                  </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;">
-                  <div>
-                    <small style="display:block;font-size:0.7rem;color:var(--muted-2);margin-bottom:2px;">Start Time
-                      (seconds)</small>
-                    <input type="number" id="betaTextStart" min="0" step="0.1" value="0.0"
-                      style="width:100%;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:0.85rem;">
-                  </div>
-                  <div>
-                    <small style="display:block;font-size:0.7rem;color:var(--muted-2);margin-bottom:2px;">End Time
-                      (seconds)</small>
-                    <input type="number" id="betaTextEnd" min="0.1" step="0.1" value="5.0"
-                      style="width:100%;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);color:#fff;font-size:0.85rem;">
-                  </div>
-                </div>
-
-                <!-- Mini Timeline Span Bar -->
-                <div
-                  style="position:relative;height:8px;background:rgba(255,255,255,0.08);border-radius:4px;overflow:hidden;margin-top:4px;">
-                  <div id="betaTimelineSpanBar"
-                    style="position:absolute;left:0%;width:25%;height:100%;background:linear-gradient(90deg, #facc15, #eab308);border-radius:4px;">
-                  </div>
-                  <div id="betaTimelineCurrentMarker"
-                    style="position:absolute;left:0%;width:3px;height:100%;background:#ffffff;box-shadow:0 0 6px #fff;">
-                  </div>
-                </div>
-                <div
-                  style="display:flex;justify-content:space-between;margin-top:4px;font-size:0.68rem;color:var(--muted-2);">
-                  <span id="betaTimelineStartLabel">0:00</span>
-                  <span id="betaTimelineActiveLabel" style="color:#facc15;font-weight:600;">Active: 0.0s – 5.0s</span>
-                  <span id="betaTimelineEndLabel">Clip End</span>
-                </div>
-              </div>
-
-              <!-- Position X and Y Sliders -->
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
-                <div>
-                  <div
-                    style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--muted-2);margin-bottom:2px;">
-                    <span>Horizontal X</span>
-                    <output id="betaTextXOut" style="color:#ffffff;font-weight:600;">50%</output>
-                  </div>
-                  <input type="range" id="betaTextX" min="5" max="95" value="50" style="width:100%;cursor:pointer;">
-                </div>
-                <div>
-                  <div
-                    style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--muted-2);margin-bottom:2px;">
-                    <span>Vertical Y</span>
-                    <output id="betaTextYOut" style="color:#ffffff;font-weight:600;">25%</output>
-                  </div>
-                  <input type="range" id="betaTextY" min="5" max="95" value="25" style="width:100%;cursor:pointer;">
-                </div>
-              </div>
-
-              <!-- Quick Placement Pills -->
-              <div style="display:flex;gap:6px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
-                <span style="font-size:0.72rem;color:var(--muted-2);">Quick Align:</span>
-                <button type="button" class="ghost compact" id="betaPosTop"
-                  style="padding:2px 8px;font-size:0.72rem;">Top 15%</button>
-                <button type="button" class="ghost compact" id="betaPosCenter"
-                  style="padding:2px 8px;font-size:0.72rem;">Center 50%</button>
-                <button type="button" class="ghost compact" id="betaPosBottom"
-                  style="padding:2px 8px;font-size:0.72rem;">Bottom 75%</button>
-              </div>
-
-              <!-- Styling Options -->
-              <div
-                style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;margin-bottom:14px;">
-                <div>
-                  <small style="display:block;font-size:0.7rem;color:var(--muted-2);margin-bottom:2px;">Font Size (<span
-                      id="betaTextSizeOut">42px</span>)</small>
-                  <input type="range" id="betaTextSize" min="20" max="80" value="42" style="width:100%;cursor:pointer;">
-                </div>
-                <div>
-                  <small style="display:block;font-size:0.7rem;color:var(--muted-2);margin-bottom:2px;">Text
-                    Color</small>
-                  <input type="color" id="betaTextColor" value="#facc15"
-                    style="width:100%;height:32px;border:none;border-radius:6px;cursor:pointer;background:transparent;">
-                </div>
-                <div>
-                  <small style="display:block;font-size:0.7rem;color:var(--muted-2);margin-bottom:2px;">Font
-                    Family</small>
-                  <select id="betaTextFont" style="width:100%;padding:6px;font-size:0.78rem;">
-                    <option value="Montserrat Extra Bold">Montserrat Extra Bold</option>
-                    <option value="Impact">Impact</option>
-                    <option value="Segoe UI Black">Segoe UI Black</option>
-                    <option value="Arial Black">Arial Black</option>
-                  </select>
-                </div>
-                <div>
-                  <small style="display:block;font-size:0.7rem;color:var(--muted-2);margin-bottom:2px;">Banner
-                    Badge</small>
-                  <div style="display:flex;align-items:center;gap:6px;height:32px;">
-                    <input type="checkbox" id="betaTextBgEnable" checked style="cursor:pointer;"
-                      title="Enable background badge box">
-                    <input type="color" id="betaTextBgColor" value="#000000"
-                      style="width:40px;height:26px;border:none;border-radius:4px;cursor:pointer;background:transparent;"
-                      title="Badge color">
-                  </div>
-                </div>
-              </div>
-
-              <!-- Burn / Apply Actions -->
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="primary" id="betaApplyTextBtn"
-                  style="flex:2;padding:11px 16px;font-size:0.85rem;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;">
-                  <span>✨ Burn & Apply Text to Short</span>
-                </button>
-                <button type="button" class="ghost" id="betaResetTextBtn"
-                  style="flex:1;padding:11px 14px;font-size:0.85rem;" title="Reset back to unmodified original Short">
-                  <span>↶ Original</span>
-                </button>
-              </div>
-              <div id="betaTextStatusMsg" style="font-size:0.75rem;margin-top:6px;color:var(--muted-2);display:none;">
-              </div>
+          <div class="pro-timeline-scroll">
+            <div class="pro-timeline-inner" id="proTimelineInner">
+              <div class="pro-ruler" id="proRuler" title="Click or drag to scrub"></div>
+              <div class="pro-track-row" id="proVideoTrack"></div>
+              <div class="pro-overlay-track" id="proOverlayTrack"></div>
+              <div class="pro-playhead" id="proPlayhead" style="left:0%;"></div>
             </div>
           </div>
         </div>
@@ -2606,12 +2481,13 @@
   <script src="{{ url_for('static', filename='android_bridge.js', v='4.0.12.3') }}"></script>
   <script src="{{ url_for('static', filename='app.js', v='4.0.12.3') }}"></script>
   <script src="{{ url_for('static', filename='beta_matrix.js', v='4.0.12.3') }}"></script>
-  <script src="{{ url_for('static', filename='tour.js', v='4.0.12.3') }}"></script>
+  <script src="{{ url_for('static', filename='tour.js', v='6.0.14') }}"></script>
   <script src="{{ url_for('static', filename='cache_manager.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='clippy.js', v='4.0.12.3') }}"></script>
   <script src="{{ url_for('static', filename='trending.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='caption_playground.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='gpu_selector.js', v='5.0.4') }}"></script>
+  <script src="{{ url_for('static', filename='pro_editor.js', v='6.0.14') }}"></script>
   <script>
     if (window.location.search.includes('open_support=1') || window.location.hash.includes('support')) {
       window.addEventListener('load', () => setTimeout(() => window.showSupportModal && window.showSupportModal(), 0));

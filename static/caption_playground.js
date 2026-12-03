@@ -7,6 +7,14 @@
 
   const CAPTION_STYLES = [
     {
+      id: 'dynamic',
+      name: 'Dynamic Multi-Color (Viral Mix)',
+      font: 'Montserrat ExtraBold',
+      cssClass: 'cap-style-gold',
+      accentColor: '#48FF5C',
+      sampleHtml: '<span style="color:#48FF5C;font-size:1.15em;">HERE</span> GIVE <span style="color:#FFE600;font-size:1.15em;">IT</span> <span style="color:#FF4444;font-size:1.15em;">NOW</span>'
+    },
+    {
       id: 'gold_yellow',
       name: 'Viral Yellow Punch',
       font: 'Montserrat Black',

@@ -205,19 +205,47 @@ drop?.addEventListener('drop', e => {
   }
 });
 
+let createSourcePlatform = 'youtube';
+(function initCreatePlatformSwitcher() {
+  const grp = $('#createSourcePlatformGroup');
+  if (!grp) return;
+  const meta = {
+    youtube: { title: 'Paste a YouTube link', ph: 'https://www.youtube.com/watch?v=…' },
+    twitch: { title: 'Paste a Twitch link', ph: 'https://www.twitch.tv/videos/…' },
+    kick: { title: 'Paste a Kick link', ph: 'https://kick.com/video/…' }
+  };
+  const setPlat = (plat) => {
+    createSourcePlatform = plat || 'youtube';
+    grp.querySelectorAll('.source-plat-pill').forEach(b => b.classList.toggle('active', b.dataset.platform === createSourcePlatform));
+    const m = meta[createSourcePlatform] || meta.youtube;
+    if ($('#sourceLinkTitle')) $('#sourceLinkTitle').textContent = m.title;
+    if (youtubeUrl) youtubeUrl.placeholder = m.ph;
+  };
+  grp.querySelectorAll('.source-plat-pill').forEach(btn => {
+    btn.addEventListener('click', () => setPlat(btn.dataset.platform));
+  });
+  youtubeUrl?.addEventListener('input', () => {
+    const v = (youtubeUrl.value || '').toLowerCase();
+    if (v.includes('twitch.tv')) setPlat('twitch');
+    else if (v.includes('kick.com')) setPlat('kick');
+    else if (v.includes('youtube.com') || v.includes('youtu.be')) setPlat('youtube');
+  });
+})();
+
 async function importYouTube() {
   sanitizeYouTubeInput(youtubeUrl);
   const url = youtubeUrl.value.trim();
 
-  if (!url || (url.includes('@') && !url.includes('youtube.com') && !url.includes('youtu.be'))) {
+  if (!url || (url.includes('@') && !url.includes('youtube.com') && !url.includes('youtu.be') && !url.includes('twitch.tv') && !url.includes('kick.com'))) {
     youtubeUrl.value = '';
-    youtubeStatus.textContent = 'Paste a valid YouTube video link first.';
+    youtubeStatus.textContent = `Paste a valid ${createSourcePlatform.charAt(0).toUpperCase() + createSourcePlatform.slice(1)} video link first.`;
     return;
   }
 
+  const platLabel = createSourcePlatform.charAt(0).toUpperCase() + createSourcePlatform.slice(1);
   youtubeImport.disabled = true;
   youtubeImport.textContent = 'Connecting…';
-  youtubeStatus.textContent = 'Connecting to YouTube…';
+  youtubeStatus.textContent = `Connecting to ${platLabel}…`;
 
   const track = $('#youtubeProgress');
   const bar = $('#youtubeProgressBar');
@@ -231,7 +259,7 @@ async function importYouTube() {
     const r = await fetch('/api/import-youtube', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, quality: qualityVal })
+      body: JSON.stringify({ url, platform: createSourcePlatform, quality: qualityVal })
     });
 
     const d = await safeJson(r, 'Could not start YouTube import.');
@@ -759,16 +787,19 @@ function updatePreview() {
     if (placeholder) placeholder.style.display = isLogoEnabled ? 'inline-flex' : 'none';
   }
 
-  const isTxtOn = $('#textEnabled')?.checked && $('#overlayText')?.value.trim();
+  const isTxtOn = Boolean($('#textEnabled')?.checked);
   txt.style.display = isTxtOn ? 'block' : 'none';
 
   const previewContent = txt.querySelector('.editor-text-content');
-  const previewVal = $('#overlayText')?.value || 'Your text';
+  const previewVal = ($('#overlayText')?.value || '').trim() || 'Your text';
   if (previewContent) {
     previewContent.textContent = previewVal;
   } else {
     txt.textContent = previewVal;
   }
+
+  const chosenFont = $('#textFont')?.value || 'Montserrat Extra Bold';
+  txt.style.fontFamily = `'${chosenFont}', sans-serif`;
 
   const pFrame = txt.closest('.preview-frame, .editor-preview-frame');
   const pFrameWidth = (pFrame && pFrame.clientWidth > 0) ? pFrame.clientWidth : 320;
@@ -914,6 +945,21 @@ function dragMove(e) {
     if ($('#editorLogoEnabled'))
       $('#editorLogoEnabled').checked = true;
 
+  } else if (d.el.id === 'previewWatermark') {
+
+    if ($('#watermarkTextPosition'))
+      $('#watermarkTextPosition').value = 'custom';
+    if ($('#watermarkCustomCoords'))
+      $('#watermarkCustomCoords').style.display = 'grid';
+    if ($('#watermarkTextX'))
+      $('#watermarkTextX').value = px;
+    if ($('#watermarkTextY'))
+      $('#watermarkTextY').value = py;
+    if ($('#watermarkTextXOut'))
+      $('#watermarkTextXOut').textContent = `${px}%`;
+    if ($('#watermarkTextYOut'))
+      $('#watermarkTextYOut').textContent = `${py}%`;
+
   } else {
 
     if ($('#textPosition'))
@@ -935,6 +981,7 @@ function endDrag() {
 [
   'previewLogo',
   'previewText',
+  'previewWatermark',
   'editorLogo',
   'editorText'
 ].forEach(id => {
@@ -960,6 +1007,8 @@ document.addEventListener(
   'pointercancel',
   endDrag
 );
+
+$('#textFont')?.addEventListener('change', updatePreview);
 
 function editorPreviewUpdate() {
 
@@ -1598,6 +1647,10 @@ function selectedBranding() {
       $('#textColor')?.value ||
       '#FFFFFF',
 
+    text_font:
+      $('#textFont')?.value ||
+      'Montserrat Extra Bold',
+
     text_bg_enabled:
       $('#textBgEnabled')?.checked ?? true,
 
@@ -1645,16 +1698,16 @@ function selectedBranding() {
       +($('#watermarkTextY')?.value || 50) || 50,
 
     premium_captions:
-      $('#premiumCaptionsToggle')?.checked ?? false,
+      ($('#betaPremiumCaptions')?.checked ?? $('#premiumCaptionsToggle')?.checked ?? true),
 
     situational_cues:
-      $('#situationalCuesToggle')?.checked ?? false,
+      ($('#betaSituationalCues')?.checked ?? $('#situationalCuesToggle')?.checked ?? true),
 
     caption_preset:
-      $('#captionPresetSelect')?.value || 'center_seam',
+      $('#betaCaptionPreset')?.value || $('#captionPresetSelect')?.value || 'center_seam',
 
     caption_accent:
-      $('#captionAccentSelect')?.value || 'gold_yellow'
+      $('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value || 'dynamic'
   };
 }
 
@@ -1905,23 +1958,31 @@ async function start() {
 
   form.append(
     'premium_captions',
-    $('#premiumCaptionsToggle')?.checked ? '1' : '0'
+    ($('#betaPremiumCaptions')?.checked ?? $('#premiumCaptionsToggle')?.checked ?? true) ? '1' : '0'
   );
 
   form.append(
     'situational_cues',
-    $('#situationalCuesToggle')?.checked ? '1' : '0'
+    ($('#betaSituationalCues')?.checked ?? $('#situationalCuesToggle')?.checked ?? true) ? '1' : '0'
   );
 
   form.append(
     'caption_preset',
-    $('#captionPresetSelect')?.value || 'center_seam'
+    $('#betaCaptionPreset')?.value || $('#captionPresetSelect')?.value || 'center_seam'
   );
 
   form.append(
     'caption_accent',
-    $('#captionAccentSelect')?.value || 'gold_yellow'
+    $('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value || 'dynamic'
   );
+
+  if ($('#betaSplitRatio')?.value) {
+    form.append('split_ratio', $('#betaSplitRatio').value);
+  }
+  if ($('#betaCaptionsToggle') && !$('#betaCaptionsToggle').checked) {
+    form.append('disable_captions', '1');
+    form.append('captions_enabled', '0');
+  }
 
   form.append(
     'upscale_quality',
@@ -2393,6 +2454,9 @@ function renderOutputCarousel() {
   if (!state.outputs.length) {
     featured.hidden = true;
     return;
+  }
+  if (typeof window.loadBetaOutputs === 'function' && state.jobId) {
+    window.loadBetaOutputs(state.jobId);
   }
 
   const total = state.outputs.length;
@@ -3934,15 +3998,29 @@ function initBetaTestingSection() {
   }
 
   function syncBetaLayoutVisibility() {
-    const isSplit = betaLayout && (betaLayout.value === 'gaming_split' || betaLayout.value === 'two_person');
+    const splitMainOn = Boolean($('#splitScreenToggle')?.checked);
+    const gamingSplitOn = Boolean($('#gamingSplitToggle')?.checked);
+    const anySplitOn = splitMainOn || gamingSplitOn;
+    const layoutAllows = !betaLayout || betaLayout.value !== 'normal';
+    const isSplit = anySplitOn && layoutAllows;
     if (betaSplitRow) betaSplitRow.style.display = isSplit ? 'block' : 'none';
     if (betaSplitOverlay) betaSplitOverlay.style.display = isSplit ? 'flex' : 'none';
+    if (betaSplitTop) {
+      const topLbl = betaSplitTop.querySelector('.split-panel-label');
+      if (topLbl) topLbl.textContent = gamingSplitOn ? '🎮 Top: Gameplay' : '👤 Top Panel';
+    }
+    if (betaSplitBottom) {
+      const botLbl = betaSplitBottom.querySelector('.split-panel-label');
+      if (botLbl) botLbl.textContent = gamingSplitOn ? '🎙️ Bottom: Camera' : '👤 Bottom Panel';
+    }
   }
 
   if (betaLayout) {
     betaLayout.addEventListener('change', syncBetaLayoutVisibility);
-    syncBetaLayoutVisibility();
   }
+  $('#splitScreenToggle')?.addEventListener('change', syncBetaLayoutVisibility);
+  $('#gamingSplitToggle')?.addEventListener('change', syncBetaLayoutVisibility);
+  syncBetaLayoutVisibility();
 
   const betaCapToggle = $('#betaCaptionsToggle');
   const betaCapBadge = $('#betaCaptionsBadge');
@@ -4241,8 +4319,14 @@ function initBetaTestingSection() {
         return;
       }
       if (!betaState.sourceFile && !betaState.jobId) {
-        alert('Please select a video file or fetch a YouTube link first.');
-        return;
+        if (state && state.jobId) {
+          betaState.jobId = state.jobId;
+        } else if ($('#videoInput')?.files?.[0]) {
+          betaState.sourceFile = $('#videoInput').files[0];
+        } else {
+          alert('Please upload a video or fetch a YouTube link in Source above first.');
+          return;
+        }
       }
       runBtn.disabled = true;
       progressBox.style.display = 'block';
@@ -4286,7 +4370,7 @@ function initBetaTestingSection() {
           premium_captions: captionsEnabled && ($('#betaPremiumCaptions')?.checked ?? true),
           situational_cues: captionsEnabled && ($('#betaSituationalCues')?.checked ?? true),
           caption_preset: $('#betaCaptionPreset')?.value || 'center_seam',
-          caption_accent: $('#betaCaptionAccent')?.value || 'gold_yellow',
+          caption_accent: $('#betaCaptionAccent')?.value || 'dynamic',
           upscale_quality: $('#upscaleQuality')?.value || 'ultra',
         };
 
@@ -4313,7 +4397,7 @@ function initBetaTestingSection() {
           premium_captions: captionsEnabled && ($('#betaPremiumCaptions')?.checked ?? true),
           situational_cues: captionsEnabled && ($('#betaSituationalCues')?.checked ?? true),
           caption_preset: $('#betaCaptionPreset')?.value || 'center_seam',
-          caption_accent: $('#betaCaptionAccent')?.value || 'gold_yellow',
+          caption_accent: $('#betaCaptionAccent')?.value || 'dynamic',
           upscale_quality: $('#upscaleQuality')?.value || 'ultra',
         };
 
@@ -4452,14 +4536,16 @@ function initBetaTestingSection() {
 
   async function loadBetaOutputs(jobId) {
     try {
+      betaState.jobId = jobId;
       const res = await fetch(`/api/status/${jobId}`, { cache: 'no-store' });
       const data = await res.json();
       const outputs = data.outputs || [];
       if (!outputs.length) {
-        logBox.textContent += '[Warning] No outputs returned.\n';
+        if (logBox) logBox.textContent += '[Warning] No outputs returned.\n';
         return;
       }
       betaState.outputs = outputs;
+      if (!clipSwitcher) return;
       clipSwitcher.innerHTML = '';
       outputs.forEach((filename, idx) => {
         const btn = document.createElement('button');
@@ -4491,19 +4577,53 @@ function initBetaTestingSection() {
 
       playBetaClip(jobId, outputs[0]);
     } catch (err) {
-      logBox.textContent += `[Error] Failed to fetch job outputs: ${err.message}\n`;
+      if (logBox) logBox.textContent += `[Error] Failed to fetch job outputs: ${err.message}\n`;
     }
   }
+  window.loadBetaOutputs = loadBetaOutputs;
+
+  window.loadProExportIntoCreate = function (jobId, mediaUrl, filename) {
+    if (!jobId) return;
+    state.jobId = jobId;
+    state.source = { name: filename || 'pro_edited.mp4', size: 0, origin: 'pro_editor', jobId };
+    betaState.jobId = jobId;
+    if (create) create.disabled = false;
+    const mainPrev = $('#sourcePreview');
+    if (mainPrev && mediaUrl) {
+      mainPrev.src = mediaUrl;
+      mainPrev.load();
+      mainPrev.hidden = false;
+    }
+    const resVid = $('#betaResultVideo');
+    if (resVid) {
+      resVid.style.display = 'none';
+      resVid.src = '';
+    }
+    const mainPlace = $('.preview-placeholder');
+    if (mainPlace) mainPlace.style.display = 'none';
+    if (nameEl) nameEl.textContent = filename || 'pro_edited.mp4';
+    if (sizeEl) sizeEl.textContent = 'Exported from Beta Pro Editor';
+    if (chip) chip.hidden = false;
+    navigateTo('create');
+  };
 
   function playBetaClip(jobId, filename) {
     betaState.selectedClip = filename;
     const url = `/media/${jobId}/${encodeURIComponent(filename)}`;
-    placeholder.style.display = 'none';
+    if (placeholder) placeholder.style.display = 'none';
+    const srcPrev = $('#sourcePreview');
+    if (srcPrev) srcPrev.hidden = true;
+    const mainPlace = $('.preview-placeholder');
+    if (mainPlace) mainPlace.style.display = 'none';
     if (betaSplitOverlay) betaSplitOverlay.style.display = 'none';
-    resultVideo.style.display = 'block';
-    resultVideo.src = url;
-    resultVideo.load();
-    resultVideo.play().catch(() => { });
+    if (resultVideo) {
+      resultVideo.style.display = 'block';
+      resultVideo.src = url;
+      resultVideo.load();
+      resultVideo.play().catch(() => { });
+    }
+    const txtPanel = $('#betaTextEditorPanel');
+    if (txtPanel) txtPanel.style.display = 'block';
 
     const clipMeta = $('#betaClipMeta');
     if (clipMeta) {
@@ -4543,9 +4663,12 @@ function initBetaTestingSection() {
       }
     });
 
-    downloadBtn.href = `${url}?download=1`;
-    downloadBtn.style.pointerEvents = 'auto';
-    downloadBtn.style.opacity = '1';
+    if (downloadBtn) {
+      downloadBtn.href = `${url}?download=1`;
+      downloadBtn.style.display = 'inline-flex';
+      downloadBtn.style.pointerEvents = 'auto';
+      downloadBtn.style.opacity = '1';
+    }
 
     openInEditorBtn.disabled = false;
     openInEditorBtn.onclick = () => {

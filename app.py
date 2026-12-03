@@ -3005,7 +3005,7 @@ def _download_youtube_mobile_mechanism(
             job = jobs.get(job_id)
             if not job:
                 return
-            job["progress"] = max(int(job.get("progress", 0)), int(progress))
+            job["progress"] = max(int(job.get("progress", 0)), progress)
             job["progress_indeterminate"] = False
             job["stage"] = stage
             job["detail"] = detail
@@ -3305,6 +3305,8 @@ def import_youtube():
                     source_url, input_dir, max_height, ffmpeg_path, job_id
                 )
 
+            cookie_file: str | None = None
+            node_binary: str | None = None
             if mobile_mp4 is not None and mobile_mp4.is_file():
                 return_code = 0
             elif not yt_dlp_cmd:
@@ -3542,7 +3544,7 @@ def import_youtube():
                     videos.append(mux_out)
 
             # If high-quality video was downloaded without an audio track, download audio separately & mux
-            if not videos and video_only_candidates:
+            if not videos and video_only_candidates and yt_dlp_cmd:
                 v_only = max(video_only_candidates, key=lambda p: p.stat().st_mtime)
                 with jobs_lock:
                     if job_id in jobs:
@@ -4097,11 +4099,25 @@ def _fast_generate_captions(audio_path: Path, ass_path: Path, clip_dur: float, l
             use_cuda = _is_cuda_available()
             device = "cuda" if use_cuda else "cpu"
             compute_type = "float16" if use_cuda else "int8"
+
+        if device == "cuda" and os.name == "nt":
+            try:
+                import ctypes
+                ctypes.WinDLL("cublas64_12.dll")
+            except Exception:
+                device, compute_type = "cpu", "int8"
+
+        def _load_whisper(dev: str, ctype: str):
+            try:
+                return WhisperModel("tiny", device=dev, compute_type=ctype, local_files_only=True)
+            except Exception:
+                return WhisperModel("tiny", device=dev, compute_type=ctype)
+
         try:
-            model = WhisperModel("tiny", device=device, compute_type=compute_type)
+            model = _load_whisper(device, compute_type)
         except Exception:
-            # Automatic fallback to CPU if CUDA initialization fails
-            model = WhisperModel("tiny", device="cpu", compute_type="int8")
+            device, compute_type = "cpu", "int8"
+            model = _load_whisper("cpu", "int8")
         def _collect_words(seg_iter) -> list[dict]:
             collected = []
             for segment in seg_iter:
@@ -4131,13 +4147,24 @@ def _fast_generate_captions(audio_path: Path, ass_path: Path, clip_dur: float, l
         try:
             segments, _ = model.transcribe(str(audio_path), word_timestamps=True, beam_size=1, vad_filter=True)
             words = _collect_words(segments)
-        except Exception:
+        except Exception as tr_exc:
+            if device == "cuda" and any(k in str(tr_exc).lower() for k in ("cublas", "cudnn", "cuda", ".dll")):
+                device, compute_type = "cpu", "int8"
+                model = _load_whisper("cpu", "int8")
             words = []
 
         if not words:
             # Fallback without VAD filter (handles onnxruntime/silero VAD issues or noisy gaming audio)
-            segments, _ = model.transcribe(str(audio_path), word_timestamps=True, beam_size=1, vad_filter=False)
-            words = _collect_words(segments)
+            try:
+                segments, _ = model.transcribe(str(audio_path), word_timestamps=True, beam_size=1, vad_filter=False)
+                words = _collect_words(segments)
+            except Exception:
+                if device == "cuda":
+                    model = _load_whisper("cpu", "int8")
+                    segments, _ = model.transcribe(str(audio_path), word_timestamps=True, beam_size=1, vad_filter=False)
+                    words = _collect_words(segments)
+                else:
+                    words = []
         try:
             from hindi_transliterator import has_devanagari, transliterate_devanagari_to_hinglish
             for w in words:
@@ -4187,12 +4214,26 @@ def _fast_generate_captions(audio_path: Path, ass_path: Path, clip_dur: float, l
 
         with open(ass_path, "w", encoding="utf-8-sig") as f:
             f.write(style_header)
-            for beat in beats:
-                b_start = beat[0]["start"]
-                b_end = max(b_start + 0.3, beat[-1]["end"])
-                text = " ".join(w["word"] for w in beat).upper()
-                pop = "{\\fscx90\\fscy90\\t(0,70,\\fscx108\\fscy108)\\t(70,140,\\fscx100\\fscy100)}"
-                f.write(f"Dialogue: 0,{to_ass_time(b_start)},{to_ass_time(b_end)},Kinetic,,0,0,0,,{pop}{text}\n")
+            dynamic_palette = ["&H0048FF5C&", "&H0000E6FF&", "&H004444FF&", "&H00FFCC33&"]
+            for b_idx, beat in enumerate(beats):
+                b_start = max(0.0, float(beat[0]["start"]))
+                b_end = max(b_start + 0.25, float(beat[-1]["end"]))
+                pop = "{\\fscx90\\fscy90\\t(0,65,\\fscx106\\fscy106)\\t(65,130,\\fscx100\\fscy100)}"
+                for active_i, active_w in enumerate(beat):
+                    w_start = max(b_start, float(active_w["start"]))
+                    w_end = b_end if active_i == len(beat) - 1 else min(b_end, float(beat[active_i + 1]["start"]))
+                    if w_end <= w_start:
+                        continue
+                    accent = dynamic_palette[(b_idx + active_i) % len(dynamic_palette)]
+                    parts = []
+                    for j, bw in enumerate(beat):
+                        wt = str(bw["word"]).upper().replace("{", "(").replace("}", ")")
+                        if j == active_i:
+                            parts.append(f"{{\\c{accent}\\fscx116\\fscy116\\3c&H000000&\\bord6}}{wt}{{\\rKinetic}}")
+                        else:
+                            parts.append(wt)
+                    prefix = pop if active_i == 0 else ""
+                    f.write(f"Dialogue: 0,{to_ass_time(w_start)},{to_ass_time(w_end)},Kinetic,,0,0,0,,{prefix}{' '.join(parts)}\n")
 
         return ass_path.exists() and ass_path.stat().st_size > 100
     except Exception as e:
@@ -4225,10 +4266,17 @@ def _instant_worker(
             if job_id in instant_jobs:
                 instant_jobs[job_id]["logs"].append(entry)
 
-    def update_status(status: str, progress: int, stage: str) -> None:
+    def update_status(status: str, progress: int, stage: str, detail: str = "") -> None:
         with instant_jobs_lock:
             if job_id in instant_jobs:
-                instant_jobs[job_id].update(status=status, progress=progress, stage=stage)
+                payload = {"status": status, "progress": progress, "stage": stage}
+                if detail:
+                    payload["detail"] = detail
+                if status == "error":
+                    err_txt = detail or stage or "Instant render failed"
+                    payload["error"] = err_txt
+                    payload["detail"] = err_txt
+                instant_jobs[job_id].update(payload)
 
     try:
         update_status("running", 5, "Initializing engine")
@@ -4239,7 +4287,10 @@ def _instant_worker(
         if youtube_url and (not input_path or not input_path.exists()):
             log(f"Connecting to YouTube stream: {youtube_url}...")
             update_status("running", 10, "Fetching YouTube stream")
-            yt_out = input_dir / f"yt_source_{job_id[:8]}.mp4"
+            yt_base = f"yt_source_{job_id[:8]}"
+            yt_out = input_dir / f"{yt_base}.mp4"
+            yt_tpl = input_dir / f"{yt_base}.%(ext)s"
+            ffmpeg_dir = str(Path(_ffmpeg_path()).resolve().parent)
             cookie_candidates = [
                 ROOT / "cookies.txt",
                 USER_DATA_DIR / "cookies.txt",
@@ -4249,46 +4300,86 @@ def _instant_worker(
             cookie_file = next((str(p) for p in cookie_candidates if p.is_file()), None)
             yt_cookie_args = ["--cookies", cookie_file] if cookie_file else []
 
+            def _find_downloaded_yt() -> Path | None:
+                if yt_out.exists() and yt_out.stat().st_size > 1024:
+                    return yt_out
+                for cand in sorted(input_dir.glob(f"{yt_base}.*"), key=lambda p: p.stat().st_size if p.exists() else 0, reverse=True):
+                    if cand.suffix.lower() in {".part", ".ytdl", ".temp"}:
+                        continue
+                    if cand.is_file() and cand.stat().st_size > 1024:
+                        return cand
+                return None
+
+            yt_py = sys.executable
+            import importlib.util
+            if importlib.util.find_spec("yt_dlp") is None:
+                rt_py = ROOT / "runtime" / "Scripts" / "python.exe"
+                if rt_py.is_file():
+                    yt_py = str(rt_py)
+
             yt_cmd = [
-                sys.executable, "-m", "yt_dlp",
+                yt_py, "-m", "yt_dlp",
                 "--no-playlist",
-                "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best/18",
-                "--extractor-args", "youtube:player_client=android,ios,mweb",
+                "--concurrent-fragments", "8",
+                "--ffmpeg-location", ffmpeg_dir,
+                "--merge-output-format", "mp4",
+                "-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/best/18",
+                "--extractor-args", "youtube:player_client=android,ios,mweb,web",
                 "--no-check-certificates",
                 *yt_cookie_args,
-                "-o", str(yt_out),
+                "-o", str(yt_tpl),
                 youtube_url
             ]
-            yt_proc = _run_hidden(yt_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
-            if not yt_out.exists() or yt_out.stat().st_size == 0:
+            yt_proc = _run_hidden(yt_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+            downloaded = _find_downloaded_yt()
+            if not downloaded:
                 yt_cmd_fb = [
-                    sys.executable, "-m", "yt_dlp",
+                    yt_py, "-m", "yt_dlp",
                     "--no-playlist",
+                    "--ffmpeg-location", ffmpeg_dir,
                     "-f", "18/best[ext=mp4]/best",
-                    "--extractor-args", "youtube:player_client=android,ios,mweb",
+                    "--extractor-args", "youtube:player_client=ios,android,web",
                     "--no-check-certificates",
                     *yt_cookie_args,
-                    "-o", str(yt_out),
+                    "-o", str(yt_tpl),
                     youtube_url
                 ]
-                _run_hidden(yt_cmd_fb, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+                yt_proc_fb = _run_hidden(yt_cmd_fb, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+                downloaded = _find_downloaded_yt()
+                if not downloaded and (yt_proc_fb.stderr or "").strip():
+                    yt_proc = yt_proc_fb
 
-            if not yt_out.exists() or yt_out.stat().st_size == 0:
-                raw_err = yt_proc.stderr or ""
+            if not downloaded:
+                try:
+                    log("Trying mobile InnerTube stream fallback for YouTube...")
+                    mob_path = _download_youtube_mobile_mechanism(
+                        youtube_url,
+                        input_dir,
+                        max_height=1080,
+                        ffmpeg_path=_ffmpeg_path(),
+                        job_id=job_id,
+                    )
+                    if mob_path and Path(mob_path).is_file() and Path(mob_path).stat().st_size > 1024:
+                        downloaded = Path(mob_path)
+                except Exception as mob_exc:
+                    log(f"Mobile stream fallback notice: {mob_exc}")
+
+            if not downloaded:
+                raw_err = (yt_proc.stderr or yt_proc.stdout or "").strip()
                 if "not a bot" in raw_err.lower() or "sign in" in raw_err.lower():
                     err_msg = "YouTube requested bot verification. Try downloading with your browser and uploading the MP4 directly, or provide cookies.txt."
                 else:
                     err_msg = raw_err[-300:] if raw_err else "Failed to download YouTube video."
                 log(f"ERROR: YouTube download failed: {err_msg}")
-                update_status("error", 0, "YouTube import failed")
+                update_status("error", 0, "YouTube import failed", err_msg)
                 return
 
-            input_path = yt_out
-            log(f"YouTube stream ready ({yt_out.stat().st_size // (1024 * 1024)} MB)")
+            input_path = downloaded
+            log(f"YouTube stream ready ({input_path.name}, {input_path.stat().st_size // (1024 * 1024)} MB)")
 
         if not input_path or not input_path.exists():
             log("ERROR: Source video file not found.")
-            update_status("error", 0, "Source video missing")
+            update_status("error", 0, "Source video missing", "Source video file was not found.")
             return
 
         total_dur = _media_duration_seconds(str(input_path))
@@ -4382,6 +4473,7 @@ def _instant_worker(
             pass
 
         outputs = []
+        last_render_err = ""
         ffmpeg = _ffmpeg_path()
         fonts_dir = str((ROOT / "fonts").resolve()).replace("\\", "/").replace(":", "\\:")
 
@@ -4495,8 +4587,28 @@ def _instant_worker(
 
             proc = _run_hidden(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
 
+            if (proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size < 1024) and any(
+                k in enc_flags for k in ("h264_nvenc", "h264_qsv", "hevc_nvenc", "h264_amf")
+            ):
+                log(f"Hardware encoder failed on Clip {c_idx + 1}; retrying with software libx264...")
+                sw_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+                sw_cmd = [
+                    ffmpeg, "-y",
+                    "-ss", f"{start_sec:.2f}",
+                    "-i", str(input_path),
+                    "-t", f"{c_dur:.2f}",
+                    "-filter_complex" if is_complex else "-vf", filter_str,
+                    *sw_flags,
+                    "-c:a", "aac",
+                    "-b:a", "192k",
+                    "-movflags", "+faststart",
+                    str(out_path)
+                ]
+                proc = _run_hidden(sw_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+
             if proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size < 1024:
                 err = proc.stderr[-400:] if proc.stderr else "FFmpeg execution failed."
+                last_render_err = err
                 log(f"ERROR: Clip {c_idx + 1} render failed: {err}")
                 continue
 
@@ -4555,7 +4667,7 @@ def _instant_worker(
 
         if not outputs:
             log("ERROR: All requested clips failed to render.")
-            update_status("error", 0, "Render failed")
+            update_status("error", 0, "Render failed", last_render_err or "All requested clips failed to render.")
             return
 
         log("Registering project with Editor & Review Workspace...")
@@ -4719,6 +4831,341 @@ def instant_status(job_id: str):
         job = instant_jobs.get(job_id)
         if not job:
             return jsonify({"ok": False, "error": "Instant job not found."}), 404
+        return jsonify({"ok": True, **job})
+
+
+pro_editor_jobs: dict[str, dict[str, Any]] = {}
+pro_editor_lock = threading.Lock()
+
+
+def _atempo_chain(speed: float) -> str:
+    """Build valid FFmpeg atempo filter chain for any speed in [0.25, 4.0]."""
+    s = max(0.25, min(4.0, float(speed)))
+    parts = []
+    while s > 2.0:
+        parts.append("atempo=2.0")
+        s /= 2.0
+    while s < 0.5:
+        parts.append("atempo=0.5")
+        s /= 0.5
+    parts.append(f"atempo={s:.4f}")
+    return ",".join(parts)
+
+
+def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any]) -> None:
+    def _upd(status: str, progress: int, stage: str, **extra: Any) -> None:
+        with pro_editor_lock:
+            if edit_job_id in pro_editor_jobs:
+                pro_editor_jobs[edit_job_id].update(status=status, progress=progress, stage=stage, **extra)
+
+    try:
+        _upd("running", 8, "Locating source media...")
+        job_dir = _safe_job_directory(src_job_id)
+        if job_dir is None:
+            _upd("error", 0, "Project not found", error="Source project directory not found.")
+            return
+
+        src_file_name = str(payload.get("source_filename") or "").strip()
+        input_path: Path | None = None
+        if src_file_name:
+            for folder in (job_dir / "output", job_dir / "input"):
+                cand = folder / Path(src_file_name).name
+                if cand.is_file():
+                    input_path = cand
+                    break
+        if input_path is None:
+            for folder in (job_dir / "input", job_dir / "output"):
+                if folder.exists():
+                    vids = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in {".mp4", ".mov", ".mkv", ".webm"}]
+                    if vids:
+                        input_path = max(vids, key=lambda p: p.stat().st_mtime)
+                        break
+
+        if input_path is None or not input_path.is_file():
+            _upd("error", 0, "Source video missing", error="No video file found in workspace.")
+            return
+
+        total_dur = max(0.2, _media_duration_seconds(str(input_path)) or 10.0)
+        raw_segs = payload.get("segments") or [{"start": 0.0, "end": total_dur}]
+        segments: list[tuple[float, float]] = []
+        for seg in raw_segs:
+            try:
+                s = max(0.0, min(total_dur, float(seg.get("start", 0.0))))
+                e = max(s + 0.1, min(total_dur, float(seg.get("end", total_dur))))
+                if e - s >= 0.1:
+                    segments.append((s, e))
+            except Exception:
+                continue
+        if not segments:
+            segments = [(0.0, total_dur)]
+
+        out_dir = job_dir / "output"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_name = f"pro_edit_{edit_job_id[:8]}.mp4"
+        out_path = out_dir / out_name
+        ffmpeg = _ffmpeg_path()
+
+        # Check whether input has an audio stream
+        has_audio = False
+        try:
+            probe_cmd = [
+                str(Path(ffmpeg).with_name("ffprobe.exe" if os.name == "nt" else "ffprobe")),
+                "-v", "error", "-select_streams", "a:0",
+                "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(input_path)
+            ]
+            pr = _run_hidden(probe_cmd, capture_output=True, text=True, timeout=15)
+            has_audio = "audio" in (pr.stdout or "").lower()
+        except Exception:
+            has_audio = True
+
+        _upd("running", 22, "Building video filter pipeline...")
+        v_filters: list[str] = []
+
+        # Visual crop
+        crop = payload.get("crop") or {}
+        if crop.get("enabled"):
+            cx = max(0.0, min(0.95, float(crop.get("x", 0.0))))
+            cy = max(0.0, min(0.95, float(crop.get("y", 0.0))))
+            cw = max(0.05, min(1.0 - cx, float(crop.get("w", 1.0))))
+            ch = max(0.05, min(1.0 - cy, float(crop.get("h", 1.0))))
+            v_filters.append(
+                f"crop=max(2\\,trunc(iw*{cw:.5f}/2)*2):max(2\\,trunc(ih*{ch:.5f}/2)*2):trunc(iw*{cx:.5f}):trunc(ih*{cy:.5f})"
+            )
+
+        # Rotate & flip
+        rot = int(payload.get("rotate", 0)) % 360
+        if rot == 90:
+            v_filters.append("transpose=1")
+        elif rot == 180:
+            v_filters.append("transpose=1,transpose=1")
+        elif rot == 270:
+            v_filters.append("transpose=2")
+        if payload.get("flip_h"):
+            v_filters.append("hflip")
+        if payload.get("flip_v"):
+            v_filters.append("vflip")
+
+        # Output Frame Size (Canvas Aspect) + Video Zoom & Pan inside frame
+        canvas_aspect = str(payload.get("canvas_aspect") or "original").strip()
+        v_zoom = max(0.5, min(3.0, float(payload.get("video_zoom", 1.0))))
+        pan_x = max(-0.5, min(0.5, float(payload.get("pan_x", 0.0))))
+        pan_y = max(-0.5, min(0.5, float(payload.get("pan_y", 0.0))))
+        canvas_dims = {
+            "9:16": (1080, 1920),
+            "16:9": (1920, 1080),
+            "1:1": (1080, 1080),
+            "4:5": (1080, 1350),
+        }
+        if canvas_aspect in canvas_dims or abs(v_zoom - 1.0) > 0.01 or abs(pan_x) > 0.01 or abs(pan_y) > 0.01:
+            tw, th = canvas_dims.get(canvas_aspect, (1080, 1920))
+            if canvas_aspect == "original":
+                # Keep original frame size when zooming/panning
+                v_filters.append(
+                    f"scale=trunc(iw*{v_zoom:.3f}/2)*2:trunc(ih*{v_zoom:.3f}/2)*2,"
+                    f"pad=max(iw\\,trunc(iw/{v_zoom:.3f}/2)*2):max(ih\\,trunc(ih/{v_zoom:.3f}/2)*2):(ow-iw)/2:(oh-ih)/2:black,"
+                    f"crop=trunc(iw/min(1\\,{v_zoom:.3f})/2)*2:trunc(ih/min(1\\,{v_zoom:.3f})/2)*2:"
+                    f"max(0\\,min(iw-ow\\,(iw-ow)/2-{pan_x:.3f}*ow)):max(0\\,min(ih-oh\\,(ih-oh)/2-{pan_y:.3f}*oh))"
+                )
+            else:
+                v_filters.append(
+                    f"scale=w=trunc({tw}*{v_zoom:.3f}/2)*2:h=trunc({th}*{v_zoom:.3f}/2)*2:force_original_aspect_ratio=decrease,"
+                    f"scale=trunc(iw/2)*2:trunc(ih/2)*2,"
+                    f"pad=max({tw}\\,iw):max({th}\\,ih):(ow-iw)/2:(oh-ih)/2:black,"
+                    f"crop={tw}:{th}:max(0\\,min(iw-{tw}\\,(iw-{tw})/2-{pan_x:.3f}*{tw})):max(0\\,min(ih-{th}\\,(ih-{th})/2-{pan_y:.3f}*{th}))"
+                )
+
+        # Color / Filter presets
+        preset = str(payload.get("filter_preset") or "original").lower()
+        br = max(-0.5, min(0.5, (float(payload.get("brightness", 100)) - 100.0) / 200.0))
+        ct = max(0.3, min(2.5, float(payload.get("contrast", 100)) / 100.0))
+        sat = max(0.0, min(3.0, float(payload.get("saturation", 100)) / 100.0))
+        if preset == "bw_noir":
+            sat = 0.0
+            ct = max(ct, 1.18)
+        elif preset == "high_contrast":
+            ct = max(ct, 1.32)
+        elif preset == "vivid":
+            sat = max(sat, 1.45)
+            ct = max(ct, 1.08)
+        elif preset == "warm":
+            v_filters.append("colorbalance=rs=0.06:gs=0.02:bs=-0.06")
+        elif preset == "cool":
+            v_filters.append("colorbalance=rs=-0.06:gs=0.0:bs=0.07")
+        if abs(br) > 0.01 or abs(ct - 1.0) > 0.01 or abs(sat - 1.0) > 0.01:
+            v_filters.append(f"eq=brightness={br:.3f}:contrast={ct:.3f}:saturation={sat:.3f}")
+
+        # Speed
+        speed = max(0.5, min(2.0, float(payload.get("speed", 1.0))))
+        if abs(speed - 1.0) > 0.01:
+            v_filters.append(f"setpts=PTS/{speed:.4f}")
+
+        # Ensure even dimensions
+        v_filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+
+        # Optional text overlay
+        txt_cfg = payload.get("text_overlay") or {}
+        if txt_cfg.get("enabled") and str(txt_cfg.get("text") or "").strip():
+            raw_t = str(txt_cfg.get("text")).strip()[:80]
+            safe_t = raw_t.replace("\\", "\\\\").replace("'", "\\'").replace(":", "\\:")
+            tx_pct = max(5, min(95, float(txt_cfg.get("x", 50))))
+            ty_pct = max(5, min(95, float(txt_cfg.get("y", 18))))
+            t_size = max(18, min(96, int(txt_cfg.get("size", 42))))
+            t_color = str(txt_cfg.get("color") or "#FFFFFF").lstrip("#")
+            v_filters.append(
+                f"drawtext=text='{safe_t}':fontsize={t_size}:fontcolor=0x{t_color}:"
+                f"borderw=3:bordercolor=0x000000:x=(w-text_w)*{tx_pct/100.0:.3f}:y=(h-text_h)*{ty_pct/100.0:.3f}"
+            )
+
+        # Build filter_complex for multi-segment cuts + audio
+        a_filters: list[str] = []
+        if has_audio:
+            muted = bool(payload.get("muted"))
+            vol = 0.0 if muted else max(0.0, min(2.0, float(payload.get("volume", 100)) / 100.0))
+            if abs(vol - 1.0) > 0.01:
+                a_filters.append(f"volume={vol:.3f}")
+            if abs(speed - 1.0) > 0.01:
+                a_filters.append(_atempo_chain(speed))
+            kept_dur = sum(e - s for s, e in segments) / speed
+            if payload.get("fade_in"):
+                a_filters.append("afade=t=in:st=0:d=0.6")
+            if payload.get("fade_out") and kept_dur > 1.0:
+                a_filters.append(f"afade=t=out:st={max(0.0, kept_dur - 0.6):.2f}:d=0.6")
+
+        fc_parts: list[str] = []
+        concat_inputs: list[str] = []
+        for idx, (s, e) in enumerate(segments):
+            fc_parts.append(f"[0:v]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS[v{idx}]")
+            concat_inputs.append(f"[v{idx}]")
+            if has_audio:
+                fc_parts.append(f"[0:a]atrim=start={s:.3f}:end={e:.3f},asetpts=PTS-STARTPTS[a{idx}]")
+                concat_inputs.append(f"[a{idx}]")
+
+        if has_audio:
+            fc_parts.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=1[vcat][acat]")
+            v_chain = ",".join(v_filters)
+            fc_parts.append(f"[vcat]{v_chain}[vout]")
+            if a_filters:
+                fc_parts.append(f"[acat]{','.join(a_filters)}[aout]")
+                a_map = "[aout]"
+            else:
+                a_map = "[acat]"
+        else:
+            fc_parts.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=0[vcat]")
+            v_chain = ",".join(v_filters)
+            fc_parts.append(f"[vcat]{v_chain}[vout]")
+            a_map = None
+
+        filter_complex = ";".join(fc_parts)
+        _upd("running", 45, "Rendering edited video...")
+
+        try:
+            from clipify.platform.gpu_manager import get_ffmpeg_video_encoder_flags
+            enc_flags = get_ffmpeg_video_encoder_flags(bitrate="12M", preset="veryfast", crf=18)
+        except Exception:
+            enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+
+        def _run_render(use_enc: list[str], target_file: Path) -> subprocess.CompletedProcess:
+            cmd = [ffmpeg, "-y", "-i", str(input_path), "-filter_complex", filter_complex, "-map", "[vout]"]
+            if a_map:
+                cmd += ["-map", a_map, "-c:a", "aac", "-b:a", "192k"]
+            cmd += [*use_enc, "-movflags", "+faststart", str(target_file)]
+            return _run_hidden(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=360)
+
+        pre_cap_path = out_dir / f"pro_pre_{edit_job_id[:8]}.mp4" if payload.get("captions_enabled") else out_path
+        proc = _run_render(enc_flags, pre_cap_path)
+        if proc.returncode != 0 or not pre_cap_path.exists() or pre_cap_path.stat().st_size < 1024:
+            if any(k in enc_flags for k in ("h264_nvenc", "h264_qsv", "hevc_nvenc", "h264_amf")):
+                proc = _run_render(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"], pre_cap_path)
+
+        if proc.returncode != 0 or not pre_cap_path.exists() or pre_cap_path.stat().st_size < 1024:
+            err = (proc.stderr or "")[-350:] or "FFmpeg render failed."
+            _upd("error", 0, "Render failed", error=err)
+            return
+
+        # Optional Auto Multi-Color Kinetic Captions
+        if payload.get("captions_enabled") and has_audio:
+            _upd("running", 78, "Generating multi-color kinetic captions...")
+            try:
+                wav_tmp = job_dir / f"pro_cap_{edit_job_id[:8]}.wav"
+                ass_tmp = job_dir / f"pro_cap_{edit_job_id[:8]}.ass"
+                _run_hidden([ffmpeg, "-y", "-i", str(pre_cap_path), "-vn", "-ac", "1", "-ar", "16000", str(wav_tmp)], timeout=90)
+                ed_dur = _media_duration_seconds(str(pre_cap_path)) or 10.0
+                if wav_tmp.exists() and _fast_generate_captions(wav_tmp, ass_tmp, ed_dur, "center_crop"):
+                    ass_esc = str(ass_tmp.resolve()).replace("\\", "/").replace(":", "\\:")
+                    fonts_dir = str((ROOT / "fonts").resolve()).replace("\\", "/").replace(":", "\\:")
+                    cap_proc = _run_hidden([
+                        ffmpeg, "-y", "-i", str(pre_cap_path),
+                        "-vf", f"ass='{ass_esc}':fontsdir='{fonts_dir}'",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+                        "-c:a", "copy", "-movflags", "+faststart", str(out_path)
+                    ], capture_output=True, text=True, timeout=240)
+                    if cap_proc.returncode != 0 or not out_path.exists():
+                        shutil.move(str(pre_cap_path), str(out_path))
+                else:
+                    shutil.move(str(pre_cap_path), str(out_path))
+                wav_tmp.unlink(missing_ok=True)
+                ass_tmp.unlink(missing_ok=True)
+                pre_cap_path.unlink(missing_ok=True)
+            except Exception:
+                if pre_cap_path.exists() and not out_path.exists():
+                    shutil.move(str(pre_cap_path), str(out_path))
+        elif pre_cap_path != out_path and pre_cap_path.exists():
+            shutil.move(str(pre_cap_path), str(out_path))
+
+        extra_resp: dict[str, Any] = {}
+        if payload.get("export_to_create"):
+            try:
+                create_jid = str(uuid.uuid4())
+                create_dir = JOBS / create_jid
+                create_in = create_dir / "input"
+                create_out = create_dir / "output"
+                create_in.mkdir(parents=True, exist_ok=True)
+                create_out.mkdir(parents=True, exist_ok=True)
+                dest_in = create_in / out_name
+                shutil.copy2(str(out_path), str(dest_in))
+                with jobs_lock:
+                    jobs[create_jid] = {
+                        "id": create_jid,
+                        "status": "uploaded",
+                        "progress": 100,
+                        "stage": "Ready in Create Studio",
+                        "detail": "Imported from Beta Pro Editor",
+                        "filename": out_name,
+                        "outputs": [],
+                        "logs": [f"Imported edited video from Pro Editor ({out_name})"],
+                        "branding": {"logo": None, "text": ""},
+                    }
+                extra_resp["create_job_id"] = create_jid
+                extra_resp["create_media_url"] = f"/project-media/{create_jid}/input/{out_name}"
+            except Exception as ce:
+                extra_resp["create_error"] = str(ce)
+
+        _upd("done", 100, "Export ready!", output_url=f"/media/{src_job_id}/{out_name}", filename=out_name, **extra_resp)
+    except Exception as exc:
+        _upd("error", 0, "Export failed", error=str(exc))
+
+
+@app.post("/api/beta/editor/export")
+def beta_editor_export():
+    """Start a background CapCut-style Pro Editor export job."""
+    data = request.get_json(silent=True) or {}
+    src_job_id = str(data.get("job_id") or "").strip()
+    if not src_job_id:
+        return jsonify({"ok": False, "error": "No project/video loaded."}), 400
+    edit_id = str(uuid.uuid4())
+    with pro_editor_lock:
+        pro_editor_jobs[edit_id] = {"id": edit_id, "status": "queued", "progress": 0, "stage": "Queued"}
+    threading.Thread(target=_pro_editor_worker, args=(edit_id, src_job_id, data), daemon=True).start()
+    return jsonify({"ok": True, "edit_job_id": edit_id})
+
+
+@app.get("/api/beta/editor/status/<edit_job_id>")
+def beta_editor_status(edit_job_id: str):
+    """Poll status of a Pro Editor export job."""
+    with pro_editor_lock:
+        job = pro_editor_jobs.get(edit_job_id)
+        if not job:
+            return jsonify({"ok": False, "error": "Export job not found."}), 404
         return jsonify({"ok": True, **job})
 
 @app.get("/api/metadata/<job_id>/<path:filename>")
@@ -6081,7 +6528,54 @@ def cache_clear():
         except Exception:
             pass
 
-    # 3. Clean empty job dirs without outputs
+    # 3. Clean old update packages, installers, temp dirs, and leftover temp artifacts
+    cleanup_globs = [
+        (ROOT, "update-*.zip"),
+        (ROOT, "ClipifyAI-Setup-*.exe"),
+        (ROOT, "*.part"),
+        (ROOT, "*.ytdl"),
+        (ROOT, "*.tmp"),
+        (USER_DATA_DIR, "update-*.zip"),
+        (USER_DATA_DIR, "*.tmp"),
+    ]
+    for base_d, pat in cleanup_globs:
+        try:
+            if base_d.is_dir():
+                for item in base_d.glob(pat):
+                    if item.is_file():
+                        sz = item.stat().st_size
+                        item.unlink(missing_ok=True)
+                        freed_bytes += sz
+                        cache_deleted += 1
+        except Exception:
+            pass
+
+    for tmp_dir in (ROOT / "_update_tmp", ROOT / "tmp", USER_DATA_DIR / "updates", USER_DATA_DIR / "tmp"):
+        try:
+            if tmp_dir.is_dir():
+                for f in tmp_dir.rglob("*"):
+                    if f.is_file():
+                        freed_bytes += f.stat().st_size
+                        cache_deleted += 1
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+    # Clean leftover .part/.ytdl/.wav/.ass/pro_pre_* inside JOBS
+    try:
+        if JOBS.is_dir():
+            for f in JOBS.rglob("*"):
+                if not f.is_file():
+                    continue
+                if f.suffix.lower() in {".part", ".ytdl", ".tmp", ".wav", ".ass"} or f.name.startswith("pro_pre_"):
+                    sz = f.stat().st_size
+                    f.unlink(missing_ok=True)
+                    freed_bytes += sz
+                    cache_deleted += 1
+    except Exception:
+        pass
+
+    # 4. Clean empty job dirs without outputs
     for jd in scan["empty_job_dirs"]:
         try:
             inp = jd / "input"

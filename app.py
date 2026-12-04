@@ -6534,6 +6534,58 @@ def sync_project():
     except Exception as exc:
         return jsonify({"error": f"Failed to sync project: {exc}"}), 500
 
+def _sync_downloaded_videos_dir() -> Path:
+    """Ensure a unified downloads folder contains hardlinks/copies of all link-imported videos."""
+    dl_dir = USER_DATA_DIR / "downloads"
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    video_exts = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
+    if JOBS.is_dir():
+        for job_d in JOBS.iterdir():
+            if not job_d.is_dir():
+                continue
+            in_d = job_d / "input"
+            if not in_d.is_dir():
+                continue
+            for vf in in_d.iterdir():
+                if not vf.is_file() or vf.suffix.lower() not in video_exts or vf.stat().st_size < 1024:
+                    continue
+                # Include link-imported videos (youtube.* / yt_source_* / twitch_*)
+                low_name = vf.name.lower()
+                if not (low_name.startswith("youtube.") or low_name.startswith("yt_source_") or "twitch" in low_name or (job_d / "yt_url.txt").is_file()):
+                    continue
+                dest = dl_dir / f"{job_d.name[:8]}_{vf.name}"
+                if not dest.exists():
+                    try:
+                        os.link(vf, dest)
+                    except OSError:
+                        try:
+                            shutil.copy2(vf, dest)
+                        except Exception:
+                            pass
+    return dl_dir
+
+
+@app.route("/api/open-downloaded-videos", methods=["GET", "POST"])
+def open_downloaded_videos():
+    """Populate and open the folder where link-imported videos are saved."""
+    dl_dir = _sync_downloaded_videos_dir()
+    opened = False
+    error_msg = None
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(["explorer.exe", str(dl_dir)])
+            opened = True
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(dl_dir)])
+            opened = True
+        else:
+            subprocess.Popen(["xdg-open", str(dl_dir)])
+            opened = True
+    except Exception as exc:
+        error_msg = str(exc)
+    return jsonify({"ok": opened, "path": str(dl_dir), "error": error_msg})
+
+
 @app.route("/api/open-input-folder", methods=["GET", "POST"])
 def open_input_folder():
     """Opens the local input / source video folder in Windows File Explorer (or default system file manager)."""

@@ -737,17 +737,17 @@
         });
       }
 
-      // 13. Standalone Mobile Narrate Voices, Clips, Preview & Generate
+      // 13. Standalone Mobile Narrate Voices, Clips, Preview & Generate (matching Windows narrate clips & narrate download)
       const MOBILE_BG_CLIPS = [
-        { id: 'yt_n_Dv4JUk4K8', ytId: 'n_Dv4JUk4K8', name: 'Minecraft Parkour (Vertical)', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/n_Dv4JUk4K8/hqdefault.jpg' },
-        { id: 'yt_ChBg4aowzX8', ytId: 'ChBg4aowzX8', name: 'Subway Surfers (No Copyright)', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/ChBg4aowzX8/hqdefault.jpg' },
-        { id: 'yt_u7kdVe8q5zs', ytId: 'u7kdVe8q5zs', name: 'GTA V Mega Ramp Parkour', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/u7kdVe8q5zs/hqdefault.jpg' },
-        { id: 'yt_7ghhRHRP6t4', ytId: '7ghhRHRP6t4', name: 'Satisfying Kinetic Sand ASMR', duration: 120, duration_label: '2:00 · ASMR', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/7ghhRHRP6t4/hqdefault.jpg' }
+        { id: 'win_mc_parkour_63', name: 'Minecraft Parkour Vertical 63', duration: 780, duration_label: '13:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/mc_parkour_63.jpg', path: './static/narrate_thumbs/mc_parkour_63.jpg' },
+        { id: 'win_gta5_stunts_27', name: 'GTA 5 - Jump Stunts EP.27', duration: 600, duration_label: '10:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/gta5_stunts_27.jpg', path: './static/narrate_thumbs/gta5_stunts_27.jpg' },
+        { id: 'win_mc_blockvista_4k', name: 'Minecraft Parkour (4K BlockVista)', duration: 480, duration_label: '8:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/mc_blockvista_4k.jpg', path: './static/narrate_thumbs/mc_blockvista_4k.jpg' },
+        { id: 'win_mc_majeey_2k', name: 'MINECRAFT PARKOUR 2K (Majeey)', duration: 420, duration_label: '7:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/mc_majeey_2k.jpg', path: './static/narrate_thumbs/mc_majeey_2k.jpg' }
       ];
       const EXTRA_BG_CLIPS = [
-        { id: 'yt_2zK12f8T3wE', ytId: '2zK12f8T3wE', name: 'CS2 Surf & Bhop (4K60)', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/2zK12f8T3wE/hqdefault.jpg' },
-        { id: 'yt_L_jWHffIx5E', ytId: 'L_jWHffIx5E', name: 'Temple Run Endless Chase', duration: 150, duration_label: '2:30 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/L_jWHffIx5E/hqdefault.jpg' },
-        { id: 'yt_5qap5aO4i9A', ytId: '5qap5aO4i9A', name: 'Lo-Fi Cozy Rainy Window', duration: 240, duration_label: '4:00 · Aesthetic', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg' }
+        { id: 'win_tiktok_parkour_35', name: 'TikTok Format Minecraft Parkour 1440p 60FPS', duration: 600, duration_label: '10:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/tiktok_parkour_35.jpg', path: './static/narrate_thumbs/tiktok_parkour_35.jpg' },
+        { id: 'win_vert_parkour_11', name: 'Vertical Minecraft Parkour 5 Min', duration: 300, duration_label: '5:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/vert_parkour_11.jpg', path: './static/narrate_thumbs/vert_parkour_11.jpg' },
+        { id: 'win_vidssave_parkour_2k', name: 'Minecraft Parkour Gameplay 2K', duration: 480, duration_label: '8:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/vidssave_parkour_2k.jpg', path: './static/narrate_thumbs/vidssave_parkour_2k.jpg' }
       ];
 
       if (endpoint.includes('/api/narrate/voices')) {
@@ -857,13 +857,6 @@
           }
         } catch (_) {}
         return new Response(JSON.stringify({ ok: true, history }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-
-      if (endpoint.includes('/api/narrate/download-extra-status')) {
-        return new Response(JSON.stringify({ ok: true, available: false, downloading: false, count: 0 }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -1657,9 +1650,15 @@
         align-items: flex-start !important;
         gap: 8px !important;
       }
-      /* Hide desktop-only Search PC button */
-      #scanModelsBtn, #clippyToggleBtn, .clippy-tab, .clippy-float-tab, #betaMatrixCanvas {
+      /* Hide desktop-only Search PC button & redundant caption badge */
+      #scanModelsBtn, #clippyToggleBtn, .clippy-tab, .clippy-float-tab, #betaMatrixCanvas, #betaCaptionsBadge {
         display: none !important;
+      }
+      .mobile-captions-card-highlight {
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
       }
       /* Hide empty uninitialized <video> so Android WebView never shows ugly grey play-icon poster */
       video[hidden], video:not([src]), video[src=""] {
@@ -1941,14 +1940,15 @@
       const createSection = document.getElementById('create');
       const createBtn = document.getElementById('createBtn');
       const wsGrid = createSection ? createSection.querySelector('.workspace-grid') : null;
+      const controlsCol = wsGrid ? wsGrid.querySelector('.controls-column') : null;
+      const previewCol = wsGrid ? wsGrid.querySelector('.preview-column') : null;
       if (createSection && createBtn && wsGrid) {
         wsGrid.insertAdjacentElement('afterend', createBtn);
       }
 
-      // 2. Highlight Subtitle Captions toggle, move Caption Language under it, and hide options when OFF
+      // 2. Make Subtitle Captions toggle identical to other toggles, move Caption Language under it, and hide options when OFF
       const capToggle = document.getElementById('betaCaptionsToggle');
       const capContainer = document.getElementById('betaCaptionsSettingsContainer');
-      const capBadge = document.getElementById('betaCaptionsBadge');
       const langSelect = document.getElementById('createLanguageSelect');
       const langPanel = langSelect ? langSelect.closest('.panel') : null;
       if (langPanel && capContainer) {
@@ -1957,17 +1957,20 @@
         capContainer.prepend(langPanel);
       }
       if (capToggle && capContainer) {
+        const capLabel = capToggle.closest('label.toggle-row');
+        const capBold = capLabel ? capLabel.querySelector('b') : null;
+        if (capBold) capBold.textContent = 'Enable Subtitle Captions';
+        const capOuterBox = capLabel && capLabel.parentElement ? capLabel.parentElement.parentElement : null;
+        if (capOuterBox && capOuterBox.contains(capContainer)) {
+          capOuterBox.style.cssText = 'margin-top:8px;padding:0;border:none;background:transparent;';
+        }
         const capHeaderRow = capToggle.closest('div');
-        if (capHeaderRow) capHeaderRow.classList.add('mobile-captions-card-highlight');
+        if (capHeaderRow) {
+          capHeaderRow.classList.add('mobile-captions-card-highlight');
+          capHeaderRow.style.marginBottom = '0';
+        }
         const syncCaptionsVisibility = () => {
-          const on = capToggle.checked;
-          capContainer.style.display = on ? 'block' : 'none';
-          if (capHeaderRow) capHeaderRow.classList.toggle('is-off', !on);
-          if (capBadge) {
-            capBadge.textContent = on ? 'ENABLED' : 'DISABLED';
-            capBadge.style.background = on ? 'rgba(129, 140, 248, 0.25)' : 'rgba(255, 255, 255, 0.08)';
-            capBadge.style.color = on ? '#c7d2fe' : '#a1a1aa';
-          }
+          capContainer.style.display = capToggle.checked ? 'block' : 'none';
         };
         capToggle.addEventListener('change', syncCaptionsVisibility);
         syncCaptionsVisibility();
@@ -2000,21 +2003,70 @@
         syncTextVis();
       }
 
-      // 4. Progressive disclosure for Logo Watermark (hide ALL controls AND .logo-card when #logoEnabled is OFF)
+      // 4. Unify Watermark & Branding (03) + Transparent Text Watermark (03B) into ONE single Watermark toggle
       const logoToggle = document.getElementById('logoEnabled');
-      if (logoToggle) {
-        const brandPanel = logoToggle.closest('.panel');
+      const wmPanel = document.getElementById('watermarkPanel');
+      const wmToggle = document.getElementById('watermarkTextEnabled');
+      const wmDrawer = document.getElementById('watermarkControlsDrawer');
+      const brandPanel = logoToggle ? logoToggle.closest('.panel') : null;
+      if (logoToggle && brandPanel) {
+        const brandHeadTitle = brandPanel.querySelector('.section-head h2');
+        if (brandHeadTitle) brandHeadTitle.textContent = 'Watermark';
+        const logoToggleBold = logoToggle.closest('label.toggle-row')?.querySelector('b');
+        if (logoToggleBold) logoToggleBold.textContent = 'Enable Watermark';
+
         const brandBox = logoToggle.closest('.brand-controls');
-        const logoCard = brandPanel ? brandPanel.querySelector('.logo-card') : null;
+        const logoCard = brandPanel.querySelector('.logo-card');
         const toggleLabel = logoToggle.closest('label');
+
+        // Move Transparent Text Watermark sub-toggle & drawer inside the unified Watermark panel
+        let wmSubRow = null;
+        if (wmToggle && wmDrawer && brandBox) {
+          wmSubRow = wmToggle.closest('label.toggle-row');
+          if (wmSubRow) {
+            wmSubRow.style.marginTop = '10px';
+            brandBox.appendChild(wmSubRow);
+          }
+          brandBox.appendChild(wmDrawer);
+        }
+        if (wmPanel) wmPanel.classList.add('mobile-hidden-panel');
+
         const logoControls = brandBox ? Array.from(brandBox.children).filter(ch => ch !== toggleLabel && !ch.contains(logoToggle)) : [];
         const syncLogoVis = () => {
           const on = logoToggle.checked;
           logoControls.forEach(el => el.classList.toggle('mobile-hidden-panel', !on));
           if (logoCard) logoCard.classList.toggle('mobile-hidden-panel', !on);
+          if (!on && wmDrawer) wmDrawer.style.display = 'none';
+          else if (on && wmDrawer && wmToggle) wmDrawer.style.display = wmToggle.checked ? 'block' : 'none';
         };
         logoToggle.addEventListener('change', syncLogoVis);
+        if (wmToggle && wmDrawer) {
+          wmToggle.addEventListener('change', () => {
+            wmDrawer.style.display = (logoToggle.checked && wmToggle.checked) ? 'block' : 'none';
+          });
+        }
         syncLogoVis();
+      }
+
+      // 4b. Reorder Create section: Output preview on top of all toggles -> Captions -> Text Overlay -> Watermark -> Generate Shorts
+      const betaCard = document.querySelector('.create-beta-addon-card');
+      if (controlsCol && previewCol && betaCard && textPanel && brandPanel) {
+        // Move Target Shorts Count & Composition Layout into its own clean block BEFORE Output preview
+        const pipelineHeader = betaCard.children[0];
+        const pipelineGrid = betaCard.children[1];
+        if (pipelineHeader && pipelineGrid) {
+          const pipelineBox = document.createElement('section');
+          pipelineBox.className = 'panel';
+          pipelineBox.appendChild(pipelineHeader);
+          pipelineBox.appendChild(pipelineGrid);
+          controlsCol.appendChild(pipelineBox);
+        }
+        // Clean betaCard header/styles so it acts as the Captions toggle panel
+        betaCard.style.padding = '12px 0';
+        controlsCol.appendChild(previewCol);
+        controlsCol.appendChild(betaCard);
+        controlsCol.appendChild(textPanel);
+        controlsCol.appendChild(brandPanel);
       }
 
       // 5. Sleek 9:16 Editor Empty State when #reviewVideo has no src

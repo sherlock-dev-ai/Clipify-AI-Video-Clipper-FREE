@@ -937,7 +937,11 @@
 }
 
 .galaxy-center-hud {
-  position: relative;
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  transform: none;
+  margin: auto;
   z-index: 25 !important;
   max-width: 460px;
   width: 92%;
@@ -1432,14 +1436,16 @@
 .inline-bw-section .galaxy-modal-container,
 .inline-bw-section .promoters-bw-container,
 .inline-bw-section .campaigns-bw-container {
+  position: relative !important;
+  inset: auto !important;
   width: 100% !important;
   max-width: none !important;
   max-height: none !important;
   min-height: calc(100vh - 110px);
   height: auto !important;
-  background: #060608 !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  border-radius: 18px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   transform: none !important;
   margin: 0 !important;

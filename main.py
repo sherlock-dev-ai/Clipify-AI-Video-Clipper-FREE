@@ -43,6 +43,16 @@ import time
 import urllib.error
 import urllib.request
 import warnings
+
+try:
+    # Prevent Windows 1MB default worker-thread stack overflow (0xC00000FD / 3221225725)
+    # during deep WhisperX / PyTorch / Silero VAD / CTranslate2 CPU inference.
+    threading.stack_size(8 * 1024 * 1024)
+except Exception:
+    pass
+for _omp_var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    if not os.environ.get(_omp_var):
+        os.environ[_omp_var] = str(min(8, max(2, os.cpu_count() or 4)))
 from urllib.parse import urlsplit, urlunsplit
 from pathlib import Path
 from windows_process import install_hidden_subprocess_defaults
@@ -1805,7 +1815,7 @@ def transcribe_with_progress(audio_file_path, transcriber):
             dev_target = kwargs.get("device") or (args[4] if len(args) > 4 else "cpu")
             try:
                 import torch
-                torch.set_num_threads(min(16, os.cpu_count() or 8))
+                torch.set_num_threads(min(8, max(2, os.cpu_count() or 4)))
             except Exception:
                 pass
             print(f"  [Align] Synchronizing phoneme timestamps on {str(dev_target).upper()} ({total_segs} speech segments across {duration:.1f}s audio)...", flush=True)
@@ -2160,7 +2170,8 @@ def create_transcriber(model_size: str) -> "Transcriber":
         asr_opts.setdefault("hallucination_silence_threshold", 2.0)
         if kwargs["device"] == "cpu":
             cpu_count = os.cpu_count() or 4
-            kwargs["threads"] = int(os.getenv("WHISPERX_THREADS", str(max(4, cpu_count))))
+            safe_cpu_threads = min(8, max(4, cpu_count))
+            kwargs["threads"] = int(os.getenv("WHISPERX_THREADS", str(safe_cpu_threads)))
             # Accelerate CPU Whisper inference while keeping fallback capability
             asr_opts.setdefault("beam_size", int(os.getenv("WHISPERX_BEAM_SIZE", "1")))
             asr_opts.setdefault("best_of", int(os.getenv("WHISPERX_BEST_OF", "1")))
@@ -2253,6 +2264,7 @@ def create_transcriber(model_size: str) -> "Transcriber":
                 print(f"  [WhisperX] CUDA/DLL error ({exc}), retrying with CPU and int8...")
                 kwargs["device"] = "cpu"
                 kwargs["compute_type"] = "int8"
+                kwargs["threads"] = min(8, max(4, os.cpu_count() or 4))
                 kwargs["local_files_only"] = True
                 try:
                     return original_load_model(*args, **kwargs)

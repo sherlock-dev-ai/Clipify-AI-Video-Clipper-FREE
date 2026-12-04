@@ -1453,6 +1453,51 @@
     const hudX2 = (fW + hudW) / 2 + 20;
     const hudY2 = (fH + hudH) / 2 + 20;
 
+    const userProfileCache = new Map();
+    let tooltipEl = container ? container.querySelector('#galaxyUserTooltip') : null;
+    if (container && !tooltipEl) {
+      tooltipEl = document.createElement('div');
+      tooltipEl.id = 'galaxyUserTooltip';
+      tooltipEl.className = 'galaxy-user-tooltip';
+      container.appendChild(tooltipEl);
+    }
+
+    function renderTooltip(user, details, item) {
+      if (!tooltipEl || !container) return;
+      const displayName = (details && details.name) ? details.name : `@${user.login}`;
+      const bio = (details && details.bio) ? details.bio : 'Starred Clipify AI on GitHub & supports open-source local AI clipping.';
+      const followers = (details && typeof details.followers === 'number') ? `${details.followers} followers` : '';
+      const repos = (details && typeof details.public_repos === 'number') ? `${details.public_repos} repos` : '';
+      const loc = (details && details.location) ? details.location : '';
+      tooltipEl.innerHTML = `
+        <div class="galaxy-tooltip-head">
+          <img class="galaxy-tooltip-avatar" src="${user.avatar_url}" alt="${user.login}" onerror="this.src='https://github.com/github.png'">
+          <div>
+            <div class="galaxy-tooltip-name">${displayName}</div>
+            <div class="galaxy-tooltip-handle">@${user.login}</div>
+          </div>
+        </div>
+        <div class="galaxy-tooltip-bio">${bio}</div>
+        <div class="galaxy-tooltip-meta">
+          <span class="galaxy-tooltip-badge">★ Supporter</span>
+          ${followers ? `<span>${followers}</span>` : ''}
+          ${repos ? `<span>${repos}</span>` : ''}
+          ${loc ? `<span>${loc}</span>` : ''}
+        </div>
+      `;
+      const curW = container.clientWidth || fW;
+      const curH = container.clientHeight || fH;
+      const tipW = 268;
+      const tipH = 148;
+      let tx = item.x + item.w / 2 - tipW / 2;
+      tx = Math.max(16, Math.min(curW - tipW - 16, tx));
+      let ty = item.y - tipH - 10;
+      if (ty < 16) ty = Math.min(curH - tipH - 16, item.y + item.h + 10);
+      tooltipEl.style.left = `${tx.toFixed(0)}px`;
+      tooltipEl.style.top = `${ty.toFixed(0)}px`;
+      tooltipEl.classList.add('visible');
+    }
+
     items.forEach((user, idx) => {
       const pill = document.createElement('a');
       pill.className = 'galaxy-stargazer-pill';
@@ -1498,11 +1543,33 @@
         isHovered: false
       });
 
-      pill.addEventListener('mouseenter', () => {
-        supportersList[idx].isHovered = true;
+      pill.addEventListener('mouseenter', async () => {
+        const item = supportersList[idx];
+        if (!item) return;
+        item.isHovered = true;
+        pill.classList.add('hovered');
+        pill.style.zIndex = '90';
+        const cached = userProfileCache.get(user.login) || null;
+        renderTooltip(user, cached, item);
+        if (!cached && navigator.onLine) {
+          try {
+            const r = await fetch(`https://api.github.com/users/${encodeURIComponent(user.login)}`, {
+              headers: { 'Accept': 'application/vnd.github.v3+json' }
+            });
+            if (r.ok) {
+              const info = await r.json();
+              userProfileCache.set(user.login, info);
+              if (item.isHovered) renderTooltip(user, info, item);
+            }
+          } catch (_) {}
+        }
       });
       pill.addEventListener('mouseleave', () => {
-        supportersList[idx].isHovered = false;
+        const item = supportersList[idx];
+        if (item) item.isHovered = false;
+        pill.classList.remove('hovered');
+        pill.style.zIndex = '';
+        if (tooltipEl) tooltipEl.classList.remove('visible');
       });
       pill.addEventListener('click', (e) => {
         if (window.AndroidBridge && window.AndroidBridge.openBrowser) {

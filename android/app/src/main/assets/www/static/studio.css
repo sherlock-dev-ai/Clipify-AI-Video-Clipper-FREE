@@ -85,7 +85,7 @@ body::after {
 }
 
 /* Panels, Cards & Interactive Surfaces */
-.panel, .mode-card, .workflow-step, .project-card, .result-card, .featured-result, .asset-row {
+.mode-card, .workflow-step, .project-card, .result-card, .featured-result, .asset-row {
   background: var(--studio-panel);
   border: 1px solid var(--studio-line);
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6);
@@ -94,7 +94,7 @@ body::after {
               box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.mode-card:hover, .panel:hover, .project-card:hover, .result-card:hover, .featured-result:hover {
+.mode-card:hover, .project-card:hover, .result-card:hover, .featured-result:hover {
   transform: translateY(-2px);
   border-color: var(--studio-line-hover);
   box-shadow: 0 14px 44px rgba(0, 0, 0, 0.75);
@@ -359,7 +359,8 @@ button:active, .primary:active, .ghost:active {
 }
 
 .watermark-panel {
-  border: 1px solid var(--studio-line);
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .preview-watermark-overlay {

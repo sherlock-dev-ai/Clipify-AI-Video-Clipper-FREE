@@ -1235,8 +1235,11 @@ def _ensure_video_has_audio(target: Path) -> Path:
         ffmpeg_bin = _ffmpeg_path()
         ffprobe_bin = str(Path(ffmpeg_bin).with_name("ffprobe.exe" if sys.platform.startswith("win") else "ffprobe"))
         probe = _run_hidden(
-            [ffprobe_bin, "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(target)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False
+            [
+                ffprobe_bin, "-v", "error", "-probesize", "5M", "-analyzeduration", "5000000",
+                "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(target)
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False
         )
         if probe.returncode == 0 and "audio" in probe.stdout.lower():
             return target
@@ -3510,25 +3513,33 @@ def import_youtube():
             videos = []
             video_only_candidates = []
             audio_only_candidates = []
-            ffprobe = Path(ffmpeg_path).with_name("ffprobe.exe")
+            ffprobe = Path(ffmpeg_path).with_name("ffprobe.exe" if sys.platform.startswith("win") else "ffprobe")
             for candidate in input_dir.iterdir():
                 if not candidate.is_file() or candidate.stat().st_size < 1024:
                     continue
-                if candidate.suffix.lower() in {".part", ".ytdl", ".tmp"}:
+                if candidate.suffix.lower() in {".part", ".ytdl", ".tmp", ".jpg", ".jpeg", ".png", ".webp", ".json", ".vtt", ".srt", ".ass"}:
                     continue
-                probe = _run_hidden(
-                    [str(ffprobe), "-v", "error", "-show_entries", "stream=codec_type",
-                     "-of", "csv=p=0", str(candidate)],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    timeout=30, check=False,
-                )
-                streams_out = (probe.stdout or "").lower()
-                if probe.returncode == 0 and "video" in streams_out and "audio" in streams_out and is_allowed(candidate.name):
-                    videos.append(candidate)
-                elif probe.returncode == 0 and "video" in streams_out:
-                    video_only_candidates.append(candidate)
-                elif probe.returncode == 0 and "audio" in streams_out:
-                    audio_only_candidates.append(candidate)
+                try:
+                    probe = _run_hidden(
+                        [
+                            str(ffprobe), "-v", "error",
+                            "-probesize", "5M", "-analyzeduration", "5000000",
+                            "-show_entries", "stream=codec_type",
+                            "-of", "csv=p=0", str(candidate),
+                        ],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                        timeout=60, check=False,
+                    )
+                    streams_out = (probe.stdout or "").lower()
+                    if probe.returncode == 0 and "video" in streams_out and "audio" in streams_out and is_allowed(candidate.name):
+                        videos.append(candidate)
+                    elif probe.returncode == 0 and "video" in streams_out:
+                        video_only_candidates.append(candidate)
+                    elif probe.returncode == 0 and "audio" in streams_out:
+                        audio_only_candidates.append(candidate)
+                except subprocess.TimeoutExpired:
+                    if candidate.suffix.lower() in {".mp4", ".mkv", ".mov", ".webm", ".ts", ".m4v"} and is_allowed(candidate.name):
+                        videos.append(candidate)
 
             # Recover if yt-dlp downloaded both video & audio separately and failed during [Merger] (97%)
             if not videos and video_only_candidates and audio_only_candidates:

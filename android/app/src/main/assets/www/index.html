@@ -2162,6 +2162,8 @@ function onAndroidVideoSelected(uri, filename, duration) {
                   <button type="button" class="ctrl-btn-size" id="previewTextSizeInc"
                     title="Increase font size (+)">+</button>
                   <span class="ctrl-drag-icon" title="Drag to move">✥</span>
+                  <button type="button" class="ctrl-btn-size" id="previewTextEditBtn" title="Edit text">✎</button>
+                  <button type="button" class="ctrl-btn-size" id="previewTextDelBtn" title="Delete text" style="color:#fca5a5;">✕</button>
                 </div>
                 <div class="overlay-resize-handle" id="previewTextResizeHandle" title="Drag corner to resize text">⤡
                 </div>
@@ -2184,6 +2186,8 @@ function onAndroidVideoSelected(uri, filename, duration) {
                   <span id="betaTextSizeBadge" class="ctrl-size-badge" style="margin-right:2px;">42px</span>
                   <button type="button" class="ctrl-btn-size" id="betaTextSizeInc" style="margin-right:6px;">+</button>
                   <span class="ctrl-drag-icon">✥ Drag</span> · <span id="betaDragCoordBadge">50%, 25%</span> · <span id="betaDragTimeBadge">0.0s – 5.0s</span>
+                  <button type="button" class="ctrl-btn-size" id="betaTextEditBtn" title="Edit text" style="margin-left:4px;">✎</button>
+                  <button type="button" class="ctrl-btn-size" id="betaTextDeleteBtn" title="Delete text" style="color:#fca5a5;">✕</button>
                 </div>
                 <div class="overlay-resize-handle" id="betaTextResizeHandle">⤡</div>
               </div>
@@ -3101,7 +3105,11 @@ function onAndroidVideoSelected(uri, filename, duration) {
               </div>
               <div class="pro-video-box" id="proVideoBox">
                 <video id="proEditorVideo" playsinline style="display:none;"></video>
-                <div id="proTextPreviewPill" class="pro-text-preview-pill" style="display:none;">EPIC MOMENT</div>
+                <div id="proTextPreviewPill" class="pro-text-preview-pill" style="display:none;pointer-events:auto;">
+                  <span id="proTextPreviewLabel">EPIC MOMENT</span>
+                  <button type="button" id="proTextInlineEditBtn" title="Edit text" style="margin-left:6px;background:rgba(255,255,255,0.18);border:none;color:#fff;border-radius:4px;padding:1px 5px;font-size:11px;cursor:pointer;">✎</button>
+                  <button type="button" id="proTextInlineDelBtn" title="Delete text" style="margin-left:2px;background:rgba(239,68,68,0.35);border:none;color:#fca5a5;border-radius:4px;padding:1px 5px;font-size:11px;cursor:pointer;">✕</button>
+                </div>
                 <div id="proCropOverlay" class="pro-crop-overlay" style="display:none;">
                   <div id="proCropBox" class="pro-crop-box">
                     <div class="pro-crop-grid-h"></div>
@@ -3136,7 +3144,8 @@ function onAndroidVideoSelected(uri, filename, duration) {
             <div class="pro-tabs">
               <button type="button" class="pro-tab-btn active" data-tab="crop">Crop</button>
               <button type="button" class="pro-tab-btn" data-tab="adjust">Adjust</button>
-              <button type="button" class="pro-tab-btn" data-tab="audio">Speed/Audio</button>
+              <button type="button" class="pro-tab-btn" data-tab="effects">Effects</button>
+              <button type="button" class="pro-tab-btn" data-tab="audio">Audio/Music</button>
               <button type="button" class="pro-tab-btn" data-tab="text">Text/CC</button>
             </div>
 
@@ -3219,6 +3228,26 @@ function onAndroidVideoSelected(uri, filename, duration) {
               </div>
             </div>
 
+            <div class="pro-tab-pane" id="proTab-effects">
+              <div>
+                <div class="pro-field-label"><span>Video Effects (CapCut Style)</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-effect-pill active" data-effect="none">None</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="vignette">Vignette</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="sharpen">Crisp Sharpen</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="vhs">Retro VHS</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="glitch">Glitch RGB</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="glow">Dreamy Glow</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="zoom_pulse">Zoom Pulse</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="fade_io">Fade In/Out</button>
+                </div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                <label class="toggle-row compact"><input type="checkbox" id="proBlurBgToggle"><span class="switch"></span><b>Blurred Video Background Fill (9:16 / Framed)</b></label>
+                <label class="toggle-row compact"><input type="checkbox" id="proReverseToggle"><span class="switch"></span><b>Reverse Video Playback</b></label>
+              </div>
+            </div>
+
             <div class="pro-tab-pane" id="proTab-audio">
               <div>
                 <div class="pro-field-label"><span>Playback Speed</span></div>
@@ -3232,8 +3261,34 @@ function onAndroidVideoSelected(uri, filename, duration) {
                 </div>
               </div>
               <div>
-                <div class="pro-field-label"><span>Audio Volume</span><span id="proVolumeOut">100%</span></div>
+                <div class="pro-field-label"><span>Original Video Volume</span><span id="proVolumeOut">100%</span></div>
                 <input type="range" class="pro-range" id="proVolumeRange" min="0" max="200" value="100">
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Background Music &amp; 10 Built-in Sounds</span></div>
+                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+                  <select id="proMusicSelect" class="pro-select" style="flex:1;min-width:0;">
+                    <option value="">None (No Music)</option>
+                    <option value="lofi_chill">🎵 Lo-Fi Chill Beat</option>
+                    <option value="phonk_drift">🔥 Phonk Drift Bass</option>
+                    <option value="calm_rain">🌧 Calm Rain &amp; Ambient</option>
+                    <option value="cinematic_tension">🎬 Cinematic Tension</option>
+                    <option value="upbeat_pop">⚡ Upbeat Viral Pop</option>
+                    <option value="deep_focus">🎧 Deep Focus Synth</option>
+                    <option value="acoustic_warm">🎸 Acoustic Warmth</option>
+                    <option value="horror_drone">👻 Horror Suspense Drone</option>
+                    <option value="epic_rise">🎻 Epic Orchestral Rise</option>
+                    <option value="soft_piano">🎹 Soft Piano Story</option>
+                  </select>
+                  <button type="button" class="pro-btn" id="proMusicPreviewBtn" title="Preview Music">▶</button>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+                  <input type="file" id="proMusicFileInput" accept="audio/*,.mp3,.wav,.m4a" hidden>
+                  <button type="button" class="pro-btn" id="proImportMusicBtn" style="flex:1;">＋ Import MP3 / Audio</button>
+                  <span id="proMusicFileName" style="font-size:0.72rem;color:rgba(255,255,255,0.55);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="pro-field-label"><span>Music Volume</span><span id="proMusicVolumeOut">40%</span></div>
+                <input type="range" class="pro-range" id="proMusicVolumeRange" min="0" max="150" value="40">
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <label class="toggle-row compact"><input type="checkbox" id="proMuteToggle"><span class="switch"></span><b>Mute Audio</b></label>
@@ -3266,6 +3321,7 @@ function onAndroidVideoSelected(uri, filename, duration) {
               <button type="button" class="pro-btn" id="proSplitBtn">✂️ Split</button>
               <button type="button" class="pro-btn" id="proDeleteLeftBtn">⇤ Delete Left</button>
               <button type="button" class="pro-btn" id="proDeleteRightBtn">Delete Right ⇥</button>
+              <button type="button" class="pro-btn" id="proDupSegBtn">⧉ Duplicate</button>
               <button type="button" class="pro-btn pro-btn-danger" id="proDeleteSegBtn">🗑 Delete Clip</button>
               <button type="button" class="pro-btn" id="proToggleCropBtn">⊡ Visual Crop</button>
             </div>

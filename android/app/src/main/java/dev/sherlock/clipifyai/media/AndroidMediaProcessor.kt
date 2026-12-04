@@ -1241,6 +1241,13 @@ class AndroidMediaProcessor(private val context: Context) {
 
         // Filters & Color Adjustments
         val filterPreset = payload.optString("filter_preset", "original")
+        val effect = payload.optString("effect", "none")
+        when (effect) {
+            "vhs" -> videoEffects.add(HslAdjustment.Builder().adjustHue(-10f).adjustSaturation(-18f).build())
+            "glitch" -> videoEffects.add(HslAdjustment.Builder().adjustSaturation(38f).build())
+            "glow" -> videoEffects.add(Brightness(0.08f))
+            "sharpen", "vignette" -> videoEffects.add(Contrast(0.14f))
+        }
         val brightness = payload.optInt("brightness", 100)
         val contrast = payload.optInt("contrast", 100)
         val saturation = payload.optInt("saturation", 100)
@@ -1359,7 +1366,26 @@ class AndroidMediaProcessor(private val context: Context) {
 
         try {
             onProgress(30, "Rendering Pro Editor MP4 (${outW}x${outH})...")
-            val composition = Composition.Builder(EditedMediaItemSequence(editedItems)).build()
+            val sequences = mutableListOf<EditedMediaItemSequence>()
+            sequences.add(EditedMediaItemSequence(editedItems))
+            val bgMusicId = payload.optString("bg_music_id", "").replace(Regex("[^a-zA-Z0-9_-]"), "")
+            if (bgMusicId.isNotEmpty() && payload.optInt("music_volume", 40) > 0) {
+                try {
+                    val mOut = File(context.cacheDir, "bgm_${bgMusicId}.mp3")
+                    if (!mOut.exists() || mOut.length() < 1024) {
+                        context.assets.open("www/static/music/${bgMusicId}.mp3").use { inp ->
+                            mOut.outputStream().use { out -> inp.copyTo(out) }
+                        }
+                    }
+                    if (mOut.exists() && mOut.length() > 1024) {
+                        val mItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(mOut)))
+                            .setRemoveVideo(true)
+                            .build()
+                        sequences.add(EditedMediaItemSequence(listOf(mItem), true))
+                    }
+                } catch (_: Exception) {}
+            }
+            val composition = Composition.Builder(sequences).build()
             val encoderFactory = DefaultEncoderFactory.Builder(context)
                 .setRequestedVideoEncoderSettings(
                     VideoEncoderSettings.Builder().setBitrate(12_000_000).build()

@@ -5010,6 +5010,29 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
         if abs(speed - 1.0) > 0.01:
             v_filters.append(f"setpts=PTS/{speed:.4f}")
 
+        # CapCut-style Video Effects
+        effect = str(payload.get("effect") or "none").lower()
+        kept_dur = sum(e - s for s, e in segments) / speed
+        if effect == "vignette":
+            v_filters.append("vignette=angle=PI/4")
+        elif effect == "sharpen":
+            v_filters.append("unsharp=5:5:1.25:5:5:0.0")
+        elif effect == "vhs":
+            v_filters.append("noise=alls=14:allf=t+u,eq=saturation=0.85:contrast=1.12,vignette=angle=PI/4")
+        elif effect == "glitch":
+            v_filters.append("rgbashift=rh=4:bh=-4:rv=1:bv=-1,eq=contrast=1.18:saturation=1.25")
+        elif effect == "glow":
+            v_filters.append("gblur=sigma=0.8,eq=brightness=0.04:saturation=1.15")
+        elif effect == "zoom_pulse":
+            v_filters.append("scale=trunc(iw*1.12/2)*2:trunc(ih*1.12/2)*2,crop=iw/1.12:ih/1.12:(iw-ow)/2+sin(t*3)*8:(ih-oh)/2")
+        elif effect == "fade_io":
+            v_filters.append("fade=t=in:st=0:d=0.5")
+            if kept_dur > 1.2:
+                v_filters.append(f"fade=t=out:st={max(0.1, kept_dur - 0.5):.2f}:d=0.5")
+
+        if payload.get("reverse"):
+            v_filters.append("reverse")
+
         # Ensure even dimensions
         v_filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
 
@@ -5041,6 +5064,22 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
                 a_filters.append("afade=t=in:st=0:d=0.6")
             if payload.get("fade_out") and kept_dur > 1.0:
                 a_filters.append(f"afade=t=out:st={max(0.0, kept_dur - 0.6):.2f}:d=0.6")
+            if payload.get("reverse"):
+                a_filters.append("areverse")
+
+        # Optional Background Music (10 built-in or uploaded MP3)
+        music_path: Path | None = None
+        bg_music_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(payload.get("bg_music_id") or "").strip())
+        bg_music_fn = str(payload.get("bg_music_filename") or "").strip()
+        music_vol = max(0.0, min(1.5, float(payload.get("music_volume", 40)) / 100.0))
+        if bg_music_fn:
+            cand_m = job_dir / "input" / Path(bg_music_fn).name
+            if cand_m.is_file():
+                music_path = cand_m
+        elif bg_music_id:
+            cand_m = ROOT / "static" / "music" / f"{bg_music_id}.mp3"
+            if cand_m.is_file():
+                music_path = cand_m
 
         fc_parts: list[str] = []
         concat_inputs: list[str] = []
@@ -5056,15 +5095,25 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
             v_chain = ",".join(v_filters)
             fc_parts.append(f"[vcat]{v_chain}[vout]")
             if a_filters:
-                fc_parts.append(f"[acat]{','.join(a_filters)}[aout]")
-                a_map = "[aout]"
+                fc_parts.append(f"[acat]{','.join(a_filters)}[abase]")
+                a_base = "[abase]"
             else:
-                a_map = "[acat]"
+                a_base = "[acat]"
         else:
             fc_parts.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=0[vcat]")
             v_chain = ",".join(v_filters)
             fc_parts.append(f"[vcat]{v_chain}[vout]")
-            a_map = None
+            a_base = None
+
+        if music_path is not None and music_vol > 0.01:
+            fc_parts.append(f"[1:a]volume={music_vol:.3f}[amusic]")
+            if a_base:
+                fc_parts.append(f"{a_base}[amusic]amix=inputs=2:duration=first:dropout_transition=2[aout]")
+            else:
+                fc_parts.append(f"[amusic]atrim=start=0:end={max(0.5, kept_dur):.3f}[aout]")
+            a_map = "[aout]"
+        else:
+            a_map = a_base
 
         filter_complex = ";".join(fc_parts)
         _upd("running", 45, "Rendering edited video...")
@@ -5076,9 +5125,12 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
             enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
 
         def _run_render(use_enc: list[str], target_file: Path) -> subprocess.CompletedProcess:
-            cmd = [ffmpeg, "-y", "-i", str(input_path), "-filter_complex", filter_complex, "-map", "[vout]"]
+            cmd = [ffmpeg, "-y", "-i", str(input_path)]
+            if music_path is not None and music_vol > 0.01:
+                cmd += ["-stream_loop", "-1", "-i", str(music_path)]
+            cmd += ["-filter_complex", filter_complex, "-map", "[vout]"]
             if a_map:
-                cmd += ["-map", a_map, "-c:a", "aac", "-b:a", "192k"]
+                cmd += ["-map", a_map, "-c:a", "aac", "-b:a", "192k", "-shortest"]
             cmd += [*use_enc, "-movflags", "+faststart", str(target_file)]
             return _run_hidden(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=360)
 
@@ -5154,6 +5206,21 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
         _upd("done", 100, "Export ready!", output_url=f"/media/{src_job_id}/{out_name}", filename=out_name, **extra_resp)
     except Exception as exc:
         _upd("error", 0, "Export failed", error=str(exc))
+
+
+@app.post("/api/beta/editor/upload-music")
+def beta_editor_upload_music():
+    """Save an imported MP3/audio file into the Pro Editor job workspace."""
+    job_id = str(request.form.get("job_id") or "").strip()
+    f = request.files.get("music")
+    job_dir = _safe_job_directory(job_id) if job_id else None
+    if job_dir is None or f is None or not f.filename:
+        return jsonify({"ok": False, "error": "Missing job or audio file."}), 400
+    in_dir = job_dir / "input"
+    in_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = f"bgm_{uuid.uuid4().hex[:6]}_{Path(f.filename).name}"
+    f.save(str(in_dir / safe_name))
+    return jsonify({"ok": True, "filename": safe_name})
 
 
 @app.post("/api/beta/editor/export")

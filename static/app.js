@@ -1303,6 +1303,49 @@ function setupOverlayTextInteractions() {
     if (typeof syncTextOverlayStyles === 'function') syncTextOverlayStyles();
   });
 
+  // Inline Edit & Delete text overlay directly in preview
+  function wirePreviewTextActions(editBtnId, delBtnId, contentId, inputId, toggleId, onUpdate) {
+    const editBtn = document.getElementById(editBtnId);
+    const delBtn = document.getElementById(delBtnId);
+    const contentEl = document.getElementById(contentId);
+    const openInline = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      const inp = document.getElementById(inputId);
+      const cur = inp ? inp.value : (contentEl ? contentEl.textContent : '');
+      const next = window.prompt('Edit overlay text:', cur || '');
+      if (next !== null) {
+        if (inp) {
+          inp.value = next;
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (contentEl) contentEl.textContent = next || 'Your text';
+        if (typeof onUpdate === 'function') onUpdate();
+      }
+    };
+    if (editBtn) {
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(ev => editBtn.addEventListener(ev, e => e.stopPropagation()));
+      editBtn.addEventListener('click', openInline);
+    }
+    if (contentEl) contentEl.addEventListener('dblclick', openInline);
+    if (delBtn) {
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(ev => delBtn.addEventListener(ev, e => e.stopPropagation()));
+      delBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const tog = document.getElementById(toggleId);
+        if (tog) {
+          tog.checked = false;
+          tog.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (typeof onUpdate === 'function') onUpdate();
+      });
+    }
+  }
+  wirePreviewTextActions('previewTextEditBtn', 'previewTextDelBtn', 'previewTextContent', 'overlayText', 'textEnabled', updatePreview);
+  wirePreviewTextActions('betaTextEditBtn', 'betaTextDeleteBtn', 'betaTextDragContent', 'betaTextInput', 'betaTextEnabled', () => {
+    if (typeof syncTextOverlayStyles === 'function') syncTextOverlayStyles();
+  });
+
   // ResizeObserver for aspect-ratio responsive scaling
   try {
     const ro = new ResizeObserver(() => {

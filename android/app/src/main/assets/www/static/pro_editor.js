@@ -32,9 +32,16 @@
     fadeIn: false,
     fadeOut: false,
     filterPreset: 'original',
+    effect: 'none',
+    blurBg: false,
+    reverse: false,
     brightness: 100,
     contrast: 100,
     saturation: 100,
+    bgMusicId: '',
+    bgMusicFilename: '',
+    bgMusicUrl: '',
+    musicVolume: 40,
     textOverlay: { enabled: false, text: 'EPIC MOMENT', x: 50, y: 18, size: 42, color: '#ffffff' },
     captionsEnabled: false,
     undoStack: [],
@@ -143,6 +150,11 @@
     else if (state.filterPreset === 'warm') { extra = ' sepia(0.18)'; }
     else if (state.filterPreset === 'cool') { extra = ' hue-rotate(12deg)'; }
 
+    if (state.effect === 'vhs') extra += ' sepia(0.28) contrast(1.12)';
+    else if (state.effect === 'glow') extra += ' brightness(1.08) saturate(1.18)';
+    else if (state.effect === 'glitch') extra += ' saturate(1.35) contrast(1.22)';
+    else if (state.effect === 'sharpen') ct = Math.max(ct, 110);
+
     video.style.filter = `brightness(${br}%) contrast(${ct}%) saturate(${sat}%)${extra}`;
     const sx = (state.flipH ? -1 : 1) * (state.videoZoom / 100);
     const sy = (state.flipV ? -1 : 1) * (state.videoZoom / 100);
@@ -153,20 +165,26 @@
       if (state.canvasAspect && state.canvasAspect !== 'original') {
         box.classList.add('canvas-framed');
         box.style.aspectRatio = state.canvasAspect.replace(':', ' / ');
+        box.style.background = state.blurBg ? 'radial-gradient(circle, rgba(35,35,55,0.95), #07070b)' : '#000';
       } else {
         box.classList.remove('canvas-framed');
         box.style.aspectRatio = '';
+        box.style.background = '';
       }
+      box.style.boxShadow = state.effect === 'vignette' ? 'inset 0 0 90px rgba(0,0,0,0.88)' : '';
     }
     video.playbackRate = state.speed;
     video.muted = state.muted;
     video.volume = Math.min(1, Math.max(0, state.volume / 100));
 
     const txtPill = $('#proTextPreviewPill');
+    const txtLbl = $('#proTextPreviewLabel');
     if (txtPill) {
       if (state.textOverlay.enabled && state.textOverlay.text.trim()) {
-        txtPill.style.display = 'block';
-        txtPill.textContent = state.textOverlay.text;
+        txtPill.style.display = 'inline-flex';
+        txtPill.style.alignItems = 'center';
+        if (txtLbl) txtLbl.textContent = state.textOverlay.text;
+        else txtPill.textContent = state.textOverlay.text;
         txtPill.style.color = state.textOverlay.color;
         txtPill.style.fontSize = `${Math.max(12, Math.round(state.textOverlay.size * 0.42))}px`;
         txtPill.style.left = `${state.textOverlay.x}%`;
@@ -513,9 +531,15 @@
         fade_in: state.fadeIn,
         fade_out: state.fadeOut,
         filter_preset: state.filterPreset,
+        effect: state.effect,
+        blur_bg: state.blurBg,
+        reverse: state.reverse,
         brightness: state.brightness,
         contrast: state.contrast,
         saturation: state.saturation,
+        bg_music_id: state.bgMusicId,
+        bg_music_filename: state.bgMusicFilename,
+        music_volume: state.musicVolume,
         text_overlay: state.textOverlay,
         captions_enabled: state.captionsEnabled,
         export_to_create: Boolean(sendToCreate),
@@ -580,10 +604,15 @@
       video.addEventListener('play', () => {
         const b = $('#proPlayPauseBtn');
         if (b) b.textContent = '⏸ Pause';
+        if (proMusicAudio && state.bgMusicUrl) {
+          proMusicAudio.volume = Math.min(1, Math.max(0, state.musicVolume / 100));
+          proMusicAudio.play().catch(() => {});
+        }
       });
       video.addEventListener('pause', () => {
         const b = $('#proPlayPauseBtn');
         if (b) b.textContent = '▶ Play';
+        if (proMusicAudio) proMusicAudio.pause();
       });
     }
 
@@ -861,12 +890,114 @@
       applyLivePreviewStyles();
     });
 
-    // Text & Captions
+    // Text & Captions + Inline Edit/Delete
     $('#proTextEnabled')?.addEventListener('change', (e) => { state.textOverlay.enabled = e.target.checked; applyLivePreviewStyles(); renderTimeline(); });
     $('#proTextInput')?.addEventListener('input', (e) => { state.textOverlay.text = e.target.value; applyLivePreviewStyles(); renderTimeline(); });
     $('#proTextColor')?.addEventListener('input', (e) => { state.textOverlay.color = e.target.value; applyLivePreviewStyles(); });
     $('#proTextSize')?.addEventListener('input', (e) => { state.textOverlay.size = parseInt(e.target.value, 10) || 42; applyLivePreviewStyles(); });
     $('#proCaptionsEnabled')?.addEventListener('change', (e) => { state.captionsEnabled = e.target.checked; renderTimeline(); });
+
+    const editProTextInline = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      const next = window.prompt('Edit overlay text:', state.textOverlay.text || '');
+      if (next !== null) {
+        state.textOverlay.text = next;
+        const inp = $('#proTextInput');
+        if (inp) inp.value = next;
+        applyLivePreviewStyles();
+        renderTimeline();
+      }
+    };
+    $('#proTextInlineEditBtn')?.addEventListener('click', editProTextInline);
+    $('#proTextPreviewLabel')?.addEventListener('dblclick', editProTextInline);
+    $('#proTextInlineDelBtn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      state.textOverlay.enabled = false;
+      const tog = $('#proTextEnabled');
+      if (tog) tog.checked = false;
+      applyLivePreviewStyles();
+      renderTimeline();
+    });
+
+    // CapCut Effects, Blur BG, Reverse & Duplicate Clip
+    $$('.pro-effect-pill').forEach((p) => {
+      p.addEventListener('click', () => {
+        snapshot();
+        $$('.pro-effect-pill').forEach((x) => x.classList.remove('active'));
+        p.classList.add('active');
+        state.effect = p.dataset.effect || 'none';
+        applyLivePreviewStyles();
+      });
+    });
+    $('#proBlurBgToggle')?.addEventListener('change', (e) => { state.blurBg = e.target.checked; applyLivePreviewStyles(); });
+    $('#proReverseToggle')?.addEventListener('change', (e) => { state.reverse = e.target.checked; });
+    $('#proDupSegBtn')?.addEventListener('click', () => {
+      if (!state.segments.length) return;
+      snapshot();
+      const seg = state.segments[state.selectedSegIdx] || state.segments[0];
+      state.segments.splice(state.selectedSegIdx + 1, 0, { start: seg.start, end: seg.end });
+      state.selectedSegIdx += 1;
+      renderTimeline();
+    });
+
+    // Background Music (10 built-in + Import MP3 + Volume)
+    let proMusicAudio = new Audio();
+    proMusicAudio.loop = true;
+    const syncMusicPreviewSrc = (url) => {
+      if (!url) {
+        proMusicAudio.pause();
+        proMusicAudio.src = '';
+        return;
+      }
+      proMusicAudio.src = url;
+      proMusicAudio.volume = Math.min(1, Math.max(0, state.musicVolume / 100));
+    };
+    $('#proMusicSelect')?.addEventListener('change', (e) => {
+      const id = e.target.value || '';
+      state.bgMusicId = id;
+      state.bgMusicFilename = '';
+      if ($('#proMusicFileName')) $('#proMusicFileName').textContent = '';
+      state.bgMusicUrl = id ? `./static/music/${id}.mp3` : '';
+      syncMusicPreviewSrc(state.bgMusicUrl);
+    });
+    $('#proMusicPreviewBtn')?.addEventListener('click', () => {
+      const btn = $('#proMusicPreviewBtn');
+      if (!state.bgMusicUrl) return;
+      if (!proMusicAudio.paused) {
+        proMusicAudio.pause();
+        if (btn) btn.textContent = '▶';
+      } else {
+        proMusicAudio.volume = Math.min(1, Math.max(0, state.musicVolume / 100));
+        proMusicAudio.play().catch(() => {});
+        if (btn) btn.textContent = '⏹';
+      }
+    });
+    $('#proImportMusicBtn')?.addEventListener('click', () => $('#proMusicFileInput')?.click());
+    $('#proMusicFileInput')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      if ($('#proMusicFileName')) $('#proMusicFileName').textContent = f.name;
+      state.bgMusicId = '';
+      if ($('#proMusicSelect')) $('#proMusicSelect').value = '';
+      state.bgMusicUrl = URL.createObjectURL(f);
+      syncMusicPreviewSrc(state.bgMusicUrl);
+      if (state.jobId && !String(state.jobId).startsWith('mobile_')) {
+        try {
+          const fd = new FormData();
+          fd.append('job_id', state.jobId);
+          fd.append('music', f);
+          const r = await fetch('/api/beta/editor/upload-music', { method: 'POST', body: fd });
+          const d = await r.json();
+          if (d.ok && d.filename) state.bgMusicFilename = d.filename;
+        } catch (_) {}
+      }
+    });
+    $('#proMusicVolumeRange')?.addEventListener('input', (e) => {
+      state.musicVolume = parseInt(e.target.value, 10) || 0;
+      if ($('#proMusicVolumeOut')) $('#proMusicVolumeOut').textContent = `${state.musicVolume}%`;
+      if (proMusicAudio) proMusicAudio.volume = Math.min(1, Math.max(0, state.musicVolume / 100));
+    });
 
     $('#proExportBtn')?.addEventListener('click', () => runExport(false));
     $('#proExportToCreateBtn')?.addEventListener('click', () => runExport(true));

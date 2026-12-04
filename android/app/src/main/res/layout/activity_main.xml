@@ -9,19 +9,22 @@
     <LinearLayout
         android:id="@+id/header_layout"
         android:layout_width="match_parent"
-        android:layout_height="50dp"
+        android:layout_height="52dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
         android:background="#09090b"
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageView
             android:id="@+id/iv_header_logo"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:src="@drawable/ic_clipify_branding"
+            android:scaleType="centerCrop"
+            android:background="@drawable/bg_icon_btn_round"
+            android:padding="2dp"
             android:contentDescription="Clipify AI" />
 
         <TextView
@@ -33,30 +36,29 @@
             android:textStyle="bold"
             android:textSize="16sp"
             android:fontFamily="sans-serif-medium"
-            android:layout_marginStart="10dp" />
+            android:layout_marginStart="9dp" />
 
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="24dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:background="@drawable/ic_clipify_logo"
-            android:backgroundTint="#18181b"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="3dp"
+            android:background="@drawable/bg_pill_dark"
+            android:paddingStart="8dp"
+            android:paddingEnd="9dp"
             android:layout_marginStart="8dp">
 
             <View
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:background="#10B981" />
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:background="@drawable/bg_dot_green" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Studio"
-                android:textColor="#A1A1AA"
-                android:textSize="10sp"
+                android:textColor="#E4E4E7"
+                android:textSize="11sp"
                 android:textStyle="bold"
                 android:layout_marginStart="5dp" />
         </LinearLayout>
@@ -75,32 +77,36 @@
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:background="#18181B"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp"
+            android:background="@drawable/bg_pill_dark"
             android:foreground="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
-            android:layout_marginEnd="6dp" />
+            android:layout_marginEnd="7dp" />
 
         <ImageButton
             android:id="@+id/btn_header_tour"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_nav_editor"
-            android:tint="#A1A1AA"
-            android:contentDescription="Assistant"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_icon_btn_round"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_nav_assistant"
+            android:tint="#E4E4E7"
+            android:contentDescription="Clippy AI Assistant"
             android:layout_marginEnd="6dp" />
 
         <ImageButton
             android:id="@+id/btn_header_github"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_icon_btn_round"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_nav_projects"
             android:tint="#FFFFFF"
-            android:contentDescription="GitHub" />
+            android:contentDescription="Projects" />
     </LinearLayout>
 
     <!-- Thin Divider -->

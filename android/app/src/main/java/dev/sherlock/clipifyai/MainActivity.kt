@@ -1057,6 +1057,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun clearAppCache(): String {
+            var freedBytes = 0L
+            try {
+                cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile) {
+                        freedBytes += f.length()
+                        f.delete()
+                    }
+                }
+                val userVid = File(filesDir, "user_selected_video.mp4")
+                if (userVid.exists()) {
+                    freedBytes += userVid.length()
+                    userVid.delete()
+                }
+            } catch (_: Exception) {}
+            val mb = String.format(Locale.US, "%.1f MB", freedBytes.toDouble() / (1024.0 * 1024.0))
+            runOnUiThread {
+                binding.webView.clearCache(true)
+                Toast.makeText(this@MainActivity, "✓ Cache cleared ($mb freed)", Toast.LENGTH_SHORT).show()
+            }
+            return JSONObject().apply {
+                put("ok", true)
+                put("freed_mb", mb)
+            }.toString()
+        }
+
+        @JavascriptInterface
         fun getActiveVideoPath(): String {
             val savedUserVideo = File(filesDir, "user_selected_video.mp4")
             val extUserVideo = File(getExternalFilesDir(null), "user_selected_video.mp4")

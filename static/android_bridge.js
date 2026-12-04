@@ -722,6 +722,13 @@
       }
 
       // 13. Standalone Mobile Narrate Voices, Clips, Preview & Generate
+      const MOBILE_BG_CLIPS = [
+        { id: 'yt_n_Dv4JUk4K8', ytId: 'n_Dv4JUk4K8', name: 'Minecraft Parkour (Vertical)', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/n_Dv4JUk4K8/hqdefault.jpg' },
+        { id: 'yt_ChBg4aowzX8', ytId: 'ChBg4aowzX8', name: 'Subway Surfers (No Copyright)', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/ChBg4aowzX8/hqdefault.jpg' },
+        { id: 'yt_u7kdVe8q5zs', ytId: 'u7kdVe8q5zs', name: 'GTA V Mega Ramp Parkour', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/u7kdVe8q5zs/hqdefault.jpg' },
+        { id: 'yt_7ghhRHRP6t4', ytId: '7ghhRHRP6t4', name: 'Satisfying Kinetic Sand ASMR', duration: 120, duration_label: '2:00 · ASMR', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/7ghhRHRP6t4/hqdefault.jpg' }
+      ];
+
       if (endpoint.includes('/api/narrate/voices')) {
         const voices = [
           { id: 'android_en_us_male', name: 'Marcus (Deep Narrator)', category: 'Creator', language: 'English (US)', gender: 'Male', engine: 'Android TTS' },
@@ -736,13 +743,13 @@
       }
 
       if (endpoint.includes('/api/narrate/videos')) {
-        const videos = [];
+        const videos = MOBILE_BG_CLIPS.map(c => Object.assign({}, c));
         try {
           if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
             const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
             localClips.forEach((c, idx) => {
               const fileUrl = c.path && c.path.startsWith('file://') ? c.path : ('file://' + c.path);
-              videos.push({
+              videos.unshift({
                 id: 'local_' + idx + '_' + (c.name || 'clip'),
                 name: (c.name || 'Mobile Short').replace(/\.mp4$/i, ''),
                 duration: 30,
@@ -757,6 +764,55 @@
           }
         } catch (_) {}
         return new Response(JSON.stringify({ ok: true, videos }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (endpoint.includes('/api/narrate/download-extra-status')) {
+        const st = window._mobileNarrateExtraState || { ok: true, available: true, downloading: false, progress: 100, status: 'idle', count: MOBILE_BG_CLIPS.length };
+        return new Response(JSON.stringify(st), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (endpoint.includes('/api/narrate/download-extra')) {
+        const pick = MOBILE_BG_CLIPS[Math.floor(Math.random() * MOBILE_BG_CLIPS.length)];
+        const ytUrl = `https://www.youtube.com/watch?v=${pick.ytId}`;
+        window._mobileNarrateExtraState = { ok: true, downloading: true, progress: 15, status: 'downloading', stage: `Downloading ${pick.name}...` };
+        if (window.AndroidBridge && window.AndroidBridge.startYouTubeImportWithQuality) {
+          window.AndroidBridge.startYouTubeImportWithQuality(ytUrl, 720);
+        }
+        setTimeout(() => {
+          window._mobileNarrateExtraState = { ok: true, downloading: false, progress: 100, status: 'done', count: MOBILE_BG_CLIPS.length };
+        }, 3500);
+        return new Response(JSON.stringify({ ok: true, started: true, message: `Downloading ${pick.name}...` }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (endpoint.includes('/api/narrate/random-script') || endpoint.includes('/api/narrate/script') || endpoint.includes('/api/narrate/improve')) {
+        let reqBody = {};
+        try { reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+        const starters = [
+          "Nobody believed what happened when I opened that door at 3 AM. The hallway was completely silent, except for a faint ticking sound coming from inside the wall.",
+          "Here is the one editing trick that took my Shorts from 200 views to 2 million in 48 hours. Watch the first 1.5 seconds closely.",
+          "I tried surviving 100 days in hardcore mode with only one heart—and what happened on day 47 almost ended the entire run."
+        ];
+        const txt = (reqBody.script || '').trim();
+        const outScript = txt
+          ? (txt.endsWith('.') ? txt : txt + '.') + ' Wait until you see the final twist!'
+          : (reqBody.prompt ? `${reqBody.prompt.trim()} — here is the shocking part nobody talks about until the very end.` : starters[Math.floor(Math.random() * starters.length)]);
+        return new Response(JSON.stringify({ ok: true, script: outScript, improved: outScript, used_ai: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (endpoint.includes('/api/narrate/upload') || endpoint.includes('/api/narrate/library')) {
+        return new Response(JSON.stringify({ ok: true, videos: MOBILE_BG_CLIPS, video_id: MOBILE_BG_CLIPS[0].id }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -808,14 +864,18 @@
           reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {});
         } catch (_) {}
         let targetPath = window._lastAndroidUri || '';
-        try {
-          if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
-            const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
-            const match = localClips.find((c, idx) => ('local_' + idx + '_' + (c.name || 'clip')) === reqBody.video);
-            if (match && match.path) targetPath = match.path;
-            else if (!targetPath && localClips[0]?.path) targetPath = localClips[0].path;
-          }
-        } catch (_) {}
+        if (reqBody.video && String(reqBody.video).startsWith('yt_')) {
+          targetPath = `https://www.youtube.com/watch?v=${String(reqBody.video).slice(3)}`;
+        } else {
+          try {
+            if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
+              const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
+              const match = localClips.find((c, idx) => ('local_' + idx + '_' + (c.name || 'clip')) === reqBody.video);
+              if (match && match.path) targetPath = match.path;
+              else if (!targetPath && localClips[0]?.path) targetPath = localClips[0].path;
+            }
+          } catch (_) {}
+        }
         const nId = 'mobile_narrate_' + Date.now();
         window._activeNarrateJob = {
           ok: true,
@@ -881,6 +941,12 @@
       }
       if (endpoint.includes('/api/cache/status')) {
         return new Response(JSON.stringify({ ok: true, size_bytes: 0, files: 0, human_size: '0 MB' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/cache/clear')) {
+        if (window.AndroidBridge && window.AndroidBridge.clearAppCache) {
+          return new Response(window.AndroidBridge.clearAppCache(), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: true, freed_mb: '0.0 MB' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/updater/check')) {
         return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: '5.0.6-beta' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -1051,6 +1117,11 @@
           <button type="button" class="mobile-drawer-close" aria-label="Close">✕</button>
         </div>
         <div class="mobile-drawer-grid">
+          <button type="button" class="mobile-drawer-item" data-drawer-nav="beta">
+            <span class="drawer-icon">🎬</span>
+            <span class="drawer-copy"><b>Pro Video Editor</b><small>Trim, crop, filters &amp; captions</small></span>
+            <span class="drawer-pill purple">PRO</span>
+          </button>
           <button type="button" class="mobile-drawer-item" data-drawer-nav="live">
             <span class="drawer-icon">📡</span>
             <span class="drawer-copy"><b>Live Studio</b><small>Stream clipping &amp; synced captions</small></span>
@@ -1065,14 +1136,13 @@
             <span class="drawer-icon">📁</span>
             <span class="drawer-copy"><b>Projects &amp; Clips</b><small>Browse exported 9:16 Shorts</small></span>
           </button>
-          <button type="button" class="mobile-drawer-item" data-drawer-nav="beta">
-            <span class="drawer-icon">🧪</span>
-            <span class="drawer-copy"><b>Beta Testing</b><small>Experimental AI &amp; split-screen tools</small></span>
-            <span class="drawer-pill purple">BETA</span>
-          </button>
           <button type="button" class="mobile-drawer-item" data-drawer-nav="models">
             <span class="drawer-icon">⚡</span>
             <span class="drawer-copy"><b>AI Models</b><small>Local WhisperX &amp; Qwen engines</small></span>
+          </button>
+          <button type="button" class="mobile-drawer-item" data-drawer-action="clear-cache">
+            <span class="drawer-icon">🗑️</span>
+            <span class="drawer-copy"><b>Clear Cache</b><small>Free temp video &amp; WebView cache</small></span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-nav="guide">
             <span class="drawer-icon">✨</span>
@@ -1091,6 +1161,16 @@
       document.body.appendChild(sheet);
 
       sheet.querySelector('.mobile-drawer-close').onclick = window.closeMobileMoreDrawer;
+      sheet.querySelectorAll('[data-drawer-action="clear-cache"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (window.AndroidBridge && window.AndroidBridge.clearAppCache) {
+            window.AndroidBridge.clearAppCache();
+          } else if (window.AndroidBridge && window.AndroidBridge.showToast) {
+            window.AndroidBridge.showToast('✓ Cache cleared!');
+          }
+        });
+      });
       sheet.querySelectorAll('[data-drawer-nav]').forEach(btn => {
         btn.addEventListener('click', () => {
           const dest = btn.getAttribute('data-drawer-nav');
@@ -1611,14 +1691,153 @@
         flex-wrap: wrap !important;
         gap: 6px !important;
       }
-      .mode-card {
-        padding: 10px !important;
+      /* Compact 1-row horizontal scrollable Editing Intelligence pills */
+      .mode-grid, .top-mode-grid {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        gap: 8px !important;
+        padding: 2px 0 6px 0 !important;
+        margin-bottom: 4px !important;
+        -webkit-overflow-scrolling: touch !important;
+        scrollbar-width: none !important;
       }
-      .mode-card small, .mode-card p {
-        font-size: 0.72rem !important;
-        line-height: 1.3 !important;
-        -webkit-line-clamp: unset !important;
-        overflow: visible !important;
+      .mode-grid::-webkit-scrollbar, .top-mode-grid::-webkit-scrollbar {
+        display: none !important;
+      }
+      .mode-card {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+        padding: 8px 13px !important;
+        border-radius: 999px !important;
+        display: inline-flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 6px !important;
+        white-space: nowrap !important;
+      }
+      .mode-card small, .mode-card p, .mode-card .mode-desc {
+        display: none !important;
+      }
+      .mode-card h3, .mode-card strong, .mode-card .mode-name {
+        font-size: 13px !important;
+        font-weight: 700 !important;
+        margin: 0 !important;
+      }
+      /* Self-contained Mobile More Drawer CSS (works on index, live & narrate pages) */
+      .mobile-drawer-backdrop {
+        position: fixed !important;
+        inset: 0 !important;
+        background: rgba(0, 0, 0, 0.72) !important;
+        backdrop-filter: blur(6px) !important;
+        z-index: 99990 !important;
+        opacity: 0;
+        transition: opacity 0.22s ease;
+      }
+      .mobile-drawer-backdrop.active {
+        opacity: 1;
+      }
+      .mobile-drawer-sheet {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        max-height: 80vh !important;
+        overflow-y: auto !important;
+        background: #0d0d11 !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+        border-radius: 22px 22px 0 0 !important;
+        padding: 12px 14px 26px 14px !important;
+        z-index: 99995 !important;
+        transform: translateY(100%);
+        transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.85) !important;
+      }
+      .mobile-drawer-sheet.active {
+        transform: translateY(0);
+      }
+      .mobile-drawer-pill {
+        width: 40px !important;
+        height: 4px !important;
+        border-radius: 99px !important;
+        background: rgba(255, 255, 255, 0.22) !important;
+        margin: 0 auto 12px auto !important;
+      }
+      .mobile-drawer-header {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        margin-bottom: 12px !important;
+      }
+      .mobile-drawer-header strong {
+        display: block !important;
+        font-size: 16px !important;
+        color: #fff !important;
+      }
+      .mobile-drawer-header small {
+        color: #a1a1aa !important;
+        font-size: 12px !important;
+      }
+      .mobile-drawer-close {
+        width: 32px !important;
+        height: 32px !important;
+        border-radius: 10px !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        color: #fff !important;
+        padding: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+      }
+      .mobile-drawer-grid {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+      }
+      .mobile-drawer-item {
+        display: flex !important;
+        align-items: center !important;
+        gap: 12px !important;
+        width: 100% !important;
+        padding: 12px !important;
+        border-radius: 14px !important;
+        background: #15151a !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        color: #fff !important;
+        text-align: left !important;
+      }
+      .mobile-drawer-item .drawer-icon {
+        font-size: 20px !important;
+        flex-shrink: 0 !important;
+      }
+      .mobile-drawer-item .drawer-copy {
+        flex: 1 !important;
+        min-width: 0 !important;
+      }
+      .mobile-drawer-item .drawer-copy b {
+        display: block !important;
+        font-size: 14px !important;
+        color: #fff !important;
+      }
+      .mobile-drawer-item .drawer-copy small {
+        display: block !important;
+        font-size: 12px !important;
+        color: #a1a1aa !important;
+      }
+      .mobile-drawer-item .drawer-pill {
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        padding: 3px 8px !important;
+        border-radius: 99px !important;
+        background: rgba(129, 140, 248, 0.2) !important;
+        color: #a5b4fc !important;
+      }
+      .mobile-drawer-item .drawer-pill.red {
+        background: rgba(239, 68, 68, 0.2) !important;
+        color: #fca5a5 !important;
       }
     `;
     (document.head || document.documentElement).appendChild(st);

@@ -2909,96 +2909,42 @@ function renderEditorCaptionsList() {
   if (typeof syncEditorLiveCaptionOverlay === 'function') syncEditorLiveCaptionOverlay();
 }
 
-let _editorActiveCaptionIdx = -1;
-let _editorEditingInlineCaption = false;
-
 function syncEditorLiveCaptionOverlay() {
-  const overlay = $('#editorLiveCaptionOverlay');
-  const txtEl = $('#editorLiveCaptionText');
-  const inpEl = $('#editorLiveCaptionInput');
   const v = $('#reviewVideo');
-  if (!overlay || !txtEl || !v) return;
-  if (_editorEditingInlineCaption) return;
-
+  if (!v) return;
   const t = Number(v.currentTime || 0);
-  let activeIdx = editorCaptionSegments.findIndex(s => t >= s.start && t <= s.end);
-  if (activeIdx === -1 && editorCaptionSegments.length > 0 && t < 0.25 && editorCaptionSegments[0].start <= 1.2) {
-    activeIdx = 0;
-  }
-  _editorActiveCaptionIdx = activeIdx;
-
-  // Highlight active row in left caption list
+  const activeIdx = editorCaptionSegments.findIndex(s => t >= s.start && t <= s.end);
   document.querySelectorAll('#editorCaptionsList > div[data-cap-idx]').forEach(row => {
-    const isAct = Number(row.dataset.capIdx) === activeIdx;
-    row.classList.toggle('editor-caption-row-active', isAct);
+    row.classList.toggle('editor-caption-row-active', Number(row.dataset.capIdx) === activeIdx);
   });
-
-  if (activeIdx >= 0 && editorCaptionSegments[activeIdx]) {
-    txtEl.textContent = editorCaptionSegments[activeIdx].text || '';
-    txtEl.hidden = false;
-    if (inpEl) inpEl.hidden = true;
-    overlay.hidden = false;
-  } else {
-    overlay.hidden = true;
-  }
 }
 
-(function bindInlineVideoCaptionEditor() {
+(function bindEditorCaptionHighlight() {
   const v = $('#reviewVideo');
-  const overlay = $('#editorLiveCaptionOverlay');
-  const txtEl = $('#editorLiveCaptionText');
-  const inpEl = $('#editorLiveCaptionInput');
   if (v) {
     v.addEventListener('timeupdate', syncEditorLiveCaptionOverlay);
     v.addEventListener('seeked', syncEditorLiveCaptionOverlay);
     v.addEventListener('loadeddata', syncEditorLiveCaptionOverlay);
   }
-  if (overlay && txtEl && inpEl) {
-    overlay.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (_editorActiveCaptionIdx < 0 || !editorCaptionSegments[_editorActiveCaptionIdx]) return;
-      if (v && !v.paused) v.pause();
-      _editorEditingInlineCaption = true;
-      inpEl.value = editorCaptionSegments[_editorActiveCaptionIdx].text || '';
-      txtEl.hidden = true;
-      inpEl.hidden = false;
-      inpEl.focus();
-      inpEl.select();
-    });
+})();
 
-    const commitInline = () => {
-      if (!_editorEditingInlineCaption) return;
-      _editorEditingInlineCaption = false;
-      const idx = _editorActiveCaptionIdx;
-      if (idx >= 0 && editorCaptionSegments[idx]) {
-        const val = inpEl.value.trim();
-        if (val) editorCaptionSegments[idx].text = val;
-        const stEl = $('#editorCaptionsStatus');
-        if (stEl) stEl.textContent = 'Edited on video — click Save & Re-burn Captions';
-      }
-      inpEl.hidden = true;
-      txtEl.hidden = false;
-      renderEditorCaptionsList();
-    };
-
-    inpEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitInline();
-      } else if (e.key === 'Escape') {
-        _editorEditingInlineCaption = false;
-        inpEl.hidden = true;
-        txtEl.hidden = false;
-        syncEditorLiveCaptionOverlay();
-      }
-    });
-    inpEl.addEventListener('blur', commitInline);
-  }
-  document.querySelectorAll('.btn-arrange-pos[data-y]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (overlay) overlay.style.top = `${btn.dataset.y}%`;
-    });
+function syncEditorLiveCaptionOverlay() {
+  const v = $('#reviewVideo');
+  if (!v) return;
+  const t = Number(v.currentTime || 0);
+  const activeIdx = editorCaptionSegments.findIndex(s => t >= s.start && t <= s.end);
+  document.querySelectorAll('#editorCaptionsList > div[data-cap-idx]').forEach(row => {
+    row.classList.toggle('editor-caption-row-active', Number(row.dataset.capIdx) === activeIdx);
   });
+}
+
+(function bindEditorCaptionHighlight() {
+  const v = $('#reviewVideo');
+  if (v) {
+    v.addEventListener('timeupdate', syncEditorLiveCaptionOverlay);
+    v.addEventListener('seeked', syncEditorLiveCaptionOverlay);
+    v.addEventListener('loadeddata', syncEditorLiveCaptionOverlay);
+  }
 })();
 
 async function loadEditorCaptions(jobId, filename) {

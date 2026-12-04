@@ -112,7 +112,7 @@ select {
   width: 220px;
   padding: 20px 14px 14px;
   border-right: none;
-  background: transparent;
+  background: linear-gradient(180deg, #09090b 0%, #0d0d11 100%);
   backdrop-filter: none;
   z-index: 2147483648 !important;
   display: flex;

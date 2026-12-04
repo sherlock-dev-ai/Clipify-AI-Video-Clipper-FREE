@@ -1710,13 +1710,54 @@
         flex: 0 0 auto !important;
         width: auto !important;
         min-width: 0 !important;
-        padding: 8px 13px !important;
+        height: 38px !important;
+        min-height: 0 !important;
+        padding: 0 14px !important;
         border-radius: 999px !important;
         display: inline-flex !important;
         flex-direction: row !important;
         align-items: center !important;
+        justify-content: center !important;
         gap: 6px !important;
         white-space: nowrap !important;
+      }
+      /* True 9:16 Output Preview + smooth touch dragging */
+      #previewFrame, .preview-frame {
+        width: 100% !important;
+        max-width: 260px !important;
+        aspect-ratio: 9 / 16 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        margin: 10px auto !important;
+        position: relative !important;
+        overflow: hidden !important;
+        border-radius: 18px !important;
+      }
+      #previewText, #previewLogo, #previewWatermark, #betaSplitHandle, #betaTextDragOverlay,
+      #previewTextResizeHandle, #betaTextResizeHandle {
+        touch-action: none !important;
+      }
+      #previewText {
+        background: transparent !important;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85) !important;
+      }
+      /* Highlighted Subtitle Captions toggle card */
+      .mobile-captions-card-highlight {
+        border: 1px solid rgba(129, 140, 248, 0.5) !important;
+        background: rgba(129, 140, 248, 0.08) !important;
+        border-radius: 12px !important;
+        padding: 10px 12px !important;
+        transition: all 0.2s ease !important;
+      }
+      .mobile-captions-card-highlight.is-off {
+        border-color: rgba(255, 255, 255, 0.12) !important;
+        background: rgba(255, 255, 255, 0.03) !important;
+      }
+      /* Bottom Generate Shorts button spacing */
+      #createBtn {
+        margin-top: 14px !important;
+        margin-bottom: 12px !important;
+        width: 100% !important;
       }
       .mode-card small, .mode-card p, .mode-card .mode-desc {
         display: none !important;
@@ -1847,6 +1888,69 @@
           el.textContent = el.textContent.replace(/MOUSE/g, 'TOUCH').replace(/Mouse/g, 'Touch').replace(/mouse/g, 'touch');
         }
       });
+
+      // 1. Move #createBtn ("Generate Shorts") to the very bottom of #create on mobile
+      const createSection = document.getElementById('create');
+      const createBtn = document.getElementById('createBtn');
+      const wsGrid = createSection ? createSection.querySelector('.workspace-grid') : null;
+      if (createSection && createBtn && wsGrid) {
+        wsGrid.insertAdjacentElement('afterend', createBtn);
+      }
+
+      // 2. Highlight Subtitle Captions toggle, move Caption Language under it, and hide options when OFF
+      const capToggle = document.getElementById('betaCaptionsToggle');
+      const capContainer = document.getElementById('betaCaptionsSettingsContainer');
+      const capBadge = document.getElementById('betaCaptionsBadge');
+      const langSelect = document.getElementById('createLanguageSelect');
+      const langPanel = langSelect ? langSelect.closest('.panel') : null;
+      if (langPanel && capContainer) {
+        langPanel.style.padding = '8px 0 4px 0';
+        langPanel.style.margin = '0 0 8px 0';
+        capContainer.prepend(langPanel);
+      }
+      if (capToggle && capContainer) {
+        const capHeaderRow = capToggle.closest('div');
+        if (capHeaderRow) capHeaderRow.classList.add('mobile-captions-card-highlight');
+        const syncCaptionsVisibility = () => {
+          const on = capToggle.checked;
+          capContainer.style.display = on ? 'block' : 'none';
+          if (capHeaderRow) capHeaderRow.classList.toggle('is-off', !on);
+          if (capBadge) {
+            capBadge.textContent = on ? 'ENABLED' : 'DISABLED';
+            capBadge.style.background = on ? 'rgba(129, 140, 248, 0.25)' : 'rgba(255, 255, 255, 0.08)';
+            capBadge.style.color = on ? '#c7d2fe' : '#a1a1aa';
+          }
+        };
+        capToggle.addEventListener('change', syncCaptionsVisibility);
+        syncCaptionsVisibility();
+      }
+
+      // 3. Progressive disclosure for Text Overlay (hide .text-grid when #textEnabled is OFF)
+      const textToggle = document.getElementById('textEnabled');
+      const textGrid = textToggle ? textToggle.closest('.panel')?.querySelector('.text-grid') : null;
+      const textBgToggle = document.getElementById('textBgEnabled');
+      if (textBgToggle) {
+        textBgToggle.checked = false; // Transparent text overlay by default
+      }
+      if (textToggle && textGrid) {
+        const syncTextVis = () => {
+          textGrid.style.display = textToggle.checked ? 'grid' : 'none';
+        };
+        textToggle.addEventListener('change', syncTextVis);
+        syncTextVis();
+      }
+
+      // 4. Progressive disclosure for Logo Watermark (hide logo controls when #logoEnabled is OFF)
+      const logoToggle = document.getElementById('logoEnabled');
+      if (logoToggle) {
+        const logoPanel = logoToggle.closest('.panel');
+        const logoControls = logoPanel ? Array.from(logoPanel.children).filter(ch => !ch.contains(logoToggle) && !ch.classList.contains('panel-head')) : [];
+        const syncLogoVis = () => {
+          logoControls.forEach(el => { el.style.display = logoToggle.checked ? '' : 'none'; });
+        };
+        logoToggle.addEventListener('change', syncLogoVis);
+        syncLogoVis();
+      }
     });
   })();
 

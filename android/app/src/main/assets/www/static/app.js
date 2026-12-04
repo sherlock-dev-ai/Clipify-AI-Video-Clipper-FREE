@@ -3985,7 +3985,7 @@ function initBetaTestingSection() {
   const betaSplitBottom = $('#betaSplitBottom');
   const betaSplitHandle = $('#betaSplitHandle');
   const betaSplitBadge = $('#betaSplitBadge');
-  const betaPreviewFrame = $('#betaPreviewFrame');
+  const betaPreviewFrame = $('#betaPreviewFrame') || $('#previewFrame');
 
   function updateSplitRatioUI(pct) {
     pct = Math.round(Math.max(30, Math.min(70, pct)));
@@ -4082,16 +4082,18 @@ function initBetaTestingSection() {
     // Touch support for mobile / touchscreens
     betaSplitHandle.addEventListener('touchstart', (e) => {
       if (e.touches && e.touches[0]) {
+        e.preventDefault();
         isDraggingSplit = true;
         betaSplitHandle.classList.add('dragging');
       }
-    }, { passive: true });
+    }, { passive: false });
 
     window.addEventListener('touchmove', (e) => {
       if (isDraggingSplit && e.touches && e.touches[0]) {
+        e.preventDefault();
         onSplitMove(e.touches[0].clientY);
       }
-    }, { passive: true });
+    }, { passive: false });
 
     window.addEventListener('touchend', () => {
       if (isDraggingSplit) {

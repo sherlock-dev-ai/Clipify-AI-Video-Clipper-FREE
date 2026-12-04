@@ -6121,13 +6121,20 @@ div[id*="monica-action"] {
 }
 
 .instant-card {
-  background: rgba(14, 14, 18, 0.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  padding: 20px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 0;
+  padding: 20px 0;
+  box-shadow: none;
+}
+
+.instant-col-left .instant-card:first-child,
+.instant-col-right .instant-card:first-child {
+  border-top: none;
+  padding-top: 4px;
 }
 
 .instant-card-header {
@@ -6526,9 +6533,9 @@ div[id*="monica-action"] {
 
 /* Console Wrapper */
 .instant-console-wrapper {
-  background: #09090d;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 12px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   overflow: hidden;
 }
 

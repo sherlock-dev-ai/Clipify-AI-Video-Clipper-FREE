@@ -6565,13 +6565,21 @@ def _sync_downloaded_videos_dir() -> Path:
     return dl_dir
 
 
+@app.get("/api/downloads-media/<path:filename>")
+def serve_downloaded_video(filename: str):
+    """Serve a previously imported video from downloads/ with HTTP Range support for hover preview."""
+    dl_dir = _sync_downloaded_videos_dir()
+    return send_from_directory(dl_dir, filename, conditional=True)
+
+
 @app.route("/api/open-downloaded-videos", methods=["GET", "POST"])
 def open_downloaded_videos():
-    """Populate and open the folder where link-imported videos are saved, and return the file list."""
+    """Populate and return previously imported videos (and optionally open folder when open_folder=1)."""
     dl_dir = _sync_downloaded_videos_dir()
     opened = False
     error_msg = None
-    if request.method == "POST":
+    data = request.get_json(silent=True) or {}
+    if request.method == "POST" and data.get("open_folder"):
         try:
             if sys.platform.startswith("win"):
                 try:

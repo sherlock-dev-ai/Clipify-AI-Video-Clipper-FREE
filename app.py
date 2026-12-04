@@ -7078,22 +7078,31 @@ def updater_apply():
             py_launch = str(runtime_pyw) if runtime_pyw.is_file() else py_exe
             target_args = [py_launch, str(ROOT / "app.py")]
             log_path = str(ROOT / "updater_restart.log")
+            ready_flag = ROOT / "_updater_helper_alive"
+            try:
+                ready_flag.unlink(missing_ok=True)
+            except Exception:
+                pass
             helper_script = ROOT / "_updater_restart.py"
             helper_code = (
                 "import os, socket, subprocess, time\n"
                 f"log_path = {repr(log_path)}\n"
+                f"ready_flag = {repr(str(ready_flag))}\n"
+                "try:\n"
+                "    with open(ready_flag, 'w') as rf: rf.write(str(os.getpid()))\n"
+                "except Exception: pass\n"
                 "def wlog(msg):\n"
                 "    try:\n"
                 "        with open(log_path, 'a', encoding='utf-8') as f: f.write(msg + '\\n')\n"
                 "    except Exception: pass\n"
                 "wlog('Helper started, waiting for port 5000 to close...')\n"
-                "for _ in range(60):\n"
+                "for _ in range(80):\n"
                 "    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n"
                 "        s.settimeout(0.2)\n"
                 "        if s.connect_ex(('127.0.0.1', 5000)) != 0:\n"
                 "            break\n"
-                "    time.sleep(0.2)\n"
-                "time.sleep(0.4)\n"
+                "    time.sleep(0.25)\n"
+                "time.sleep(0.5)\n"
                 "env = os.environ.copy()\n"
                 "env['CLIPPEDAI_NO_BROWSER'] = '1'\n"
                 "flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x200) | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)\n"
@@ -7106,51 +7115,25 @@ def updater_apply():
                 "    wlog(f'Restart error: {exc}')\n"
             )
             helper_script.write_text(helper_code, encoding="utf-8")
-            wmi_launched = False
-            try:
-                cmd_str = f'"{py_exe}" "{helper_script}"'.replace("'", "''")
-                cwd_str = str(ROOT).replace("'", "''")
-                wmi_ps = (
-                    f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
-                    f"-Arguments @{{ CommandLine = '{cmd_str}'; CurrentDirectory = '{cwd_str}' }}; "
-                    f"if ($r.ReturnValue -ne 0) {{ throw ('WMI ' + $r.ReturnValue) }}"
-                )
-                wmi_res = subprocess.run(
-                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", wmi_ps],
-                    capture_output=True, text=True, timeout=8, check=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-                )
-                wmi_launched = (wmi_res.returncode == 0)
-            except Exception:
-                wmi_launched = False
-
-            if not wmi_launched:
-                base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-                breakaway = 0x01000000
-                try:
-                    subprocess.Popen(
-                        [py_exe, str(helper_script)],
-                        cwd=str(ROOT),
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        close_fds=True,
-                        creationflags=base_flags | breakaway,
-                    )
-                except OSError:
-                    subprocess.Popen(
-                        [py_exe, str(helper_script)],
-                        cwd=str(ROOT),
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        close_fds=True,
-                        creationflags=base_flags,
-                    )
+            base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            subprocess.Popen(
+                [py_exe, str(helper_script)],
+                cwd=str(ROOT),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=base_flags,
+            )
+            # Wait up to 3s for helper to confirm it is alive before exiting Flask
+            for _ in range(30):
+                if ready_flag.is_file():
+                    break
+                time.sleep(0.1)
         except Exception:
             pass
         finally:
-            time.sleep(0.2)
+            time.sleep(0.3)
             os._exit(0)
 
     # 1. Prioritize dedicated fast update release asset (update-v*.zip)

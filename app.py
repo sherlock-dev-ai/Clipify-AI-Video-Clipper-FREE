@@ -3324,9 +3324,9 @@ def import_youtube():
                            "--print", "before_dl:[clip-meta] %(requested_formats.0.filesize,requested_formats.0.filesize_approx)s|%(requested_formats.1.filesize,requested_formats.1.filesize_approx)s",
                            "--format-sort", f"res:{min(max_height, 2160)},fps,vbr",
                            "--progress-template", "download:[clip-prog] %(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes|progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
-                           "--restrict-filenames", "--merge-output-format", "mp4/mkv", "--max-filesize", "8G",
+                           "--restrict-filenames", "--merge-output-format", "mp4/mkv", "--max-filesize", "32G",
                            "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
-                           "--extractor-retries", "5", "--concurrent-fragments", "4",
+                           "--extractor-retries", "5", "--concurrent-fragments", "16", "--http-chunk-size", "10M",
                            "-f", f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={max_height}]+bestaudio/bestvideo[height<={max_height}]/best[height<={max_height}]/best",
                            "--ffmpeg-location", str(Path(ffmpeg_path).parent)]
                 cookie_candidates = [
@@ -3339,7 +3339,7 @@ def import_youtube():
                 if cookie_file:
                     command.extend(["--cookies", cookie_file])
                 node_binary = shutil.which("node") or shutil.which("node.exe")
-                if node_binary:
+                if node_binary and detected_platform == "youtube":
                     command.extend(["--js-runtimes", f"node:{node_binary}", "--remote-components", "ejs:github"])
                 command.extend(["-o", output_template, source_url])
                 proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -4328,21 +4328,44 @@ def _instant_worker(
                         return cand
                 return None
 
-            yt_py = sys.executable
-            import importlib.util
-            if importlib.util.find_spec("yt_dlp") is None:
-                rt_py = ROOT / "runtime" / "Scripts" / "python.exe"
-                if rt_py.is_file():
-                    yt_py = str(rt_py)
+            yt_base_cmd = _yt_dlp_command()
+            if not yt_base_cmd:
+                update_status("error", 0, "Download failed", "yt-dlp is not installed on this system.")
+                return
+
+            is_twitch_vod = "twitch.tv/videos/" in youtube_url.lower()
+            section_args = []
+            fmt_expr = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/best/18"
+            if is_twitch_vod:
+                try:
+                    dur_probe = _run_hidden(
+                        [*yt_base_cmd, "--no-warnings", "--no-playlist", "--print", "duration", youtube_url],
+                        capture_output=True, text=True, timeout=20, check=False,
+                    )
+                    vod_dur = float((dur_probe.stdout or "").strip().splitlines()[-1]) if dur_probe.returncode == 0 and (dur_probe.stdout or "").strip() else 0.0
+                except Exception:
+                    vod_dur = 0.0
+                needed_span = min(vod_dur, max(90.0, num_clips * target_dur + 30.0))
+                if vod_dur > needed_span * 1.5:
+                    # Always start at 00:00 on HLS VODs so ffmpeg never stalls seeking on remote .m3u8 segments
+                    end_sec_i = max(90, int(needed_span))
+                    mm, ss = divmod(end_sec_i, 60)
+                    hh, mm = divmod(mm, 60)
+                    end_fmt = f"{hh:02d}:{mm:02d}:{ss:02d}" if hh > 0 else f"{mm:02d}:{ss:02d}"
+                    section_args = ["--download-sections", f"*00:00-{end_fmt}"]
+                    fmt_expr = "best[height<=720]/best"
+                    log(f"⚡ Twitch VOD detected ({int(vod_dur)}s): fast-fetching 00:00–{end_fmt} ({end_sec_i}s)...")
 
             yt_cmd = [
-                yt_py, "-m", "yt_dlp",
+                *yt_base_cmd,
                 "--no-playlist",
-                "--concurrent-fragments", "8",
+                "--concurrent-fragments", "16",
+                "--http-chunk-size", "10M",
                 "--ffmpeg-location", ffmpeg_dir,
                 "--merge-output-format", "mp4",
-                "-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/best/18",
-                "--extractor-args", "youtube:player_client=android,ios,mweb,web",
+                *section_args,
+                "-f", fmt_expr,
+                *(["--extractor-args", "youtube:player_client=android,ios,mweb,web"] if not is_twitch_vod else []),
                 "--no-check-certificates",
                 *yt_cookie_args,
                 "-o", str(yt_tpl),
@@ -4352,7 +4375,7 @@ def _instant_worker(
             downloaded = _find_downloaded_yt()
             if not downloaded:
                 yt_cmd_fb = [
-                    yt_py, "-m", "yt_dlp",
+                    *yt_base_cmd,
                     "--no-playlist",
                     "--ffmpeg-location", ffmpeg_dir,
                     "-f", "18/best[ext=mp4]/best",
@@ -4634,43 +4657,13 @@ def _instant_worker(
             size_kb = out_path.stat().st_size // 1024
             log(f"✔ Clip {c_idx + 1}/{num_clips} rendered successfully: {out_name} ({size_kb} KB)")
 
-            # Generate & save title + description JSON metadata so Projects/Editor never show "Short #1"
+            # Save instant metadata immediately (0ms), then polish title asynchronously so Instant Clipping never stalls
             try:
                 src_clean = re.sub(r"[_-]+", " ", input_path.stem).strip() or "Viral Moment"
                 clip_title = f"{src_clean[:42]} · Highlight #{c_idx + 1} 🔥"
                 clip_desc = f"Auto-clipped viral highlight from {src_clean} ({int(start_sec)}s–{int(start_sec + clip_len)}s). #Shorts #ClipifyAI"
-                try:
-                    ollama_url = _ollama_base_url()
-                    cfg_ai = _load_ai_config()
-                    installed_models, _ = _discover_ollama_models()
-                    m_name = cfg_ai.get("ollama_model") or ""
-                    if installed_models and m_name not in installed_models:
-                        m_name = _get_fastest_ollama_model()[0] or installed_models[0]
-                    if not m_name:
-                        m_name = "qwen3:4b"
-                    prompt_txt = (
-                        f"Return JSON {{\"title\":\"...\",\"description\":\"...\"}} for a {int(clip_len)}s YouTube Short "
-                        f"from '{src_clean}' (segment {int(start_sec)}s-{int(start_sec + clip_len)}s). Keep title under 7 words with 1 emoji."
-                    )
-                    o_req = urllib.request.Request(
-                        f"{ollama_url}/api/generate",
-                        data=json.dumps({"model": m_name, "prompt": prompt_txt, "stream": False, "think": False, "format": "json"}).encode("utf-8"),
-                        headers={"Content-Type": "application/json"},
-                    )
-                    with urllib.request.urlopen(o_req, timeout=25) as o_resp:
-                        o_data = json.loads(o_resp.read().decode("utf-8", errors="replace"))
-                        ai_raw = o_data.get("response", "")
-                        m_json = re.search(r"\{[\s\S]*\}", ai_raw)
-                        if m_json:
-                            ai_obj = json.loads(m_json.group(0))
-                            if str(ai_obj.get("title", "")).strip():
-                                clip_title = str(ai_obj["title"]).strip()[:90]
-                            if str(ai_obj.get("description", "")).strip():
-                                clip_desc = str(ai_obj["description"]).strip()[:500]
-                except Exception:
-                    pass
                 meta_file = out_path.with_suffix(".json")
-                meta_file.write_text(json.dumps({
+                meta_payload = {
                     "title": clip_title,
                     "description": clip_desc,
                     "hashtags": ["#shorts", "#ClipifyAI", "#viral"],
@@ -4679,7 +4672,43 @@ def _instant_worker(
                     "start_time": round(float(start_sec), 2),
                     "end_time": round(float(start_sec + clip_len), 2),
                     "duration": round(float(clip_len), 2),
-                }, ensure_ascii=False, indent=2), encoding="utf-8")
+                }
+                meta_file.write_text(json.dumps(meta_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+                def _async_title_polish(mf: Path, payload: dict, sc: str, cl: float, ss: float) -> None:
+                    try:
+                        ollama_url = _ollama_base_url()
+                        cfg_ai = _load_ai_config()
+                        installed_models, _ = _discover_ollama_models()
+                        m_name = cfg_ai.get("ollama_model") or ""
+                        if installed_models and m_name not in installed_models:
+                            m_name = _get_fastest_ollama_model()[0] or installed_models[0]
+                        if not m_name:
+                            m_name = "qwen3:4b"
+                        prompt_txt = (
+                            f"Return JSON {{\"title\":\"...\",\"description\":\"...\"}} for a {int(cl)}s YouTube Short "
+                            f"from '{sc}' (segment {int(ss)}s-{int(ss + cl)}s). Keep title under 7 words with 1 emoji."
+                        )
+                        o_req = urllib.request.Request(
+                            f"{ollama_url}/api/generate",
+                            data=json.dumps({"model": m_name, "prompt": prompt_txt, "stream": False, "think": False, "format": "json"}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                        )
+                        with urllib.request.urlopen(o_req, timeout=12) as o_resp:
+                            o_data = json.loads(o_resp.read().decode("utf-8", errors="replace"))
+                            ai_raw = o_data.get("response", "")
+                            m_json = re.search(r"\{[\s\S]*\}", ai_raw)
+                            if m_json:
+                                ai_obj = json.loads(m_json.group(0))
+                                if str(ai_obj.get("title", "")).strip():
+                                    payload["title"] = str(ai_obj["title"]).strip()[:90]
+                                if str(ai_obj.get("description", "")).strip():
+                                    payload["description"] = str(ai_obj["description"]).strip()[:500]
+                                mf.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+                    except Exception:
+                        pass
+
+                threading.Thread(target=_async_title_polish, args=(meta_file, dict(meta_payload), src_clean, clip_len, start_sec), daemon=True).start()
             except Exception:
                 pass
 

@@ -2807,7 +2807,123 @@ async function selectReview(job, file) {
     video.load();
   }
   editorPreviewUpdate();
+  if (typeof loadEditorCaptions === 'function') {
+    loadEditorCaptions(state.jobId, state.reviewFile);
+  }
 }
+
+let editorCaptionSegments = [];
+
+function renderEditorCaptionsList() {
+  const listEl = $('#editorCaptionsList');
+  if (!listEl) return;
+  if (!editorCaptionSegments.length) {
+    listEl.innerHTML = '<small style="color:rgba(255,255,255,0.5);">No captions found for this clip. Click ＋ Line to add one.</small>';
+    return;
+  }
+  listEl.innerHTML = '';
+  editorCaptionSegments.forEach((seg, idx) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;background:#0d1117;border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:6px 8px;';
+
+    const seekBtn = document.createElement('button');
+    seekBtn.type = 'button';
+    seekBtn.className = 'ghost';
+    seekBtn.style.cssText = 'padding:3px 7px;font-size:0.72rem;white-space:nowrap;flex-shrink:0;';
+    seekBtn.textContent = `▶ ${Number(seg.start || 0).toFixed(1)}s`;
+    seekBtn.title = 'Jump video to this caption';
+    seekBtn.onclick = () => {
+      const v = $('#reviewVideo');
+      if (v) { v.currentTime = Number(seg.start || 0); v.play?.().catch(() => {}); }
+    };
+
+    const textInp = document.createElement('input');
+    textInp.type = 'text';
+    textInp.value = seg.text || '';
+    textInp.style.cssText = 'flex:1;min-width:0;height:30px;padding:0 8px;border-radius:6px;background:#161b22;border:1px solid rgba(255,255,255,0.14);color:#fff;font-size:0.8rem;';
+    textInp.oninput = (e) => { editorCaptionSegments[idx].text = e.target.value; };
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'ghost';
+    delBtn.style.cssText = 'padding:3px 7px;font-size:0.74rem;color:#fca5a5;flex-shrink:0;';
+    delBtn.textContent = '✕';
+    delBtn.onclick = () => {
+      editorCaptionSegments.splice(idx, 1);
+      renderEditorCaptionsList();
+    };
+
+    row.appendChild(seekBtn);
+    row.appendChild(textInp);
+    row.appendChild(delBtn);
+    listEl.appendChild(row);
+  });
+}
+
+async function loadEditorCaptions(jobId, filename) {
+  const statusEl = $('#editorCaptionsStatus');
+  const listEl = $('#editorCaptionsList');
+  if (!jobId || !filename || !listEl) return;
+  if (statusEl) statusEl.textContent = 'Loading captions...';
+  try {
+    const r = await fetch(`/api/captions/${encodeURIComponent(jobId)}/${encodeURIComponent(filename)}`);
+    const d = await r.json();
+    if (d.ok && Array.isArray(d.segments)) {
+      editorCaptionSegments = d.segments.map(s => ({ start: Number(s.start || 0), end: Number(s.end || 1), text: String(s.text || '') }));
+      renderEditorCaptionsList();
+      if (statusEl) statusEl.textContent = `${editorCaptionSegments.length} line(s) loaded`;
+    } else {
+      editorCaptionSegments = [];
+      renderEditorCaptionsList();
+      if (statusEl) statusEl.textContent = d.error || 'No captions found';
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = 'Could not load captions';
+  }
+}
+
+$('#editorLoadCaptionsBtn')?.addEventListener('click', () => {
+  if (state.jobId && state.reviewFile) loadEditorCaptions(state.jobId, state.reviewFile);
+});
+
+$('#editorAddCaptionBtn')?.addEventListener('click', () => {
+  const v = $('#reviewVideo');
+  const cur = v ? Number(v.currentTime || 0) : 0;
+  editorCaptionSegments.push({ start: Number(cur.toFixed(2)), end: Number((cur + 2.0).toFixed(2)), text: 'New caption' });
+  editorCaptionSegments.sort((a, b) => a.start - b.start);
+  renderEditorCaptionsList();
+});
+
+$('#editorApplyCaptionsBtn')?.addEventListener('click', async () => {
+  if (!state.jobId || !state.reviewFile) return;
+  const btn = $('#editorApplyCaptionsBtn');
+  const statusEl = $('#editorCaptionsStatus');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Re-burning captions...';
+  try {
+    const r = await fetch(`/api/captions/${encodeURIComponent(state.jobId)}/${encodeURIComponent(state.reviewFile)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ segments: editorCaptionSegments }),
+    });
+    const d = await r.json();
+    if (d.ok && d.url) {
+      if (statusEl) statusEl.textContent = '✓ Captions updated!';
+      if (reviewPlayer) reviewPlayer.load(d.url);
+      else {
+        const v = $('#reviewVideo');
+        if (v) { v.src = d.url; v.load(); }
+      }
+      editorDownloads().forEach(a => { a.href = d.url; });
+    } else {
+      if (statusEl) statusEl.textContent = d.error || 'Failed to update captions';
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = 'Error saving captions';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
 
 async function applyEditorBranding() {
 

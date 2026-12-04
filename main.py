@@ -2777,6 +2777,25 @@ def create_animated_subtitles(video_path, transcription, clip, output_path):
                     prefix_tag = pop_tag if active_idx == 0 else ""
                     f.write(_dialogue_line(ass_time(start), ass_time(end), "Base", 0, prefix_tag + text))
 
+        try:
+            cap_json_path = os.path.splitext(os.path.abspath(output_path))[0] + "_captions.json"
+            editable_segs = []
+            for beat in beats:
+                if not beat:
+                    continue
+                b_txt = " ".join(str(w.get("word") or "").strip() for w in beat if str(w.get("word") or "").strip())
+                if not b_txt:
+                    continue
+                editable_segs.append({
+                    "start": round(max(0.0, float(beat[0]["start_time"])), 3),
+                    "end": round(max(0.12, float(beat[-1]["end_time"])), 3),
+                    "text": b_txt,
+                })
+            with open(cap_json_path, "w", encoding="utf-8") as cf:
+                json.dump(editable_segs, cf, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
         if not os.path.isfile(ass_file) or os.path.getsize(ass_file) < 200:
             raise RuntimeError("Caption ASS file was not created correctly.")
 
@@ -7622,6 +7641,13 @@ def process_single_video(
                 )
             if not ok or not os.path.exists(resized_path) or os.path.getsize(resized_path) < 1024:
                 raise RuntimeError(f"Vertical resize failed: {resized_path}")
+
+            # Preserve uncaptioned vertical base so captions can be edited and re-burned cleanly in Editor
+            nocap_path = os.path.abspath(os.path.join(OUTPUT_DIR, f"short_{short_num_str}_nocap.mp4"))
+            try:
+                shutil.copy2(resized_path, nocap_path)
+            except Exception:
+                pass
 
             # Captions
             no_caps = os.getenv("DISABLE_CAPTIONS", "0").lower() in ("1", "true", "yes", "on")

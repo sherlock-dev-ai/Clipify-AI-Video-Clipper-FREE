@@ -5212,6 +5212,190 @@ def metadata(job_id: str, filename: str):
         return jsonify({"ok": False, "error": f"Metadata read failed: {exc}"}), 500
 
 
+@app.get("/api/captions/<job_id>/<path:filename>")
+def get_clip_captions(job_id: str, filename: str):
+    """Return editable caption segments for a generated Short (or transcribe on demand)."""
+    job_dir = _safe_job_directory(job_id)
+    if job_dir is None:
+        return jsonify({"ok": False, "error": "Project not found."}), 404
+    out_dir = job_dir / "output"
+    safe = Path(filename).name
+    stem = re.sub(r"_edited(?:_\d+)?$", "", Path(safe).stem, flags=re.I)
+    cap_json = out_dir / f"{stem}_captions.json"
+    vid_file = out_dir / safe
+    nocap_file = out_dir / f"{stem}_nocap.mp4"
+
+    if cap_json.is_file():
+        try:
+            segs = json.loads(cap_json.read_text(encoding="utf-8"))
+            if isinstance(segs, list):
+                return jsonify({"ok": True, "segments": segs, "has_clean_base": nocap_file.is_file()})
+        except Exception:
+            pass
+
+    if not vid_file.is_file():
+        return jsonify({"ok": False, "error": "Clip video not found."}), 404
+
+    # Fallback: transcribe clip audio on-demand with faster-whisper
+    segments_out: list[dict[str, Any]] = []
+    try:
+        ffmpeg = _ffmpeg_path()
+        wav_tmp = job_dir / f"_cap_probe_{uuid.uuid4().hex[:8]}.wav"
+        _run_hidden([ffmpeg, "-y", "-i", str(vid_file), "-vn", "-ac", "1", "-ar", "16000", str(wav_tmp)], timeout=60)
+        if wav_tmp.is_file():
+            _ensure_cuda_dlls()
+            from faster_whisper import WhisperModel
+            try:
+                model = WhisperModel("tiny", device="cpu", compute_type="int8", local_files_only=True)
+            except Exception:
+                model = WhisperModel("tiny", device="cpu", compute_type="int8")
+            raw_segs, _ = model.transcribe(str(wav_tmp), word_timestamps=False)
+            for s in raw_segs:
+                txt = (getattr(s, "text", "") or "").strip()
+                if txt:
+                    segments_out.append({
+                        "start": round(max(0.0, float(s.start)), 3),
+                        "end": round(max(float(s.start) + 0.2, float(s.end)), 3),
+                        "text": txt,
+                    })
+            wav_tmp.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+    if segments_out:
+        try:
+            cap_json.write_text(json.dumps(segments_out, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    return jsonify({"ok": True, "segments": segments_out, "has_clean_base": nocap_file.is_file()})
+
+
+@app.post("/api/captions/<job_id>/<path:filename>")
+def save_clip_captions(job_id: str, filename: str):
+    """Save edited caption segments and re-burn subtitles onto the clean base video."""
+    job_dir = _safe_job_directory(job_id)
+    if job_dir is None:
+        return jsonify({"ok": False, "error": "Project not found."}), 404
+    out_dir = job_dir / "output"
+    safe = Path(filename).name
+    stem = re.sub(r"_edited(?:_\d+)?$", "", Path(safe).stem, flags=re.I)
+    vid_file = out_dir / safe
+    nocap_file = out_dir / f"{stem}_nocap.mp4"
+    clean_file = out_dir / f"{stem}_clean.mp4"
+    base_src = nocap_file if nocap_file.is_file() else (clean_file if clean_file.is_file() else vid_file)
+    if not base_src.is_file():
+        return jsonify({"ok": False, "error": "Source clip not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    raw_segs = data.get("segments") or []
+    clean_segs: list[dict[str, Any]] = []
+    for item in raw_segs:
+        if not isinstance(item, dict):
+            continue
+        txt = str(item.get("text") or "").strip()
+        if not txt:
+            continue
+        try:
+            st = max(0.0, float(item.get("start", 0.0)))
+            en = max(st + 0.15, float(item.get("end", st + 1.5)))
+        except Exception:
+            continue
+        clean_segs.append({"start": round(st, 3), "end": round(en, 3), "text": txt})
+
+    cap_json = out_dir / f"{stem}_captions.json"
+    cap_json.write_text(json.dumps(clean_segs, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if not clean_segs:
+        if nocap_file.is_file():
+            shutil.copy2(str(nocap_file), str(vid_file))
+        return jsonify({"ok": True, "segments": [], "url": f"/media/{job_id}/{safe}?t={int(time.time())}"})
+
+    # Build ASS subtitle file from edited segments
+    def _ass_t(sec: float) -> str:
+        cs = max(0, int(round(sec * 100)))
+        h, rem = divmod(cs, 360000)
+        m, rem = divmod(rem, 6000)
+        s, c = divmod(rem, 100)
+        return f"{h}:{m:02d}:{s:02d}.{c:02d}"
+
+    with jobs_lock:
+        job_meta = jobs.get(job_id, {})
+    branding = job_meta.get("branding") or {}
+    font_name = str(data.get("font") or job_meta.get("font") or "Montserrat Extra Bold").strip()
+    if font_name.lower() == "none":
+        font_name = "Montserrat Extra Bold"
+    margin_v = int(data.get("margin_v") or branding.get("caption_margin_v") or 900)
+    font_size = int(data.get("font_size") or branding.get("caption_font_size") or 52)
+    accent_hex = "&H0000D7FF&"  # Gold Yellow highlight
+
+    ass_tmp = job_dir / f"_edited_caps_{uuid.uuid4().hex[:8]}.ass"
+    ass_lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        "PlayResX: 1080",
+        "PlayResY: 1920",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "YCbCr Matrix: TV.709",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Base,{font_name},{font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,{margin_v},1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for seg in clean_segs:
+        words = seg["text"].split()
+        if not words:
+            continue
+        dur = max(0.15, seg["end"] - seg["start"])
+        step = dur / len(words)
+        for wi, _ in enumerate(words):
+            ws = seg["start"] + wi * step
+            we = seg["end"] if wi == len(words) - 1 else (seg["start"] + (wi + 1) * step)
+            parts = []
+            for idx, w in enumerate(words):
+                safe_w = w.replace("{", "").replace("}", "")
+                if idx == wi:
+                    parts.append(f"{{\\c{accent_hex}\\fscx112\\fscy112}}{safe_w}{{\\r}}")
+                else:
+                    parts.append(safe_w)
+            ass_lines.append(f"Dialogue: 0,{_ass_t(ws)},{_ass_t(we)},Base,,0,0,0,,{' '.join(parts)}")
+
+    ass_tmp.write_text("\n".join(ass_lines), encoding="utf-8-sig")
+
+    ffmpeg = _ffmpeg_path()
+    tmp_out = out_dir / f"_tmp_recap_{uuid.uuid4().hex[:8]}.mp4"
+    ass_esc = str(ass_tmp.resolve()).replace("\\", "/").replace(":", "\\:")
+    fonts_dir = str((ROOT / "fonts").resolve()).replace("\\", "/").replace(":", "\\:")
+    proc = _run_hidden([
+        ffmpeg, "-y", "-i", str(base_src),
+        "-vf", f"ass='{ass_esc}':fontsdir='{fonts_dir}'",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)
+    ], capture_output=True, text=True, timeout=240)
+    ass_tmp.unlink(missing_ok=True)
+
+    if proc.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size < 1024:
+        tmp_out.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": (proc.stderr or "FFmpeg caption burn failed.")[-300:]}), 500
+
+    shutil.move(str(tmp_out), str(vid_file))
+    if clean_file.is_file() and base_src == nocap_file:
+        try:
+            shutil.copy2(str(vid_file), str(clean_file))
+        except Exception:
+            pass
+
+    return jsonify({
+        "ok": True,
+        "segments": clean_segs,
+        "url": f"/media/{job_id}/{safe}?t={int(time.time())}",
+    })
+
+
 # --- Social Media Publishing & MCP Integration ---
 
 @app.get("/api/publish/platforms")

@@ -61,10 +61,11 @@
     welcomeDiv.innerHTML = `
       <div class="clippy-msg-bubble clippy-welcome-bubble">
         <p class="clippy-welcome-title"><strong>Hey! I'm your Clipify AI assistant.</strong></p>
-        <p class="clippy-welcome-desc">Ask me anything about Clipify AI v6.0.13 — Instant 9:16 Clipping, Storage Manager, reusing existing subtitles, GPU switching, Live Studio, or Narration Studio.</p>
+        <p class="clippy-welcome-desc">Ask me anything about Clipify AI v6.0.15 — Pro Video Editor &amp; Visual Cropper, Multi-Color Caption Styles &amp; Fonts, Unified Create Studio, Instant 9:16 Clipping, Trending, Live Studio, or Narration Studio.</p>
         <div class="clippy-chips">
-          <button class="clippy-chip" data-prompt="What's new in the latest version?">✨ What's New</button>
-          <button class="clippy-chip" data-prompt="How do I change storage folders?">💾 Storage Manager</button>
+          <button class="clippy-chip" data-prompt="What's new in v6.0.15?">✨ What's New</button>
+          <button class="clippy-chip" data-prompt="How do I use the Pro Video Editor?">🎬 Pro Video Editor</button>
+          <button class="clippy-chip" data-prompt="How do I change caption font and multi-color styles?">🎨 Caption Styles</button>
           <button class="clippy-chip" data-prompt="How does Instant Clipping work?">⚡ Instant 9:16 Shorts</button>
           <button class="clippy-chip" data-prompt="How do I clip a live stream?">🔴 Live Studio</button>
         </div>

@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var liveManager: MobileLiveManager
     private lateinit var syncClient: DesktopSyncClient
     private val apiExecutor = Executors.newCachedThreadPool()
+    private val proEditJobs = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private var tts: TextToSpeech? = null
     private var mCurrentVideoUri: Uri? = null
 
@@ -503,14 +504,18 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun callApiAsync(requestId: String, method: String, endpoint: String, body: String?, headers: String?) {
             apiExecutor.execute {
-                var resJson = try {
-                    syncClient.executeApiCall(method, endpoint, body, headers)
-                } catch (e: Exception) {
-                    JSONObject().apply {
-                        put("ok", false)
-                        put("status", 503)
-                        put("error", e.message ?: "Bridge error")
-                    }.toString()
+                var resJson = if (endpoint.startsWith("/api/trending/")) {
+                    JSONObject().apply { put("ok", false); put("status", 503) }.toString()
+                } else {
+                    try {
+                        syncClient.executeApiCall(method, endpoint, body, headers)
+                    } catch (e: Exception) {
+                        JSONObject().apply {
+                            put("ok", false)
+                            put("status", 503)
+                            put("error", e.message ?: "Bridge error")
+                        }.toString()
+                    }
                 }
                 // If PC server is offline, handle standalone mobile endpoints on-device
                 try {
@@ -724,16 +729,109 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 endpoint.contains("/api/live/disconnect") -> liveManager.disconnect()
                                 endpoint.contains("/api/live/clips") -> liveManager.getClipsJson()
-                                endpoint.contains("/api/live/transcript") -> liveManager.getTranscriptJson()
-                                else -> JSONObject().apply { put("ok", true) }
-                            }
-                            val okFlag = respObj.optBoolean("ok", true)
-                            resJson = JSONObject().apply {
-                                put("ok", okFlag)
-                                put("status", if (okFlag) 200 else 400)
-                                put("body", respObj.toString())
-                            }.toString()
-                        }
+                                 endpoint.contains("/api/live/transcript") -> liveManager.getTranscriptJson()
+                                 else -> JSONObject().apply { put("ok", true) }
+                             }
+                             val okFlag = respObj.optBoolean("ok", true)
+                             resJson = JSONObject().apply {
+                                 put("ok", okFlag)
+                                 put("status", if (okFlag) 200 else 400)
+                                 put("body", respObj.toString())
+                             }.toString()
+                         } else if (endpoint == "/api/beta/editor/export") {
+                             val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                             val editId = "edit_${System.currentTimeMillis()}"
+                             val srcHint = reqJson.optString("source_path", "").ifBlank {
+                                 val f1 = File(filesDir, "user_selected_video.mp4")
+                                 val f2 = File(getExternalFilesDir(null), "user_selected_video.mp4")
+                                 when {
+                                     f1.exists() && f1.length() > 1024 -> f1.absolutePath
+                                     f2.exists() && f2.length() > 1024 -> f2.absolutePath
+                                     else -> ""
+                                 }
+                             }
+                             val srcFile = File(srcHint.removePrefix("file://"))
+                             if (!srcFile.exists() || srcFile.length() < 1024) {
+                                 val errBody = JSONObject().apply {
+                                     put("ok", false)
+                                     put("error", "Please upload, import, or select a video first.")
+                                 }.toString()
+                                 resJson = JSONObject().apply {
+                                     put("ok", false)
+                                     put("status", 400)
+                                     put("body", errBody)
+                                 }.toString()
+                             } else {
+                                 val initJob = JSONObject().apply {
+                                     put("ok", true)
+                                     put("status", "rendering")
+                                     put("progress", 8)
+                                     put("stage", "Starting Pro Editor export...")
+                                 }
+                                 proEditJobs[editId] = initJob
+                                 apiExecutor.execute {
+                                     val outFile = mediaProcessor.getExportFile().let {
+                                         File(it.parentFile, it.name.replace("Clipify_Short_", "Clipify_Edit_"))
+                                     }
+                                     val ok = mediaProcessor.exportProEditorVideo(srcFile, outFile, reqJson) { pct, stage ->
+                                         proEditJobs[editId] = JSONObject().apply {
+                                             put("ok", true)
+                                             put("status", if (pct >= 100) "done" else "rendering")
+                                             put("progress", pct)
+                                             put("stage", stage)
+                                             if (pct >= 100) {
+                                                 val fUrl = "file://${outFile.absolutePath.replace("\\", "/")}"
+                                                 put("output_url", fUrl)
+                                                 put("filename", outFile.name)
+                                                 put("create_job_id", editId)
+                                                 put("create_media_url", fUrl)
+                                             }
+                                         }
+                                     }
+                                     if (!ok) {
+                                         proEditJobs[editId] = JSONObject().apply {
+                                             put("ok", true)
+                                             put("status", "error")
+                                             put("progress", 0)
+                                             put("error", "Pro Editor export failed on this video.")
+                                         }
+                                     } else {
+                                         val fUrl = "file://${outFile.absolutePath.replace("\\", "/")}"
+                                         proEditJobs[editId] = JSONObject().apply {
+                                             put("ok", true)
+                                             put("status", "done")
+                                             put("progress", 100)
+                                             put("stage", "Exported ${outFile.name}")
+                                             put("output_url", fUrl)
+                                             put("filename", outFile.name)
+                                             put("create_job_id", editId)
+                                             put("create_media_url", fUrl)
+                                         }
+                                     }
+                                 }
+                                 val okBody = JSONObject().apply {
+                                     put("ok", true)
+                                     put("edit_job_id", editId)
+                                 }.toString()
+                                 resJson = JSONObject().apply {
+                                     put("ok", true)
+                                     put("status", 200)
+                                     put("body", okBody)
+                                 }.toString()
+                             }
+                         } else if (endpoint.startsWith("/api/beta/editor/status/")) {
+                             val editId = endpoint.substringAfter("/api/beta/editor/status/").substringBefore("?")
+                             val st = proEditJobs[editId] ?: JSONObject().apply {
+                                 put("ok", false)
+                                 put("status", "error")
+                                 put("error", "Unknown edit job")
+                             }
+                             resJson = JSONObject().apply {
+                                 put("ok", true)
+                                 put("status", 200)
+                                 put("body", st.toString())
+                             }.toString()
+                         }
                     }
                 } catch (_: Exception) {}
                 val quoted = JSONObject.quote(resJson)
@@ -881,11 +979,41 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startRenderWithQuality(uriStr: String?, durationSec: Int, layout: String?, captionsEnabled: Boolean, clipsCount: Int, maxHeight: Int) {
+            val opts = JSONObject().apply {
+                put("uriStr", uriStr ?: "")
+                put("durationSec", durationSec)
+                put("layout", layout ?: "center")
+                put("captionsEnabled", captionsEnabled)
+                put("clipsCount", clipsCount)
+                put("maxHeight", maxHeight)
+            }
+            startRenderWithOptions(opts.toString())
+        }
+
+        @JavascriptInterface
+        fun startRenderWithOptions(optionsJson: String) {
+            val opts = try { JSONObject(optionsJson) } catch (_: Exception) { JSONObject() }
+            val uriStr = opts.optString("uriStr", "")
+            val durationSec = opts.optInt("durationSec", 30)
+            val layout = opts.optString("layout", "center")
+            val captionsEnabled = opts.optBoolean("captionsEnabled", true)
+            val clipsCount = opts.optInt("clipsCount", 1)
+            val maxHeight = opts.optInt("maxHeight", 4320)
+            val captionStyle = opts.optString("captionStyle", "dynamic")
+            val captionFont = opts.optString("captionFont", "Montserrat Extra Bold")
+            val captionSize = opts.optInt("captionSize", 44)
+            val captionYPct = opts.optDouble("captionYPct", 75.0).toFloat()
+            val textOverlayText = opts.optString("textOverlayText", "")
+            val textOverlayX = opts.optDouble("textOverlayX", 50.0).toFloat()
+            val textOverlayY = opts.optDouble("textOverlayY", 18.0).toFloat()
+            val textOverlaySize = opts.optDouble("textOverlaySize", 42.0).toFloat()
+            val textOverlayColor = opts.optString("textOverlayColor", "#FFFFFF")
+
             runOnUiThread {
                 val savedUserVideo = File(filesDir, "user_selected_video.mp4")
                 val extUserVideo = File(getExternalFilesDir(null), "user_selected_video.mp4")
                 val targetPath = when {
-                    !uriStr.isNullOrEmpty() && (File(uriStr).exists() || uriStr.startsWith("http") || uriStr.startsWith("content://") || uriStr.startsWith("file://")) -> uriStr
+                    uriStr.isNotEmpty() && (File(uriStr).exists() || uriStr.startsWith("http") || uriStr.startsWith("content://") || uriStr.startsWith("file://")) -> uriStr
                     savedUserVideo.exists() && savedUserVideo.length() > 1024 -> savedUserVideo.absolutePath
                     extUserVideo.exists() && extUserVideo.length() > 1024 -> extUserVideo.absolutePath
                     mCurrentVideoUri != null -> mCurrentVideoUri.toString()
@@ -910,12 +1038,32 @@ class MainActivity : AppCompatActivity() {
                     putExtra("video_uri", targetPath)
                     putExtra("project_id", projId)
                     putExtra("duration_sec", dur)
-                    putExtra("layout", layout ?: "center")
+                    putExtra("layout", layout)
                     putExtra("captions", captionsEnabled)
                     putExtra("clipsCount", count)
                     putExtra("max_height", qHeight)
+                    putExtra("caption_style", captionStyle)
+                    putExtra("caption_font", captionFont)
+                    putExtra("caption_size", captionSize)
+                    putExtra("caption_y_pct", captionYPct)
+                    putExtra("text_overlay_text", textOverlayText)
+                    putExtra("text_overlay_x", textOverlayX)
+                    putExtra("text_overlay_y", textOverlayY)
+                    putExtra("text_overlay_size", textOverlaySize)
+                    putExtra("text_overlay_color", textOverlayColor)
                 }
                 startForegroundService(serviceIntent)
+            }
+        }
+
+        @JavascriptInterface
+        fun getActiveVideoPath(): String {
+            val savedUserVideo = File(filesDir, "user_selected_video.mp4")
+            val extUserVideo = File(getExternalFilesDir(null), "user_selected_video.mp4")
+            return when {
+                savedUserVideo.exists() && savedUserVideo.length() > 1024 -> savedUserVideo.absolutePath.replace("\\", "/")
+                extUserVideo.exists() && extUserVideo.length() > 1024 -> extUserVideo.absolutePath.replace("\\", "/")
+                else -> ""
             }
         }
 

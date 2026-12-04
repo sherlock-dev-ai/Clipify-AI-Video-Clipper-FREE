@@ -285,7 +285,7 @@
       });
 
       const attachTrimDrag = (handle, side) => {
-        handle.addEventListener('mousedown', (e) => {
+        handle.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
           snapshot();
           const rect = track.getBoundingClientRect();
@@ -304,11 +304,11 @@
             renderTimeline();
           };
           const onUp = () => {
-            window.removeEventListener('mousemove', onMove);
-            window.removeEventListener('mouseup', onUp);
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
           };
-          window.addEventListener('mousemove', onMove);
-          window.addEventListener('mouseup', onUp);
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
         });
       };
       attachTrimDrag(hL, 'left');
@@ -416,7 +416,7 @@
     const box = $('#proCropBox');
     if (!overlay || !box) return;
 
-    box.addEventListener('mousedown', (e) => {
+    box.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       snapshot();
@@ -455,11 +455,11 @@
         renderCropBox();
       };
       const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
       };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
     });
   }
 
@@ -677,7 +677,7 @@
     // Ruler click/drag seek
     const ruler = $('#proRuler');
     if (ruler) {
-      ruler.addEventListener('mousedown', (e) => {
+      ruler.addEventListener('pointerdown', (e) => {
         const rect = ruler.getBoundingClientRect();
         const jump = (ev) => {
           const pct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
@@ -686,13 +686,14 @@
         jump(e);
         const onMove = (ev) => jump(ev);
         const onUp = () => {
-          window.removeEventListener('mousemove', onMove);
-          window.removeEventListener('mouseup', onUp);
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
         };
-        window.addEventListener('mousemove', onMove);
-        window.addEventListener('mouseup', onUp);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
       });
     }
+    window.loadVideoIntoProEditor = loadVideoIntoEditor;
 
     // Timeline edit buttons
     $('#proSplitBtn')?.addEventListener('click', splitAtPlayhead);

@@ -85,7 +85,7 @@
             delete window.__androidApiCallbacks[reqId];
             resolve(null);
           }
-        }, 12000);
+        }, 30000);
         window.__androidApiCallbacks[reqId] = (rawResult) => {
           clearTimeout(timer);
           resolve(rawResult);
@@ -388,7 +388,37 @@
         };
 
         const maxHeight = parseInt(window._mobileSelectedImportQuality || document.querySelector('.mobile-import-quality-select')?.value || '4320', 10) || 4320;
-        if (window.AndroidBridge && window.AndroidBridge.startRenderWithQuality) {
+        const pgState = window.captionPlaygroundState || {};
+        const captionStyle = reqBody.caption_accent || pgState.styleId || 'dynamic';
+        const captionFont = reqBody.font || document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold';
+        const captionSize = Number(reqBody.caption_font_size || pgState.fontSize || 44) || 44;
+        const captionYPct = Number(reqBody.caption_y_pct || pgState.yPercent || 75) || 75;
+        const textEnabled = reqBody.text_enabled === '1' || reqBody.text_enabled === 'true' || document.getElementById('textEnabled')?.checked;
+        const textOverlayText = textEnabled ? (reqBody.text_content || document.getElementById('textContent')?.value || '') : '';
+        const textOverlayColor = reqBody.text_color || document.getElementById('textColor')?.value || '#FFFFFF';
+        const textOverlaySize = Number(reqBody.text_size || 42) || 42;
+        const textOverlayX = Number(reqBody.text_x || 50) || 50;
+        const textOverlayY = Number(reqBody.text_y || 18) || 18;
+
+        if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
+          window.AndroidBridge.startRenderWithOptions(JSON.stringify({
+            uriStr: window._lastAndroidUri,
+            durationSec: dur,
+            layout: layoutMode,
+            captionsEnabled: captionsOn,
+            clipsCount: count,
+            maxHeight: maxHeight,
+            captionStyle: captionStyle,
+            captionFont: captionFont,
+            captionSize: captionSize,
+            captionYPct: captionYPct,
+            textOverlayText: textOverlayText,
+            textOverlayX: textOverlayX,
+            textOverlayY: textOverlayY,
+            textOverlaySize: textOverlaySize,
+            textOverlayColor: textOverlayColor
+          }));
+        } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithQuality) {
           window.AndroidBridge.startRenderWithQuality(window._lastAndroidUri, dur, layoutMode, captionsOn, count, maxHeight);
         } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
           window.AndroidBridge.startRenderWithCount(window._lastAndroidUri, dur, layoutMode, captionsOn, count);
@@ -437,7 +467,21 @@
         };
 
         const count = Math.max(1, Math.min(5, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
-        if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
+        const pgState = window.captionPlaygroundState || {};
+        if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
+          window.AndroidBridge.startRenderWithOptions(JSON.stringify({
+            uriStr: srcUri,
+            durationSec: dur,
+            layout: reqBody.layout || 'center',
+            captionsEnabled: reqBody.captions !== 'no',
+            clipsCount: count,
+            maxHeight: parseInt(window._mobileSelectedImportQuality || '4320', 10) || 4320,
+            captionStyle: pgState.styleId || 'dynamic',
+            captionFont: document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold',
+            captionSize: pgState.fontSize || 44,
+            captionYPct: pgState.yPercent || 75
+          }));
+        } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
           window.AndroidBridge.startRenderWithCount(srcUri, dur, reqBody.layout || 'center', reqBody.captions !== 'no', count);
         } else if (window.AndroidBridge && window.AndroidBridge.startRender) {
           window.AndroidBridge.startRender(srcUri, dur, reqBody.layout || 'center', reqBody.captions !== 'no');
@@ -459,14 +503,52 @@
 
       // 4b. Live Stream Studio handled natively by MobileLiveManager via callApiAsync
 
-      // 5. Upload Interceptor
+      // 5. Upload Interceptor (also supports Pro Editor)
       if (endpoint.includes('/api/upload')) {
         const uId = 'mobile_job_' + Date.now();
+        const activePath = (window.AndroidBridge && window.AndroidBridge.getActiveVideoPath)
+          ? window.AndroidBridge.getActiveVideoPath()
+          : (window._lastAndroidUri || '');
         return new Response(JSON.stringify({
           ok: true,
           job_id: uId,
-          filename: 'mobile_video.mp4'
+          filename: 'user_selected_video.mp4',
+          file_url: activePath ? (activePath.startsWith('file://') ? activePath : 'file://' + activePath) : ''
         }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      // 5b. Pro Video Editor Export & Status (routed to native Media3 Transformer via callApiAsync)
+      if (endpoint === '/api/beta/editor/export' || endpoint.startsWith('/api/beta/editor/status/')) {
+        let bodyStr = null;
+        if (endpoint === '/api/beta/editor/export') {
+          let pObj = {};
+          try { pObj = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+          if (!pObj.source_path && window._lastAndroidUri) {
+            pObj.source_path = window._lastAndroidUri;
+          }
+          bodyStr = JSON.stringify(pObj);
+        }
+        const nativeRes = await callDesktopBridgeAsync(options.method || 'GET', endpoint, bodyStr, null);
+        if (nativeRes) {
+          try {
+            const parsed = JSON.parse(nativeRes);
+            return new Response(parsed.body || nativeRes, {
+              status: parsed.status || 200,
+              headers: { 'Content-Type': 'application/json' }
+            });
+          } catch (_) {}
+        }
+      }
+
+      // 5c. Beta Apply Text
+      if (endpoint.includes('/api/beta/apply-text')) {
+        if (window.AndroidBridge && window.AndroidBridge.showToast) {
+          window.AndroidBridge.showToast('✓ Text overlay settings saved for render!');
+        }
+        return new Response(JSON.stringify({ ok: true, message: 'Text overlay saved.' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -492,13 +574,21 @@
           prompt = (b.message || "").toLowerCase();
         } catch (_) { }
 
-        let reply = "I'm here to help you create viral Shorts! You can import local videos or YouTube links, use Instant 9:16 Clipping, or check the Campaigns tab for creator bounties.";
-        if (prompt.includes("campaign") || prompt.includes("bount") || prompt.includes("earn")) {
+        let reply = "I'm here to help you create viral Shorts in Clipify AI v6.0.15! You can use the **Pro Video Editor**, pick from **8 Multi-Color Caption Styles & 13+ Fonts**, clip from **Trending**, or import YouTube/local videos.";
+        if (prompt.includes("new") || prompt.includes("6.0.15") || prompt.includes("latest") || prompt.includes("feature")) {
+          reply = "✨ **What's New in Clipify AI v6.0.15 (Desktop & Mobile):**\n1. 🎬 **Pro Video Editor & Visual Cropper** (`Beta` tab): Trim, Split, Delete Left/Right, Visual Crop, Aspect Ratios (9:16, 16:9, 1:1, 4:5), Rotate/Flip, Filters (Vivid, B&W, Warm, Cool, Cinema), Text Overlay & Captions.\n2. 🎨 **Dynamic Multi-Color Captions & 13+ Font Styles**: Choose from 8 styles (Dynamic Multi-Color, Hormozi, Retro, Cyan, etc.) and 13+ fonts in Create Studio.\n3. 🚀 **Unified Create UI**: Quality selector (4K/1080p/720p), Upscale quality, Hindi/Hinglish & 10+ languages, and on-device Media3 rendering.";
+        } else if (prompt.includes("pro") || prompt.includes("editor") || prompt.includes("crop") || prompt.includes("filter") || prompt.includes("trim") || prompt.includes("split")) {
+          reply = "[NAVIGATE:beta]\nI've opened the **Pro Video Editor & Visual Cropper**! You can upload/import a video, trim or split segments, apply Visual Crop or aspect ratios (9:16, 16:9, 1:1, 4:5), rotate/flip, add filters (Vivid, B&W, Warm, Cool, Cinema), and export directly to your Gallery.";
+        } else if (prompt.includes("font") || prompt.includes("style") || prompt.includes("color") || prompt.includes("multi-color")) {
+          reply = "[NAVIGATE:create]\nIn **Create Studio**, scroll to **Caption font** (13+ fonts like Montserrat Extra Bold, Impact, Georgia, Courier, or No Captions) and **Choose Caption Design** (8 styles including Dynamic Multi-Color Viral Mix, Hormozi, Cyan Pop, and Retro). You can also drag and resize captions on the 9:16 preview stage!";
+        } else if (prompt.includes("campaign") || prompt.includes("bount") || prompt.includes("earn")) {
           reply = "[NAVIGATE:campaigns]\nTop picks for clipper bounties:\n1. 🏆 **Content Rewards** (#1 Pick: India + International, pays per view)\n2. 🥈 **Vyro** (Major creators, MrBeast ecosystem)\n3. 🥉 **Clipster** (Worldwide streamers & gaming)";
         } else if (prompt.includes("caption") || prompt.includes("disable")) {
-          reply = "You can disable captions anytime! In **Beta Features**, use the Subtitle Captions toggle, or select 'No Captions' in the font menu.";
+          reply = "You can disable captions anytime by selecting **🚫 No Captions (Clean Footage)** in the Caption font menu in Create Studio!";
+        } else if (prompt.includes("trend")) {
+          reply = "[NAVIGATE:trending]\nIn **Trending**, browse live streams and viral gameplay across YouTube, Twitch, and Kick, then tap **Clip This** to import directly into Create Studio!";
         } else if (prompt.includes("huh") || prompt.includes("what")) {
-          reply = "I'm your Clipify AI assistant! Pick a video from your gallery or paste a YouTube URL above to generate a 9:16 vertical Short.";
+          reply = "I'm your Clipify AI v6.0.15 assistant! Pick a video from your gallery, choose one from Trending, or paste a YouTube URL to generate a 9:16 Short or edit in Pro Video Editor.";
         }
 
         return new Response(JSON.stringify({
@@ -918,6 +1008,11 @@
       };
     }
 
+    const fileUrl = uri.startsWith('file://') ? uri : ('file://' + uri.replace(/\\/g, '/'));
+    if (typeof window.loadVideoIntoProEditor === 'function') {
+      try { window.loadVideoIntoProEditor(fileUrl, jId, filename); } catch (_) {}
+    }
+
     if (window.AndroidBridge && window.AndroidBridge.showToast) {
       window.AndroidBridge.showToast('Selected: ' + filename + '. Ready to generate!');
     }
@@ -1037,7 +1132,7 @@
       <div style="width:100%;max-width:390px;background:#0e0f14;border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:20px;color:#fff;font-family:Inter,system-ui,sans-serif;box-shadow:0 24px 60px rgba(0,0,0,0.8);">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
           <strong style="font-size:16px;">${opts.title || 'Clipify AI Update'}</strong>
-          <button type="button" id="mUpdCloseX" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#fff;width:30px;height:30px;border-radius:8px;font-size:16px;">✕</button>
+          <button type="button" id="mUpdCloseX" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#fff;width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;line-height:1;border-radius:8px;font-size:15px;flex-shrink:0;">✕</button>
         </div>
         <div style="font-size:13px;color:rgba(255,255,255,0.78);line-height:1.5;margin-bottom:14px;">${opts.bodyHtml || ''}</div>
         <div id="mUpdProgressWrap" style="display:none;margin-bottom:14px;">
@@ -1347,47 +1442,107 @@
     document.body.appendChild(ov);
   }
 
-  ['mousedown', 'touchstart'].forEach(evtName => {
-    document.addEventListener(evtName, (e) => {
-      const sel = e.target && e.target.closest ? e.target.closest('select') : null;
-      if (!sel) return;
-      e.preventDefault();
-      e.stopPropagation();
-      sel.blur();
-      if (evtName === 'touchstart' || !('ontouchstart' in window)) {
-        openBwSelectSheet(sel);
-      }
-    }, { capture: true, passive: false });
-  });
+  // Tap-only dropdown sheet (never opens while scrolling over a <select>)
+  let _selTouchStartX = 0;
+  let _selTouchStartY = 0;
+  let _selTouchMoved = false;
 
-  // Mobile-only anti-squeeze layout & Caption Playground spacing polish
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches && e.touches[0];
+    if (t) {
+      _selTouchStartX = t.clientX;
+      _selTouchStartY = t.clientY;
+      _selTouchMoved = false;
+    }
+  }, { capture: true, passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    const t = e.touches && e.touches[0];
+    if (!t || _selTouchMoved) return;
+    if (Math.abs(t.clientX - _selTouchStartX) > 8 || Math.abs(t.clientY - _selTouchStartY) > 8) {
+      _selTouchMoved = true;
+    }
+  }, { capture: true, passive: true });
+
+  document.addEventListener('mousedown', (e) => {
+    const sel = e.target && e.target.closest ? e.target.closest('select') : null;
+    if (!sel) return;
+    e.preventDefault();
+  }, { capture: true, passive: false });
+
+  document.addEventListener('click', (e) => {
+    const sel = e.target && e.target.closest ? e.target.closest('select') : null;
+    if (!sel) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (_selTouchMoved) {
+      _selTouchMoved = false;
+      return;
+    }
+    sel.blur();
+    openBwSelectSheet(sel);
+  }, { capture: true, passive: false });
+
+  // Mobile-only full-screen flat layout & anti-squeeze polish
   (function injectMobileAntiSqueezeCss() {
     if (document.getElementById('clipify-mobile-antisqueeze-css')) return;
     const st = document.createElement('style');
     st.id = 'clipify-mobile-antisqueeze-css';
     st.textContent = `
-      .shell, .main-content, main, .workspace {
-        padding-left: 10px !important;
-        padding-right: 10px !important;
-        max-width: 100vw !important;
-        box-sizing: border-box !important;
-      }
-      .card, .panel, .beta-card, .caption-playground-card, .caption-studio-card {
-        padding: 14px 12px !important;
+      .shell, .main-content, main, .workspace, .page-section.visible, .workspace-grid, .left-column, .preview-column {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
         margin-left: 0 !important;
         margin-right: 0 !important;
+        max-width: 100vw !important;
+        width: 100% !important;
         box-sizing: border-box !important;
+      }
+      .main {
+        padding: 6px 8px 80px 8px !important;
+      }
+      .panel, .beta-card {
+        padding: 12px 10px !important;
+        margin: 0 0 10px 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      /* Flatten all nested inner boxes so there is ZERO box-inside-box clutter */
+      .panel .panel,
+      .panel .card,
+      .beta-card .card,
+      .caption-playground-panel,
+      .caption-playground-card,
+      .caption-studio-card,
+      .caption-playground-grid,
+      .caption-stage-wrap,
+      .caption-controls-col,
+      .source-card,
+      .youtube-box,
+      .pro-stage,
+      .pro-inspector {
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+      }
+      .caption-stage-wrap {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
       }
       #captionStylesGrid, .caption-styles-grid {
         grid-template-columns: 1fr !important;
-        gap: 10px !important;
+        gap: 8px !important;
       }
       .caption-style-card {
         padding: 12px !important;
         width: 100% !important;
         box-sizing: border-box !important;
       }
-      .caption-style-preview, .caption-preview-box {
+      .caption-style-preview, .caption-preview-box, .caption-card-preview {
         padding: 10px 8px !important;
         word-spacing: 0.18em !important;
         letter-spacing: 0.02em !important;
@@ -1405,6 +1560,62 @@
         flex-direction: column !important;
         align-items: flex-start !important;
         gap: 8px !important;
+      }
+      /* Hide desktop floating Clippy side tab on mobile (top header already has Assistant icon) */
+      #clippyToggleBtn, .clippy-tab, .clippy-float-tab {
+        display: none !important;
+      }
+      /* Fix card header rows (01 SOURCE + LOCAL PRIVATE...) from squishing on narrow screens */
+      .panel-head, .card-head, .section-head {
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+      }
+      /* Touch-friendly Caption Playground */
+      #captionDragBox, #captionResizeCorner, #proCropBox, #proRuler {
+        touch-action: none !important;
+      }
+      #captionPhoneStage {
+        max-width: 240px !important;
+        margin: 0 auto !important;
+      }
+      /* Pro Video Editor Mobile Responsive Grid */
+      #proEditorShell, .pro-editor-shell {
+        padding: 10px !important;
+        gap: 10px !important;
+      }
+      .pro-topbar, .pro-source-controls {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 8px !important;
+      }
+      .pro-workspace {
+        grid-template-columns: 1fr !important;
+        gap: 12px !important;
+      }
+      .pro-video-box {
+        min-height: 220px !important;
+        max-height: 320px !important;
+      }
+      .pro-inspector {
+        max-height: none !important;
+      }
+      .pro-transport, .pro-transport-group, .pro-export-controls, .pro-topbar-actions, .pro-actions {
+        flex-wrap: wrap !important;
+        justify-content: center !important;
+        gap: 6px !important;
+      }
+      .trending-quick-chips, .trending-chips, .trending-pills, .trending-filter-row, .chip-row {
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+      }
+      .mode-card {
+        padding: 10px !important;
+      }
+      .mode-card small, .mode-card p {
+        font-size: 0.72rem !important;
+        line-height: 1.3 !important;
+        -webkit-line-clamp: unset !important;
+        overflow: visible !important;
       }
     `;
     (document.head || document.documentElement).appendChild(st);

@@ -24,11 +24,19 @@ import android.util.Log
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.Crop
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbFilter
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -727,6 +735,12 @@ class AndroidMediaProcessor(private val context: Context) {
         captions: List<YouTubeStreamDownloader.CaptionSegment> = emptyList(),
         videoTitle: String = "",
         windowOverride: Pair<Long, Long>? = null,
+        captionStyleConfig: CaptionStyleConfig = CaptionStyleConfig(),
+        textOverlayText: String = "",
+        textOverlayX: Float = 50f,
+        textOverlayY: Float = 18f,
+        textOverlaySize: Float = 42f,
+        textOverlayColor: String = "#FFFFFF",
         onProgress: (Int, String) -> Unit
     ): Boolean {
         onProgress(10, "Analyzing highlight window...")
@@ -845,21 +859,36 @@ class AndroidMediaProcessor(private val context: Context) {
                 } else {
                     videoEffects.add(Presentation.createForWidthAndHeight(tier.w, tier.h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 }
-                if (tier.withOverlay && captionsEnabled && (effectiveCaptions.isNotEmpty() || videoTitle.isNotBlank())) {
-                    videoEffects.add(
-                        OverlayEffect(
-                            ImmutableList.of(
-                                CaptionBitmapOverlay(
-                                    captions = effectiveCaptions,
-                                    clipStartMs = startMs,
-                                    fallbackTitle = videoTitle,
-                                    outWidth = tier.w,
-                                    outHeight = tier.h,
-                                    isSplitScreen = isSplitLayout
-                                )
-                            )
+                val effectiveCaptionsOn = captionsEnabled && !captionStyleConfig.fontName.equals("none", ignoreCase = true)
+                val overlays = mutableListOf<BitmapOverlay>()
+                if (tier.withOverlay && effectiveCaptionsOn && (effectiveCaptions.isNotEmpty() || videoTitle.isNotBlank())) {
+                    overlays.add(
+                        CaptionBitmapOverlay(
+                            captions = effectiveCaptions,
+                            clipStartMs = startMs,
+                            fallbackTitle = videoTitle,
+                            outWidth = tier.w,
+                            outHeight = tier.h,
+                            isSplitScreen = isSplitLayout,
+                            styleConfig = captionStyleConfig
                         )
                     )
+                }
+                if (tier.withOverlay && textOverlayText.isNotBlank()) {
+                    overlays.add(
+                        TextBannerBitmapOverlay(
+                            text = textOverlayText,
+                            outWidth = tier.w,
+                            outHeight = tier.h,
+                            xPercent = textOverlayX,
+                            yPercent = textOverlayY,
+                            fontSizePx = textOverlaySize,
+                            textColorHex = textOverlayColor
+                        )
+                    )
+                }
+                if (overlays.isNotEmpty()) {
+                    videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
                 }
 
                 val editedMediaItem = EditedMediaItem.Builder(mediaItem)
@@ -1124,6 +1153,247 @@ class AndroidMediaProcessor(private val context: Context) {
             try { extractor?.release() } catch (_: Exception) {}
             try { fis?.close() } catch (_: Exception) {}
             return false
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun exportProEditorVideo(
+        sourceFile: File,
+        exportFile: File,
+        payload: JSONObject,
+        onProgress: (Int, String) -> Unit
+    ): Boolean {
+        onProgress(8, "Preparing Pro Editor timeline...")
+        val (srcW, srcH) = getVideoDimensions(Uri.fromFile(sourceFile))
+        val canvasAspect = payload.optString("canvas_aspect", "original")
+        val (outW, outH) = when (canvasAspect) {
+            "9:16" -> Pair(1080, 1920)
+            "16:9" -> Pair(1920, 1080)
+            "1:1" -> Pair(1080, 1080)
+            "4:5" -> Pair(1080, 1350)
+            else -> {
+                val safeW = if (srcW >= 1080) 1080 else srcW.coerceAtLeast(720)
+                val safeH = ((safeW.toDouble() / srcW.coerceAtLeast(1)) * srcH).toInt().let { if (it % 2 == 0) it else it + 1 }
+                Pair(safeW, safeH.coerceAtLeast(480))
+            }
+        }
+
+        val videoEffects = mutableListOf<Effect>()
+
+        // Visual Screen Crop
+        val cropObj = payload.optJSONObject("crop")
+        if (cropObj != null && cropObj.optBoolean("enabled", false)) {
+            val cx = cropObj.optDouble("x", 0.0).toFloat().coerceIn(0f, 0.9f)
+            val cy = cropObj.optDouble("y", 0.0).toFloat().coerceIn(0f, 0.9f)
+            val cw = cropObj.optDouble("w", 1.0).toFloat().coerceIn(0.1f, 1.0f - cx)
+            val ch = cropObj.optDouble("h", 1.0).toFloat().coerceIn(0.1f, 1.0f - cy)
+            val ndcLeft = cx * 2f - 1f
+            val ndcRight = (cx + cw) * 2f - 1f
+            val ndcTop = 1f - cy * 2f
+            val ndcBottom = 1f - (cy + ch) * 2f
+            videoEffects.add(Crop(ndcLeft, ndcRight, ndcBottom, ndcTop))
+        }
+
+        // Rotate & Flip
+        val rotateDeg = payload.optInt("rotate", 0).toFloat()
+        val flipH = payload.optBoolean("flip_h", false)
+        val flipV = payload.optBoolean("flip_v", false)
+        if (rotateDeg != 0f || flipH || flipV) {
+            videoEffects.add(
+                ScaleAndRotateTransformation.Builder()
+                    .setRotationDegrees(rotateDeg)
+                    .setScale(if (flipH) -1f else 1f, if (flipV) -1f else 1f)
+                    .build()
+            )
+        }
+
+        // Aspect Ratio Presentation
+        videoEffects.add(Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+
+        // Filters & Color Adjustments
+        val filterPreset = payload.optString("filter_preset", "original")
+        val brightness = payload.optInt("brightness", 100)
+        val contrast = payload.optInt("contrast", 100)
+        val saturation = payload.optInt("saturation", 100)
+
+        when (filterPreset) {
+            "bw" -> videoEffects.add(RgbFilter.createGrayscaleFilter())
+            "vivid" -> videoEffects.add(HslAdjustment.Builder().adjustSaturation(35f).build())
+            "warm" -> videoEffects.add(HslAdjustment.Builder().adjustHue(-12f).adjustSaturation(18f).build())
+            "cool" -> videoEffects.add(HslAdjustment.Builder().adjustHue(18f).adjustSaturation(12f).build())
+            "cinema" -> videoEffects.add(Contrast(0.25f))
+        }
+        if (brightness != 100) {
+            val bVal = ((brightness - 100) / 100f).coerceIn(-0.9f, 0.9f)
+            videoEffects.add(Brightness(bVal))
+        }
+        if (contrast != 100) {
+            val cVal = ((contrast - 100) / 100f).coerceIn(-0.9f, 0.9f)
+            videoEffects.add(Contrast(cVal))
+        }
+        if (saturation != 100 && filterPreset == "original") {
+            val sVal = (saturation - 100).toFloat().coerceIn(-100f, 100f)
+            videoEffects.add(HslAdjustment.Builder().adjustSaturation(sVal).build())
+        }
+
+        // Overlays: Text + Captions
+        val overlays = mutableListOf<BitmapOverlay>()
+        val captionsEnabled = payload.optBoolean("captions_enabled", false)
+        if (captionsEnabled) {
+            onProgress(22, "Transcribing speech for Pro Editor captions...")
+            val segsArr = payload.optJSONArray("segments")
+            val firstStartMs = if (segsArr != null && segsArr.length() > 0) (segsArr.getJSONObject(0).optDouble("start", 0.0) * 1000.0).toLong() else 0L
+            val lastEndMs = if (segsArr != null && segsArr.length() > 0) (segsArr.getJSONObject(segsArr.length() - 1).optDouble("end", 30.0) * 1000.0).toLong() else 30000L
+            var caps = transcribeWindowWithHuggingFace(sourceFile, firstStartMs, lastEndMs, onProgress)
+            if (caps.isEmpty()) {
+                caps = OfflineSpeechTranscriber.transcribeWindow(context, sourceFile, firstStartMs, lastEndMs, onProgress)
+            }
+            if (caps.isNotEmpty()) {
+                overlays.add(
+                    CaptionBitmapOverlay(
+                        captions = caps,
+                        clipStartMs = firstStartMs,
+                        outWidth = outW,
+                        outHeight = outH,
+                        styleConfig = CaptionStyleConfig(
+                            styleId = payload.optString("caption_accent", "dynamic"),
+                            fontName = payload.optString("caption_font", "Montserrat Extra Bold")
+                        )
+                    )
+                )
+            }
+        }
+
+        val textObj = payload.optJSONObject("text_overlay")
+        if (textObj != null && textObj.optBoolean("enabled", false)) {
+            val txt = textObj.optString("text", "")
+            if (txt.isNotBlank()) {
+                overlays.add(
+                    TextBannerBitmapOverlay(
+                        text = txt,
+                        outWidth = outW,
+                        outHeight = outH,
+                        xPercent = textObj.optDouble("x", 50.0).toFloat(),
+                        yPercent = textObj.optDouble("y", 18.0).toFloat(),
+                        fontSizePx = textObj.optDouble("size", 42.0).toFloat(),
+                        textColorHex = textObj.optString("color", "#FFFFFF")
+                    )
+                )
+            }
+        }
+        if (overlays.isNotEmpty()) {
+            videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
+        }
+
+        val muted = payload.optBoolean("muted", false)
+        val segsArr = payload.optJSONArray("segments")
+        val editedItems = mutableListOf<EditedMediaItem>()
+        if (segsArr != null && segsArr.length() > 0) {
+            for (i in 0 until segsArr.length()) {
+                val seg = segsArr.getJSONObject(i)
+                val sMs = (seg.optDouble("start", 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+                val eMs = (seg.optDouble("end", 0.0) * 1000.0).toLong()
+                if (eMs > sMs + 100L) {
+                    val mi = MediaItem.Builder()
+                        .setUri(Uri.fromFile(sourceFile))
+                        .setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(sMs)
+                                .setEndPositionMs(eMs)
+                                .build()
+                        )
+                        .build()
+                    editedItems.add(
+                        EditedMediaItem.Builder(mi)
+                            .setRemoveAudio(muted)
+                            .setEffects(androidx.media3.transformer.Effects(emptyList(), videoEffects))
+                            .build()
+                    )
+                }
+            }
+        }
+        if (editedItems.isEmpty()) {
+            val mi = MediaItem.fromUri(Uri.fromFile(sourceFile))
+            editedItems.add(
+                EditedMediaItem.Builder(mi)
+                    .setRemoveAudio(muted)
+                    .setEffects(androidx.media3.transformer.Effects(emptyList(), videoEffects))
+                    .build()
+            )
+        }
+
+        val staging = File(context.cacheDir, "pro_edit_${System.currentTimeMillis()}.mp4")
+        val thread = HandlerThread("ClipifyProEditorTransformer").apply { start() }
+        val handler = Handler(thread.looper)
+        val latch = CountDownLatch(1)
+        var exportOk = false
+
+        try {
+            onProgress(30, "Rendering Pro Editor MP4 (${outW}x${outH})...")
+            val composition = Composition.Builder(EditedMediaItemSequence(editedItems)).build()
+            val encoderFactory = DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(
+                    VideoEncoderSettings.Builder().setBitrate(12_000_000).build()
+                )
+                .build()
+            val transformer = Transformer.Builder(context)
+                .setLooper(thread.looper)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setEncoderFactory(encoderFactory)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        exportOk = true
+                        latch.countDown()
+                    }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        Log.e(TAG, "Pro Editor export error: ${exportException.message}")
+                        exportOk = false
+                        latch.countDown()
+                    }
+                })
+                .build()
+
+            val progressHolder = ProgressHolder()
+            handler.post {
+                try {
+                    transformer.start(composition, staging.absolutePath)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Pro Editor start error: ${e.message}")
+                    latch.countDown()
+                }
+            }
+
+            var finished = false
+            while (!finished) {
+                finished = latch.await(500, TimeUnit.MILLISECONDS)
+                if (!finished) {
+                    handler.post {
+                        try {
+                            if (transformer.getProgress(progressHolder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                                val pct = 30 + ((progressHolder.progress * 64) / 100)
+                                onProgress(pct.coerceIn(30, 94), "Encoding Pro Edit (${progressHolder.progress}%)...")
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+
+            if (exportOk && staging.exists() && staging.length() > 1024) {
+                exportFile.parentFile?.mkdirs()
+                FileInputStream(staging).use { inp -> FileOutputStream(exportFile).use { out -> inp.copyTo(out) } }
+                insertIntoMediaStore(exportFile)
+                MediaScannerConnection.scanFile(context, arrayOf(exportFile.absolutePath), arrayOf("video/mp4"), null)
+                onProgress(100, "Export complete! Saved to Movies/ClipifyAI.")
+                return true
+            }
+            return false
+        } catch (e: Exception) {
+            Log.e(TAG, "Pro Editor export exception", e)
+            return false
+        } finally {
+            staging.delete()
+            try { thread.quitSafely() } catch (_: Exception) {}
         }
     }
 

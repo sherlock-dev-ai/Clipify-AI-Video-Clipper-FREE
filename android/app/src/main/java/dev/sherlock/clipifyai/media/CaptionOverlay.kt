@@ -17,9 +17,18 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlaySettings
 import dev.sherlock.clipifyai.network.YouTubeStreamDownloader
 
+data class CaptionStyleConfig(
+    val styleId: String = "dynamic",
+    val fontName: String = "Montserrat Extra Bold",
+    val fontSizePx: Int = 44,
+    val yPercent: Float = 75f
+)
+
 /**
  * Burns crisp, proportionally-scaled TikTok/Reels/Shorts-style captions into any output resolution
- * (1080x1920, 1440x2560, 2160x3840, 720x1280) with 2-4 word viral pacing and #FFE500 highlights.
+ * (720x1280, 1080x1920, 1440x2560, 2160x3840) with 2-4 word viral pacing,
+ * all 8 Windows Caption Playground styles (including Dynamic Multi-Color),
+ * custom font family mapping, and configurable vertical placement.
  */
 @UnstableApi
 class CaptionBitmapOverlay(
@@ -28,24 +37,27 @@ class CaptionBitmapOverlay(
     private val fallbackTitle: String = "",
     private val outWidth: Int = 1080,
     private val outHeight: Int = 1920,
-    private val isSplitScreen: Boolean = false
+    private val isSplitScreen: Boolean = false,
+    private val styleConfig: CaptionStyleConfig = CaptionStyleConfig()
 ) : BitmapOverlay() {
 
     private val width = (outWidth * 0.92f).toInt().coerceAtLeast(640)
-    private val height = (outHeight * 0.22f).toInt().coerceAtLeast(220)
+    private val height = (outHeight * 0.24f).toInt().coerceAtLeast(240)
     private var lastText: String? = null
     private var cachedBitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
     private val chunkedCaptions: List<YouTubeStreamDownloader.CaptionSegment> = buildViralChunks(captions)
 
-    private val scaledTextSize = (outWidth * 0.068f).coerceIn(48f, 160f)
-    private val boldTypeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+    private val sizeMultiplier = (styleConfig.fontSizePx.coerceIn(20, 80) / 44f).coerceIn(0.55f, 1.75f)
+    private val scaledTextSize = ((outWidth * 0.068f) * sizeMultiplier).coerceIn(40f, 210f)
+    private val boldTypeface = resolveTypeface(styleConfig.fontName, styleConfig.styleId)
+
     private val strokePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
         textSize = scaledTextSize
         typeface = boldTypeface
         style = Paint.Style.STROKE
-        strokeWidth = (scaledTextSize * 0.24f).coerceAtLeast(12f)
+        strokeWidth = (scaledTextSize * 0.24f).coerceAtLeast(10f)
         strokeJoin = Paint.Join.ROUND
         setShadowLayer(scaledTextSize * 0.16f, 0f, scaledTextSize * 0.08f, Color.argb(235, 0, 0, 0))
     }
@@ -54,6 +66,46 @@ class CaptionBitmapOverlay(
         textSize = scaledTextSize
         typeface = boldTypeface
         style = Paint.Style.FILL
+    }
+
+    private fun resolveTypeface(fontName: String, styleId: String): Typeface {
+        if (styleId == "retro") {
+            return Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val lower = fontName.lowercase()
+        return when {
+            lower.contains("georgia") || lower.contains("serif") && !lower.contains("sans") ->
+                Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            lower.contains("courier") || lower.contains("mono") ->
+                Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            lower.contains("impact") ->
+                Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            lower.contains("comic") || lower.contains("casual") ->
+                Typeface.create("casual", Typeface.BOLD)
+            lower.contains("black") || lower.contains("extra") || lower.contains("montserrat") || lower.contains("hormozi") ->
+                Typeface.create("sans-serif-black", Typeface.BOLD)
+            else ->
+                Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+    }
+
+    private fun resolveAccentPalette(styleId: String): List<Int> {
+        return when (styleId.lowercase()) {
+            "dynamic" -> listOf(
+                Color.parseColor("#48FF5C"),
+                Color.WHITE,
+                Color.parseColor("#FFE600"),
+                Color.parseColor("#FF4444"),
+                Color.parseColor("#00F2FE")
+            )
+            "lime_green" -> listOf(Color.parseColor("#39FF14"))
+            "hormozi" -> listOf(Color.parseColor("#FFD700"))
+            "cyan_sky" -> listOf(Color.parseColor("#00F2FE"))
+            "coral_red" -> listOf(Color.parseColor("#FF3344"))
+            "retro" -> listOf(Color.parseColor("#00FF66"))
+            "pink_lavender" -> listOf(Color.parseColor("#E879F9"))
+            else -> listOf(Color.parseColor("#FFE500")) // gold_yellow default
+        }
     }
 
     private fun buildViralChunks(src: List<YouTubeStreamDownloader.CaptionSegment>): List<YouTubeStreamDownloader.CaptionSegment> {
@@ -78,7 +130,12 @@ class CaptionBitmapOverlay(
     }
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-        val yAnchor = if (isSplitScreen) -0.02f else -0.50f
+        val yAnchor = if (isSplitScreen && kotlin.math.abs(styleConfig.yPercent - 75f) < 1f) {
+            -0.02f
+        } else {
+            // Map 0% (top) -> +0.85, 50% (center) -> 0.0, 100% (bottom) -> -0.85
+            ((50f - styleConfig.yPercent.coerceIn(10f, 92f)) / 50f) * 0.85f
+        }
         return OverlaySettings.Builder()
             .setOverlayFrameAnchor(0f, 0f)
             .setBackgroundFrameAnchor(0f, yAnchor)
@@ -102,22 +159,38 @@ class CaptionBitmapOverlay(
         }
 
         val canvas = Canvas(cachedBitmap)
-        val displayTxt = textToDraw.take(64).uppercase()
+        val displayTxt = if (styleConfig.styleId == "retro") textToDraw.take(64) else textToDraw.take(64).uppercase()
         val textWidth = (width - 48).coerceAtLeast(320)
-        val yellowColor = Color.parseColor("#FFE500")
+        val palette = resolveAccentPalette(styleConfig.styleId)
         val styledText = SpannableString(displayTxt)
         val wordRegex = Regex("\\S+")
         val matches = wordRegex.findAll(displayTxt).toList()
-        matches.forEachIndexed { idx, m ->
-            if (idx == matches.lastIndex || (matches.size >= 3 && idx % 3 == 1)) {
+
+        if (styleConfig.styleId == "dynamic" && matches.isNotEmpty()) {
+            // Multi-color viral mix: every word pops with vibrant alternating colors
+            matches.forEachIndexed { idx, m ->
+                val color = palette[idx % palette.size]
                 styledText.setSpan(
-                    ForegroundColorSpan(yellowColor),
+                    ForegroundColorSpan(color),
                     m.range.first,
                     m.range.last + 1,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
             }
+        } else {
+            val accentColor = palette.first()
+            matches.forEachIndexed { idx, m ->
+                if (idx == matches.lastIndex || (matches.size >= 3 && idx % 3 == 1)) {
+                    styledText.setSpan(
+                        ForegroundColorSpan(accentColor),
+                        m.range.first,
+                        m.range.last + 1,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+            }
         }
+
         val strokeLayout = StaticLayout.Builder.obtain(displayTxt, 0, displayTxt.length, strokePaint, textWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setMaxLines(2)
@@ -140,3 +213,71 @@ class CaptionBitmapOverlay(
     }
 }
 
+/**
+ * Static text / watermark overlay burned into the output video via Media3 OverlayEffect.
+ */
+@UnstableApi
+class TextBannerBitmapOverlay(
+    private val text: String,
+    private val outWidth: Int = 1080,
+    private val outHeight: Int = 1920,
+    private val xPercent: Float = 50f,
+    private val yPercent: Float = 18f,
+    private val fontSizePx: Float = 42f,
+    private val textColorHex: String = "#FFFFFF",
+    private val bgOpacity: Float = 0.55f
+) : BitmapOverlay() {
+
+    private val bmpWidth = (outWidth * 0.88f).toInt().coerceAtLeast(320)
+    private val bmpHeight = (outHeight * 0.14f).toInt().coerceAtLeast(120)
+    private val bitmap: Bitmap by lazy { renderBanner() }
+
+    private fun renderBanner(): Bitmap {
+        val bmp = Bitmap.createBitmap(bmpWidth, bmpHeight, Bitmap.Config.ARGB_8888)
+        if (text.isBlank()) return bmp
+        val canvas = Canvas(bmp)
+        val scaledSize = (outWidth * (fontSizePx / 1080f) * 1.4f).coerceIn(28f, 140f)
+        val parsedColor = try { Color.parseColor(textColorHex) } catch (_: Exception) { Color.WHITE }
+
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = parsedColor
+            textSize = scaledSize
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(8f, 0f, 3f, Color.argb(200, 0, 0, 0))
+        }
+        val cleanText = text.trim().take(48)
+        val textW = paint.measureText(cleanText)
+        val fm = paint.fontMetrics
+        val textH = fm.descent - fm.ascent
+
+        val padX = scaledSize * 0.55f
+        val padY = scaledSize * 0.30f
+        val rectW = (textW + padX * 2).coerceAtMost(bmpWidth - 16f)
+        val rectH = (textH + padY * 2).coerceAtMost(bmpHeight - 8f)
+        val left = (bmpWidth - rectW) / 2f
+        val top = (bmpHeight - rectH) / 2f
+
+        if (bgOpacity > 0.02f) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((bgOpacity.coerceIn(0f, 1f) * 255).toInt(), 10, 10, 14)
+            }
+            canvas.drawRoundRect(RectF(left, top, left + rectW, top + rectH), 22f, 22f, bgPaint)
+        }
+
+        val baseline = bmpHeight / 2f - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(cleanText, bmpWidth / 2f, baseline, paint)
+        return bmp
+    }
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val xAnchor = ((xPercent.coerceIn(10f, 90f) - 50f) / 50f) * 0.75f
+        val yAnchor = ((50f - yPercent.coerceIn(8f, 92f)) / 50f) * 0.85f
+        return OverlaySettings.Builder()
+            .setOverlayFrameAnchor(0f, 0f)
+            .setBackgroundFrameAnchor(xAnchor, yAnchor)
+            .build()
+    }
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = bitmap
+}

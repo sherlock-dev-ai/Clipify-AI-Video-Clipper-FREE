@@ -54,6 +54,21 @@ class RenderForegroundService : Service() {
         val layout = intent?.getStringExtra("layout") ?: "center"
         val captions = intent?.getBooleanExtra("captions", true) ?: true
         val maxHeight = intent?.getIntExtra("max_height", 4320) ?: 4320
+        val captionStyleId = intent?.getStringExtra("caption_style") ?: "dynamic"
+        val captionFont = intent?.getStringExtra("caption_font") ?: "Montserrat Extra Bold"
+        val captionSize = intent?.getIntExtra("caption_size", 44) ?: 44
+        val captionYPct = intent?.getFloatExtra("caption_y_pct", 75f) ?: 75f
+        val textOverlayText = intent?.getStringExtra("text_overlay_text") ?: ""
+        val textOverlayX = intent?.getFloatExtra("text_overlay_x", 50f) ?: 50f
+        val textOverlayY = intent?.getFloatExtra("text_overlay_y", 18f) ?: 18f
+        val textOverlaySize = intent?.getFloatExtra("text_overlay_size", 42f) ?: 42f
+        val textOverlayColor = intent?.getStringExtra("text_overlay_color") ?: "#FFFFFF"
+        val captionStyleConfig = dev.sherlock.clipifyai.media.CaptionStyleConfig(
+            styleId = captionStyleId,
+            fontName = captionFont,
+            fontSizePx = captionSize,
+            yPercent = captionYPct
+        )
 
         val notification = createNotification("Preparing 9:16 vertical render...", 0)
         startForeground(NOTIFICATION_ID, notification)
@@ -198,7 +213,13 @@ class RenderForegroundService : Service() {
                                 captionsEnabled = captions,
                                 captions = dlCaptions,
                                 videoTitle = dlTitle,
-                                windowOverride = win
+                                windowOverride = win,
+                                captionStyleConfig = captionStyleConfig,
+                                textOverlayText = textOverlayText,
+                                textOverlayX = textOverlayX,
+                                textOverlayY = textOverlayY,
+                                textOverlaySize = textOverlaySize,
+                                textOverlayColor = textOverlayColor
                             ) { progress, stage ->
                                 val base = 50 + ((idx * 48) / windows.size)
                                 val span = 48 / windows.size
@@ -267,7 +288,13 @@ class RenderForegroundService : Service() {
                             layout = layout,
                             captionsEnabled = captions,
                             videoTitle = sourceFile.nameWithoutExtension,
-                            windowOverride = win
+                            windowOverride = win,
+                            captionStyleConfig = captionStyleConfig,
+                            textOverlayText = textOverlayText,
+                            textOverlayX = textOverlayX,
+                            textOverlayY = textOverlayY,
+                            textOverlaySize = textOverlaySize,
+                            textOverlayColor = textOverlayColor
                         ) { progress, stage ->
                             val base = (idx * 98) / windows.size
                             val span = 98 / windows.size

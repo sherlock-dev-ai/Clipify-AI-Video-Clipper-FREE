@@ -7459,13 +7459,16 @@ Key In-App Features & Knowledge ({APP_VERSION}):
    - Create faceless AI voiceover videos.
    - Pairs neural voice models (like Kokoro TTS) with satisfying gameplay and aesthetic background loops.
 
-5. Beta Lab & Caption Playground ([NAVIGATE:beta] or #beta):
-   - YouTube / Twitch / Kick platform selector when importing from link.
-   - 7 caption design presets, interactive mouse drag/resize Caption Playground, 18 audio languages, Disable Captions toggle, and custom draggable timed text overlays.
+5. Pro Video Editor & Visual Cropper ([NAVIGATE:beta] or #beta):
+   - CapCut-style timeline editor with Trim, Split, Delete Left/Right, Undo/Redo, Reset, and multi-segment export.
+   - Visual Screen Crop with drag/resize box and Canvas Aspect Ratios (9:16, 16:9, 1:1, 4:5, Original), Rotate & Flip, Speed (0.25x–3x), Audio Volume/Mute/Fade In & Out.
+   - Color Filters (Original, Vivid, B&W, Warm, Cool, Cinema) + Brightness/Contrast/Saturation sliders.
+   - Draggable Text Overlays & Multi-Color Kinetic Captions — works on both Windows Desktop and Android Mobile!
 
-6. Create Shorts & Reuse Existing Subtitles ([NAVIGATE:create] or #create):
+6. Unified Create Shorts & Caption Playground ([NAVIGATE:create] or #create):
    - Full AI highlight generation engine with WhisperX transcription, multi-speaker diarization, smart podcast split, face tracking, and automatic AI viral title + description + hashtag generation.
-   - Reuse Existing Subtitles Toggle: Automatically detects and reuses .srt, .vtt, .ass, .json, or embedded video subtitle tracks (ffprobe) to skip WhisperX transcription and save time!
+   - 8 Caption Design Styles (including Dynamic Multi-Color Viral Mix, Viral Yellow Punch, Cyber Lime Green, Hormozi Bold White, TikTok Cyan Pop, Crimson Fire, Typewriter Retro, Neon Lavender) + 13+ Caption Fonts (Montserrat Extra Bold, Impact, Arial Black, Georgia, Comic Sans MS, None, etc.) + interactive drag/resize 9:16 Caption Playground.
+   - Import Quality Selector (4K/1080p/720p), Upscale & Render Quality (High/Ultra), Speech & Caption Language (Auto-Detect, English, Hindi/Hinglish transliteration, Spanish, etc.), and Reuse Existing Subtitles Toggle (.srt, .vtt, .ass, .json, embedded).
 
 7. Storage Manager ([NAVIGATE:storage] or #storage):
    - Dedicated Storage section in the sidebar to view disk usage and customize folder paths for Workspace & Output, Ollama Models (OLLAMA_MODELS), and AI Caches & Models (HF_HOME, WhisperX, Narrate thumbnails), plus Move Current Data.
@@ -7484,7 +7487,10 @@ Key In-App Features & Knowledge ({APP_VERSION}):
    - Creator spotlight modal celebrating top promoters, viral creators, and community supporters.
 
 10. Update Manager ([NAVIGATE:update]):
-   - 1-click in-place updater directly from GitHub releases to Clipify AI v5.0.1.
+   - 1-click in-place updater directly from GitHub releases to Clipify AI v6.0.15 (Windows hot-patch ZIP & Android APK).
+
+11. Android Companion App (v6.0.15):
+   - Standalone on-device Media3 4K/1080p vertical rendering, Pro Video Editor export, all 8 caption styles & 13+ font families, Trending Streams & Gameplay discovery, Live Studio, and AI Narrator.
 
 11. Forest Runner Mascot & Mini-Game:
    - Interactive creature mascot card on the sidebar ("need help?") triggering the Instagram community link or the playable retro Forest Runner game.

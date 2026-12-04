@@ -114,7 +114,7 @@ body {
 .workspace, 
 .narrate-shell, 
 .live-shell,
-.page-section, 
+.page-section.visible, 
 .workspace-grid, 
 .left-column, 
 .preview-column, 
@@ -134,12 +134,15 @@ body {
   min-width: 0 !important;
   grid-template-columns: 1fr !important;
   margin: 0 !important;
-  padding: 8px 12px 0 12px !important;
+  padding: 0 !important;
   height: auto !important;
   overflow-y: visible !important;
   overflow-x: hidden !important;
   box-sizing: border-box !important;
-  gap: 14px !important;
+  gap: 10px !important;
+}
+.main {
+  padding: 6px 8px 80px 8px !important;
 }
 
 /* SECTION HEADERS */
@@ -728,7 +731,12 @@ select {
 .github-watermark,
 .btn-github-pill,
 .sidebar,
-.hero-top-row {
+.hero-top-row,
+#clippyHelpSideBtn,
+.clippy-help-side-btn {
+  display: none !important;
+}
+.page-section:not(.visible) {
   display: none !important;
 }
 </style>

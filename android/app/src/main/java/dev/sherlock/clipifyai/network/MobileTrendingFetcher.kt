@@ -38,26 +38,30 @@ object MobileTrendingFetcher {
 
     private fun fetchYouTubeSearch(query: String, liveOnly: Boolean, limit: Int): JSONArray {
         val arr = JSONArray()
-        try {
-            val encoded = URLEncoder.encode(query, "UTF-8")
-            val sp = if (liveOnly) "&sp=EgJAAQ%253D%253D" else ""
-            val url = "https://www.youtube.com/results?search_query=$encoded$sp"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .get()
-                .build()
+        for (attempt in 0..1) {
+            try {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val sp = if (liveOnly) "&sp=EgJAAQ%253D%253D" else ""
+                val url = "https://www.youtube.com/results?search_query=$encoded$sp"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .get()
+                    .build()
 
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return arr
-                val html = resp.body?.string() ?: return arr
-                val jsonStr = extractYtInitialData(html) ?: return arr
-                val data = JSONObject(jsonStr)
-                collectVideoRenderers(data, arr, liveOnly, limit)
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return arr
+                    val html = resp.body?.string() ?: return arr
+                    val jsonStr = extractYtInitialData(html) ?: return arr
+                    val data = JSONObject(jsonStr)
+                    collectVideoRenderers(data, arr, liveOnly, limit)
+                }
+                if (arr.length() > 0) break
+            } catch (e: Exception) {
+                Log.w(TAG, "YouTube fetch attempt ${attempt + 1} failed for '$query': ${e.message}")
+                if (attempt == 0) try { Thread.sleep(800) } catch (_: Exception) {}
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "YouTube fetch failed for '$query': ${e.message}")
         }
         return arr
     }

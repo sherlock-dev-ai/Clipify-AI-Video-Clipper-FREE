@@ -1316,31 +1316,31 @@
 
         <!-- Center Floating Glass Island / HUD -->
         <div class="galaxy-center-hud" id="galaxyCenterHud">
-          <div class="galaxy-hud-sparkle">✦ ✦ ✦</div>
-          <h2 class="galaxy-hud-title">star and follow to be here</h2>
-          <div class="galaxy-hud-callout">★ <b>Star</b> the repository and <b>Follow</b> @sherlock-dev-ai to have your username floating around here in live orbit!</div>
-          <p class="galaxy-hud-sub">Starring and following would help a lot since I spent weeks making Clipify AI completely free, private & open-source for everyone! Your support keeps continuous free updates coming.</p>
+          <div class="galaxy-hud-sparkle">COMMUNITY ORBIT</div>
+          <h2 class="galaxy-hud-title">Star &amp; Follow to Join</h2>
+          <div class="galaxy-hud-callout"><b>Star</b> the repository and <b>Follow</b> @sherlock-dev-ai to appear live in the supporter orbit.</div>
+          <p class="galaxy-hud-sub">Clipify AI is 100% free, local, and open-source. Every star helps fund continuous updates and new AI features.</p>
           
           <div class="galaxy-hud-actions">
             <a class="galaxy-btn-star" href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE" target="_blank" rel="noopener noreferrer">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
               </svg>
-              <span>★ Star the Repository ★</span>
+              <span>Star Repository on GitHub</span>
             </a>
             <a class="galaxy-btn-follow" href="https://github.com/sherlock-dev-ai" target="_blank" rel="noopener noreferrer">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
               </svg>
               <span>Follow @sherlock-dev-ai</span>
             </a>
             <button type="button" class="galaxy-btn-promoters" id="btnOpenPromotersFromSupport">
-              <span>Promoters Highlighted (Spotlight) →</span>
+              <span>Creator Spotlight &amp; Promoters →</span>
             </button>
           </div>
 
           <div class="galaxy-hud-footer">
-            <span class="galaxy-live-dot">●</span> <span id="galaxyStargazerCountText">34 Real Supporters in Orbit</span>
+            <span class="galaxy-live-dot">●</span> <span id="galaxyStargazerCountText">Real Supporters in Orbit</span>
             <button type="button" class="galaxy-btn-refresh" id="btnRefreshSupporters" title="Refresh live supporters in orbit">
               <svg id="galaxyRefreshIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
@@ -1353,6 +1353,22 @@
     `;
 
     supportModalOverlayEl.querySelector('.galaxy-modal-close')?.addEventListener('click', closeSupportModal);
+    const centerHudEl = supportModalOverlayEl.querySelector('#galaxyCenterHud');
+    if (centerHudEl) {
+      centerHudEl.addEventListener('mousemove', (ev) => {
+        const r = centerHudEl.getBoundingClientRect();
+        const x = ((ev.clientX - r.left) / Math.max(1, r.width)) * 100;
+        const y = ((ev.clientY - r.top) / Math.max(1, r.height)) * 100;
+        centerHudEl.style.setProperty('--mx', `${x.toFixed(1)}%`);
+        centerHudEl.style.setProperty('--my', `${y.toFixed(1)}%`);
+        const rx = ((y - 50) / 50) * -3;
+        const ry = ((x - 50) / 50) * 3;
+        centerHudEl.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      });
+      centerHudEl.addEventListener('mouseleave', () => {
+        centerHudEl.style.transform = '';
+      });
+    }
     supportModalOverlayEl.querySelector('#btnOpenPromotersFromSupport')?.addEventListener('click', () => {
       closeSupportModal();
       setTimeout(showPromotersModal, 120);
@@ -1667,50 +1683,55 @@
         <!-- White Twinkling Dots Background Canvas -->
         <canvas id="promotersStarsCanvas" class="galaxy-stars-canvas"></canvas>
 
-        <div class="promoters-content-layer">
-          <!-- Top Callout Banner with exact user required phrase -->
-          <div class="promoter-bw-callout">
-            <span class="promoter-bw-tag">★ CREATOR SPOTLIGHT</span>
-            <h3 class="promoter-bw-title">make reels/videos about clipify to get your social highlighed here</h3>
-            <p class="promoter-bw-desc">Create an Instagram Reel, TikTok, or YouTube Short showcasing Clipify AI in action. Tag <b>@sherlock.fy</b> or use <b>#ClipifyAI</b> to get your channel, social handle, and videos permanently pinned on this wall!</p>
+        <div class="promoters-content-layer" style="max-width:780px;margin:0 auto;padding:36px 24px;display:flex;flex-direction:column;gap:20px;justify-content:center;min-height:100%;">
+          <div class="promoter-bw-callout" style="background:rgba(12,12,15,0.9);border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:24px;backdrop-filter:blur(16px);">
+            <span class="promoter-bw-tag" style="display:inline-block;padding:4px 10px;border-radius:999px;background:#ffffff;color:#050507;font-size:0.7rem;font-weight:800;letter-spacing:0.08em;margin-bottom:10px;">CREATOR SPOTLIGHT</span>
+            <h3 class="promoter-bw-title" style="font-size:1.35rem;font-weight:800;color:#ffffff;margin:0 0 8px;letter-spacing:-0.02em;">Make Reels &amp; Videos About Clipify to Get Highlighted</h3>
+            <p class="promoter-bw-desc" style="margin:0;color:rgba(255,255,255,0.72);font-size:0.9rem;line-height:1.55;">Create an Instagram Reel, TikTok, or YouTube Short showcasing Clipify AI in action. Tag <b>@sherlock.fy</b> or use <b>#ClipifyAI</b> to get your channel, social handle, and videos pinned on this wall.</p>
           </div>
 
-          <!-- Empty Showcase List State in Sleek Monochrome -->
-          <div class="promoter-bw-empty-card">
-            <div class="promoter-bw-empty-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <div class="promoter-step-grid">
+            <div class="promoter-step-card">
+              <div style="font-size:0.7rem;font-weight:800;letter-spacing:0.1em;color:rgba(255,255,255,0.5);margin-bottom:4px;">01 · CREATE</div>
+              <b style="color:#ffffff;font-size:0.9rem;display:block;margin-bottom:3px;">Record a Short / Reel</b>
+              <small style="color:rgba(255,255,255,0.62);font-size:0.78rem;">Show Clipify AI clipping your stream or video.</small>
+            </div>
+            <div class="promoter-step-card">
+              <div style="font-size:0.7rem;font-weight:800;letter-spacing:0.1em;color:rgba(255,255,255,0.5);margin-bottom:4px;">02 · TAG</div>
+              <b style="color:#ffffff;font-size:0.9rem;display:block;margin-bottom:3px;">Tag @sherlock.fy</b>
+              <small style="color:rgba(255,255,255,0.62);font-size:0.78rem;">Use #ClipifyAI on Instagram, TikTok, or YouTube.</small>
+            </div>
+            <div class="promoter-step-card">
+              <div style="font-size:0.7rem;font-weight:800;letter-spacing:0.1em;color:rgba(255,255,255,0.5);margin-bottom:4px;">03 · FEATURED</div>
+              <b style="color:#ffffff;font-size:0.9rem;display:block;margin-bottom:3px;">Get Pinned Live</b>
+              <small style="color:rgba(255,255,255,0.62);font-size:0.78rem;">Your channel &amp; video appear right on this wall.</small>
+            </div>
+          </div>
+
+          <div class="promoter-bw-empty-card" style="background:rgba(10,10,13,0.85);border:1px dashed rgba(255,255,255,0.18);border-radius:16px;padding:28px 24px;text-align:center;">
+            <div class="promoter-bw-empty-icon" style="display:inline-grid;place-items:center;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#ffffff;margin-bottom:14px;">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
                 <line x1="7" y1="2" x2="7" y2="22"></line>
                 <line x1="17" y1="2" x2="17" y2="22"></line>
                 <line x1="2" y1="12" x2="22" y2="12"></line>
-                <line x1="2" y1="7" x2="7" y2="7"></line>
-                <line x1="2" y1="17" x2="7" y2="17"></line>
-                <line x1="17" y1="17" x2="22" y2="17"></line>
-                <line x1="17" y1="7" x2="22" y2="7"></line>
               </svg>
             </div>
-            <h4>No Creator Videos Pinned Yet</h4>
-            <p>Be the very first creator highlighted on the main spotlight wall! Publish your Clipify tutorial, review, or workflow and submit below to get pinned.</p>
+            <h4 style="margin:0 0 6px;color:#ffffff;font-size:1.05rem;font-weight:700;">No Creator Videos Pinned Yet</h4>
+            <p style="margin:0 auto;max-width:460px;color:rgba(255,255,255,0.6);font-size:0.85rem;line-height:1.5;">Be the first creator highlighted on the spotlight wall. Publish your Clipify tutorial, review, or workflow and submit below.</p>
           </div>
 
-          <!-- Action Buttons in Strict Black & White -->
-          <div class="promoter-bw-actions">
-            <a class="promoter-bw-btn-submit" href="https://ig.me/j/AQj1lYCWh_iV_S7J/" target="_blank" rel="noopener noreferrer">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
-              </svg>
-              <span>Submit Your Reel / Tag Us 📢</span>
+          <div class="promoter-bw-actions" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <a class="promoter-bw-btn-submit" href="https://ig.me/j/AQj1lYCWh_iV_S7J/" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 18px;border-radius:12px;background:#ffffff;color:#050507;font-weight:800;font-size:0.88rem;text-decoration:none;">
+              <span>Submit Your Reel / Tag Us</span>
             </a>
-            <a class="promoter-bw-btn-social" href="https://www.instagram.com/sherlock.fy" target="_blank" rel="noopener noreferrer">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-              </svg>
+            <a class="promoter-bw-btn-social" href="https://www.instagram.com/sherlock.fy" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 18px;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.2);color:#ffffff;font-weight:700;font-size:0.88rem;text-decoration:none;">
               <span>Follow @sherlock.fy on Instagram</span>
             </a>
           </div>
 
-          <div class="promoter-bw-footer">
-            <button type="button" class="promoter-bw-dismiss" id="btnPromotersDismiss">Back to Clipify AI</button>
+          <div class="promoter-bw-footer" style="text-align:center;">
+            <button type="button" class="promoter-bw-dismiss" id="btnPromotersDismiss" style="padding:9px 20px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);color:#ffffff;font-size:0.82rem;font-weight:600;cursor:pointer;">← Back to Clipify AI</button>
           </div>
         </div>
       </div>

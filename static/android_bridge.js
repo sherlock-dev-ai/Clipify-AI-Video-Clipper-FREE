@@ -1284,24 +1284,26 @@
         ? apkAsset.browser_download_url
         : (rel.html_url || 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases');
 
-      if (currentNorm === latestNorm) {
-        showMobileUpdateModal({
-          title: `Updated to v${currentNorm} ✓`,
-          bodyHtml: `<div style="padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#86efac;font-weight:600;margin-bottom:8px;">✓ Updated to v${currentNorm} successfully!</div>You are running the latest version (<b>${latestTag}</b>).`
-        });
-        return;
-      }
+      const apkSig = apkAsset ? `${apkAsset.id || ''}_${apkAsset.updated_at || ''}_${apkAsset.size || ''}` : '';
+      const lastSig = localStorage.getItem('clipify_installed_apk_sig') || '';
+      const hasNewerBuild = Boolean(apkSig && lastSig && apkSig !== lastSig);
+      const isSameVersion = (currentNorm === latestNorm);
 
       showMobileUpdateModal({
-        title: `Update Available: ${latestTag}`,
-        bodyHtml: `Installed: <b>v${currentNorm}</b> &nbsp;→&nbsp; Latest: <b style="color:#4ade80;">${latestTag}</b><br><br>Tap <b>Install Update</b> to download and open the Android installer.`,
-        actionHtml: `<button type="button" id="mUpdInstallBtn" style="padding:10px 16px;border-radius:10px;background:#ffffff;color:#000000;border:none;font-weight:700;">Install Update</button>`,
+        title: isSameVersion
+          ? (hasNewerBuild ? `New Build Ready: ${latestTag}` : `v${currentNorm} (${latestTag})`)
+          : `Update Available: ${latestTag}`,
+        bodyHtml: isSameVersion
+          ? `<div style="padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#86efac;font-weight:600;margin-bottom:10px;">Installed: v${currentNorm} · Latest Release: ${latestTag}</div>Tap <b>Install Latest Build</b> below to download and install the newest <b>${latestTag}</b> APK from GitHub.`
+          : `Installed: <b>v${currentNorm}</b> &nbsp;→&nbsp; Latest: <b style="color:#4ade80;">${latestTag}</b><br><br>Tap <b>Install Update</b> to download and open the Android installer.`,
+        actionHtml: `<button type="button" id="mUpdInstallBtn" style="padding:10px 16px;border-radius:10px;background:#ffffff;color:#000000;border:none;font-weight:700;">${isSameVersion ? 'Install Latest Build' : 'Install Update'}</button>`,
         onMount: (ov) => {
           const btn = ov.querySelector('#mUpdInstallBtn');
           if (!btn) return;
           btn.onclick = () => {
             btn.disabled = true;
             btn.textContent = 'Downloading...';
+            try { if (apkSig) localStorage.setItem('clipify_installed_apk_sig', apkSig); } catch (_) {}
             window.onMobileUpdateProgress(2, `Downloading ${latestTag}...`);
             if (window.AndroidBridge && window.AndroidBridge.downloadAndInstallApk) {
               window.AndroidBridge.downloadAndInstallApk(targetUrl, latestTag);

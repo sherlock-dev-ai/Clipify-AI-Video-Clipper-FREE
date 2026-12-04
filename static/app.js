@@ -30,7 +30,9 @@ window.resolveClipMediaUrl = function resolveClipMediaUrl(jobId, file) {
 const reviewPlayer = window.ClipifyReviewPlayer?.attach($('#reviewVideo'), $('#reviewVideoStatus'), $('#reviewVideoSpinner'), $('#reviewVideoStatusText'));
 const input = $('#videoInput'), drop = $('#dropzone'), create = $('#createBtn'), chip = $('#fileChip'), nameEl = $('#fileName'), sizeEl = $('#fileSize'), progressPanel = $('#progressPanel'), results = $('#results'), grid = $('#resultGrid'), log = $('#log'), modelSelect = $('#modelSelect'), refreshModelsBtn = $('#refreshModelsBtn'), scanModelsBtn = $('#scanModelsBtn'), fontSelect = $('#fontSelect'), minDuration = $('#minDuration'), maxDuration = $('#maxDuration'), youtubeUrl = $('#youtubeUrl'), youtubeImport = $('#youtubeImport'), youtubeStatus = $('#youtubeStatus');
 
-$('#openDownloadedVideosBtn')?.addEventListener('click', async () => {
+$('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   try {
     await fetch('/api/open-downloaded-videos', { method: 'POST' });
   } catch (_) {}

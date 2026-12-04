@@ -477,17 +477,12 @@
               </div><span class="hint">LOCAL · PRIVATE · YOUR CONTENT</span>
             </div>
             <div class="source-options">
-              <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
-                <label class="dropzone" id="dropzone"><input type="file" id="videoInput" accept="video/*" hidden>
-                  <div class="upload-icon">↑</div><strong>Upload a video</strong><span>Drop it here or <u>browse
-                      files</u></span><small>MP4 · MOV · MKV · WEBM</small>
-                </label>
-                <button type="button" class="ghost" id="openDownloadedVideosBtn"
-                  style="width:100%;padding:9px 12px;font-size:0.8rem;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.03);color:#e4e4e7;cursor:pointer;"
-                  title="Open the folder where link-imported videos are saved">
-                  <span>📁</span><span>Previously Downloaded Videos</span>
-                </button>
-              </div>
+              <label class="dropzone" id="dropzone"><input type="file" id="videoInput" accept="video/*" hidden>
+                <div class="upload-icon">↑</div><strong>Upload a video</strong><span>Drop it here, <u>browse
+                    files</u> or <u id="openDownloadedVideosBtn" role="button" tabindex="0"
+                    style="cursor:pointer;color:#e4e4e7;"
+                    title="Open the folder where link-imported videos are saved">previously downloaded</u></span><small>MP4 · MOV · MKV · WEBM</small>
+              </label>
               <div class="source-divider"><span>OR</span></div>
               <div class="youtube-import">
                 <div class="youtube-mark">▶</div>
@@ -2568,7 +2563,7 @@
   <script src="{{ url_for('static', filename='updater.js', v='6.0.15.2') }}"></script>
   <script src="{{ url_for('static', filename='model_hub.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='android_bridge.js', v='6.0.15.2') }}"></script>
-  <script src="{{ url_for('static', filename='app.js', v='6.0.15.5') }}"></script>
+  <script src="{{ url_for('static', filename='app.js', v='6.0.15.6') }}"></script>
   <script src="{{ url_for('static', filename='beta_matrix.js', v='4.0.12.3') }}"></script>
   <script src="{{ url_for('static', filename='tour.js', v='6.0.15.5') }}"></script>
   <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.15.9') }}"></script>

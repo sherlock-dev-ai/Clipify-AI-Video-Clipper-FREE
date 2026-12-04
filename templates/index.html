@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clipify AI</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='icon.png', v='4.0.12') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6.0.15.7') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6.0.15.8') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='studio.css', v='6.0.15.5') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='model_hub.css', v='4.0.12') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='6.0.15.5') }}">
@@ -1269,9 +1269,32 @@
               </div>
               <div class="overlay-resize-handle" id="editorTextResizeHandle" title="Drag corner to resize text">⤡</div>
             </div>
-            <div id="editorDragHint">Drag logo/text · changes are applied to the exported edit</div>
+            <div id="editorLiveCaptionOverlay" class="editor-live-caption-overlay" title="Click caption to edit directly on video" hidden>
+              <span id="editorLiveCaptionText" class="editor-live-caption-text"></span>
+              <input id="editorLiveCaptionInput" class="editor-live-caption-input" type="text" hidden>
+            </div>
+            <div id="editorDragHint">Drag logo/text · click caption to edit on video</div>
           </div>
           <div id="reviewEmpty" class="empty-state">Select a generated Short from Projects or Create.</div>
+          <div id="editorCaptionsPanel" style="margin:16px 0 0;padding:16px 0 0;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <strong style="font-size:0.92rem;color:#fff;">📝 Edit Captions</strong>
+                <small style="display:block;color:rgba(255,255,255,0.58);font-size:0.75rem;">Click any caption on the video or below to edit spelling, wording, or timing.</small>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="ghost" id="editorLoadCaptionsBtn" style="padding:5px 10px;font-size:0.76rem;">↻ Load</button>
+                <button type="button" class="ghost" id="editorAddCaptionBtn" style="padding:5px 10px;font-size:0.76rem;">＋ Line</button>
+              </div>
+            </div>
+            <div id="editorCaptionsList" style="display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto;padding-right:2px;">
+              <small style="color:rgba(255,255,255,0.5);">Open a generated Short to load its captions.</small>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;">
+              <small id="editorCaptionsStatus" style="color:rgba(255,255,255,0.65);font-size:0.76rem;"></small>
+              <button type="button" class="primary" id="editorApplyCaptionsBtn" style="padding:8px 14px;font-size:0.8rem;">Save &amp; Re-burn Captions</button>
+            </div>
+          </div>
         </div>
         <div class="panel editor-info"><span class="kicker">POST-RENDER BRANDING</span>
           <h2 id="reviewTitle">No Short selected</h2>
@@ -1473,25 +1496,6 @@
                 <option value="balanced">Balanced (Standard 1080p · Bicubic)</option>
                 <option value="fast">Fast (Compact Size)</option>
               </select>
-            </div>
-            <div class="panel" id="editorCaptionsPanel" style="margin:12px 0;padding:12px 14px;border:1px solid rgba(255,255,255,0.12);border-radius:12px;background:rgba(255,255,255,0.02);">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <div>
-                  <strong style="font-size:0.88rem;color:#fff;">📝 Edit Captions</strong>
-                  <small style="display:block;color:rgba(255,255,255,0.58);font-size:0.74rem;">Fix spelling, wording, or timing — click a timestamp to preview.</small>
-                </div>
-                <div style="display:flex;gap:6px;">
-                  <button type="button" class="ghost" id="editorLoadCaptionsBtn" style="padding:5px 10px;font-size:0.76rem;">↻ Load</button>
-                  <button type="button" class="ghost" id="editorAddCaptionBtn" style="padding:5px 10px;font-size:0.76rem;">＋ Line</button>
-                </div>
-              </div>
-              <div id="editorCaptionsList" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;padding-right:2px;">
-                <small style="color:rgba(255,255,255,0.5);">Open a generated Short to load its captions.</small>
-              </div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;">
-                <small id="editorCaptionsStatus" style="color:rgba(255,255,255,0.65);font-size:0.76rem;"></small>
-                <button type="button" class="primary" id="editorApplyCaptionsBtn" style="padding:8px 14px;font-size:0.8rem;">Save &amp; Re-burn Captions</button>
-              </div>
             </div>
           </div><button class="primary big" id="applyEditorBrandingMain" disabled><span>Apply to Finished
               Short</span><b>→</b></button><a id="reviewDownloadMain" class="download" href="#" hidden download>Download
@@ -2561,7 +2565,7 @@
   <script src="{{ url_for('static', filename='updater.js', v='6.0.15.2') }}"></script>
   <script src="{{ url_for('static', filename='model_hub.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='android_bridge.js', v='6.0.15.2') }}"></script>
-  <script src="{{ url_for('static', filename='app.js', v='6.0.15.2') }}"></script>
+  <script src="{{ url_for('static', filename='app.js', v='6.0.15.3') }}"></script>
   <script src="{{ url_for('static', filename='beta_matrix.js', v='4.0.12.3') }}"></script>
   <script src="{{ url_for('static', filename='tour.js', v='6.0.15.5') }}"></script>
   <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.15.9') }}"></script>

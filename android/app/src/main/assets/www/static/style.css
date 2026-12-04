@@ -111,8 +111,8 @@ select {
   bottom: 0;
   width: 220px;
   padding: 20px 14px 14px;
-  border-right: 1px solid var(--line);
-  background: rgba(8, 12, 16, 0.92);
+  border-right: none;
+  background: rgba(8, 12, 16, 0.72);
   backdrop-filter: blur(18px);
   z-index: 2147483648 !important;
   display: flex;

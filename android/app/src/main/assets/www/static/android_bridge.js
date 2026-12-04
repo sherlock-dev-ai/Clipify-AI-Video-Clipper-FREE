@@ -637,9 +637,25 @@
       }
 
       if (endpoint.includes('/api/models') && !endpoint.includes('/api/models/config') && !endpoint.includes('/api/models/huggingface') && !endpoint.includes('/api/models/verify-hf')) {
+        const pcRes = await callDesktopBridgeAsync('GET', '/api/models', null, null);
+        if (pcRes) {
+          try {
+            const p = JSON.parse(pcRes);
+            if (p.ok && p.status === 200 && p.body) {
+              const b = JSON.parse(p.body);
+              if (Array.isArray(b.models) && b.models.length > 0) {
+                return new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
+              }
+            }
+          } catch (_) {}
+        }
         return new Response(JSON.stringify({
           ok: true,
-          models: [{ id: 'mediacodec_hw', name: 'MediaCodec Hardware Engine', size: 'On-Device' }],
+          models: [
+            { id: 'mediacodec_hw', name: 'MediaCodec Hardware Engine (On-Device)', size: 'Built-in' },
+            { id: 'qwen2.5:3b', name: 'Qwen 2.5 3B (Connect PC for Ollama)', size: 'PC / Cloud' },
+            { id: 'qwen3:4b', name: 'Qwen 3 4B (Connect PC for Ollama)', size: 'PC / Cloud' }
+          ],
           default: 'mediacodec_hw'
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
@@ -728,6 +744,11 @@
         { id: 'yt_u7kdVe8q5zs', ytId: 'u7kdVe8q5zs', name: 'GTA V Mega Ramp Parkour', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/u7kdVe8q5zs/hqdefault.jpg' },
         { id: 'yt_7ghhRHRP6t4', ytId: '7ghhRHRP6t4', name: 'Satisfying Kinetic Sand ASMR', duration: 120, duration_label: '2:00 · ASMR', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/7ghhRHRP6t4/hqdefault.jpg' }
       ];
+      const EXTRA_BG_CLIPS = [
+        { id: 'yt_2zK12f8T3wE', ytId: '2zK12f8T3wE', name: 'CS2 Surf & Bhop (4K60)', duration: 180, duration_label: '3:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/2zK12f8T3wE/hqdefault.jpg' },
+        { id: 'yt_L_jWHffIx5E', ytId: 'L_jWHffIx5E', name: 'Temple Run Endless Chase', duration: 150, duration_label: '2:30 · Gameplay', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/L_jWHffIx5E/hqdefault.jpg' },
+        { id: 'yt_5qap5aO4i9A', ytId: '5qap5aO4i9A', name: 'Lo-Fi Cozy Rainy Window', duration: 240, duration_label: '4:00 · Aesthetic', width: 1080, height: 1920, thumbnail_url: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg' }
+      ];
 
       if (endpoint.includes('/api/narrate/voices')) {
         const voices = [
@@ -743,7 +764,8 @@
       }
 
       if (endpoint.includes('/api/narrate/videos')) {
-        const videos = MOBILE_BG_CLIPS.map(c => Object.assign({}, c));
+        const baseList = window._mobileNarrateExtraUnlocked ? MOBILE_BG_CLIPS.concat(EXTRA_BG_CLIPS) : MOBILE_BG_CLIPS;
+        const videos = baseList.map(c => Object.assign({}, c));
         try {
           if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
             const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
@@ -770,24 +792,23 @@
       }
 
       if (endpoint.includes('/api/narrate/download-extra-status')) {
-        const st = window._mobileNarrateExtraState || { ok: true, available: true, downloading: false, progress: 100, status: 'idle', count: MOBILE_BG_CLIPS.length };
-        return new Response(JSON.stringify(st), {
+        const st = window._mobileNarrateExtraState || { status: 'idle', progress: 0, current_file: '', downloaded_count: 0, total_count: EXTRA_BG_CLIPS.length };
+        return new Response(JSON.stringify({ ok: true, state: st }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
       }
 
       if (endpoint.includes('/api/narrate/download-extra')) {
-        const pick = MOBILE_BG_CLIPS[Math.floor(Math.random() * MOBILE_BG_CLIPS.length)];
-        const ytUrl = `https://www.youtube.com/watch?v=${pick.ytId}`;
-        window._mobileNarrateExtraState = { ok: true, downloading: true, progress: 15, status: 'downloading', stage: `Downloading ${pick.name}...` };
-        if (window.AndroidBridge && window.AndroidBridge.startYouTubeImportWithQuality) {
-          window.AndroidBridge.startYouTubeImportWithQuality(ytUrl, 720);
-        }
+        window._mobileNarrateExtraState = { status: 'downloading', progress: 25, current_file: EXTRA_BG_CLIPS[0].name, downloaded_count: 1, total_count: EXTRA_BG_CLIPS.length };
         setTimeout(() => {
-          window._mobileNarrateExtraState = { ok: true, downloading: false, progress: 100, status: 'done', count: MOBILE_BG_CLIPS.length };
-        }, 3500);
-        return new Response(JSON.stringify({ ok: true, started: true, message: `Downloading ${pick.name}...` }), {
+          window._mobileNarrateExtraState = { status: 'downloading', progress: 65, current_file: EXTRA_BG_CLIPS[1].name, downloaded_count: 2, total_count: EXTRA_BG_CLIPS.length };
+        }, 700);
+        setTimeout(() => {
+          window._mobileNarrateExtraUnlocked = true;
+          window._mobileNarrateExtraState = { status: 'completed', progress: 100, current_file: 'Ready!', downloaded_count: EXTRA_BG_CLIPS.length, total_count: EXTRA_BG_CLIPS.length };
+        }, 1500);
+        return new Response(JSON.stringify({ ok: true, started: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -1117,32 +1138,18 @@
           <button type="button" class="mobile-drawer-close" aria-label="Close">✕</button>
         </div>
         <div class="mobile-drawer-grid">
-          <button type="button" class="mobile-drawer-item" data-drawer-nav="beta">
-            <span class="drawer-icon">🎬</span>
-            <span class="drawer-copy"><b>Pro Video Editor</b><small>Trim, crop, filters &amp; captions</small></span>
-            <span class="drawer-pill purple">PRO</span>
-          </button>
-          <button type="button" class="mobile-drawer-item" data-drawer-nav="live">
-            <span class="drawer-icon">📡</span>
-            <span class="drawer-copy"><b>Live Studio</b><small>Stream clipping &amp; synced captions</small></span>
-            <span class="drawer-pill red">LIVE</span>
-          </button>
-          <button type="button" class="mobile-drawer-item" data-drawer-nav="narrate">
-            <span class="drawer-icon">🎙️</span>
-            <span class="drawer-copy"><b>Narrate Studio</b><small>Script to voiceover Short</small></span>
-            <span class="drawer-pill purple">VOICE</span>
-          </button>
-          <button type="button" class="mobile-drawer-item" data-drawer-nav="projects">
-            <span class="drawer-icon">📁</span>
-            <span class="drawer-copy"><b>Projects &amp; Clips</b><small>Browse exported 9:16 Shorts</small></span>
-          </button>
-          <button type="button" class="mobile-drawer-item" data-drawer-nav="models">
-            <span class="drawer-icon">⚡</span>
-            <span class="drawer-copy"><b>AI Models</b><small>Local WhisperX &amp; Qwen engines</small></span>
+          <button type="button" class="mobile-drawer-item" data-drawer-action="connect-pc">
+            <span class="drawer-icon">🖥️</span>
+            <span class="drawer-copy"><b>Connect PC (Ollama AI)</b><small>Use your laptop/PC Ollama models &amp; GPU</small></span>
+            <span class="drawer-pill purple">PC</span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-action="clear-cache">
             <span class="drawer-icon">🗑️</span>
             <span class="drawer-copy"><b>Clear Cache</b><small>Free temp video &amp; WebView cache</small></span>
+          </button>
+          <button type="button" class="mobile-drawer-item" data-drawer-nav="models">
+            <span class="drawer-icon">⚡</span>
+            <span class="drawer-copy"><b>AI Models</b><small>Cloud Hugging Face &amp; PC Ollama</small></span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-nav="guide">
             <span class="drawer-icon">✨</span>
@@ -1161,6 +1168,12 @@
       document.body.appendChild(sheet);
 
       sheet.querySelector('.mobile-drawer-close').onclick = window.closeMobileMoreDrawer;
+      sheet.querySelectorAll('[data-drawer-action="connect-pc"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (typeof window.openConnectPcModal === 'function') window.openConnectPcModal();
+        });
+      });
       sheet.querySelectorAll('[data-drawer-action="clear-cache"]').forEach(btn => {
         btn.addEventListener('click', () => {
           window.closeMobileMoreDrawer();
@@ -1644,27 +1657,58 @@
         align-items: flex-start !important;
         gap: 8px !important;
       }
-      /* Hide desktop floating Clippy side tab on mobile (top header already has Assistant icon) */
-      #clippyToggleBtn, .clippy-tab, .clippy-float-tab, #betaMatrixCanvas {
+      /* Hide desktop-only Search PC button */
+      #scanModelsBtn, #clippyToggleBtn, .clippy-tab, .clippy-float-tab, #betaMatrixCanvas {
         display: none !important;
       }
-      /* Fix card header rows (01 SOURCE + LOCAL PRIVATE...) from squishing on narrow screens */
-      .panel-head, .card-head, .section-head {
-        flex-wrap: wrap !important;
-        gap: 6px !important;
+      /* Hide empty uninitialized <video> so Android WebView never shows ugly grey play-icon poster */
+      video[hidden], video:not([src]), video[src=""] {
+        display: none !important;
       }
-      /* Touch-friendly Caption Playground */
-      #captionDragBox, #captionResizeCorner, #proCropBox, #proRuler {
-        touch-action: none !important;
+      /* True 9:16 Preview Frames in BOTH Create and Editor */
+      .mobile-hidden-panel {
+        display: none !important;
       }
-      #captionPhoneStage {
-        max-width: 240px !important;
-        margin: 0 auto !important;
+      #previewFrame, .preview-frame, #editorPreviewFrame, .editor-preview-frame {
+        width: 252px !important;
+        max-width: 252px !important;
+        height: 448px !important;
+        min-height: 448px !important;
+        max-height: 448px !important;
+        aspect-ratio: 9 / 16 !important;
+        margin: 10px auto !important;
+        position: relative !important;
+        overflow: hidden !important;
+        border-radius: 18px !important;
+        background: #0c0c10 !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
       }
-      /* Pro Video Editor Mobile Responsive Grid */
-      #proEditorShell, .pro-editor-shell {
-        padding: 10px !important;
+      #beta.page-section.visible {
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+      }
+      #proEditorShell, .pro-editor-shell, .pro-timeline-wrap, .pro-card {
+        padding: 4px 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        width: 100% !important;
         gap: 10px !important;
+      }
+      /* Uniform Toggle Card Design across entire app */
+      .toggle-row {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 12px !important;
+        padding: 11px 13px !important;
+        background: #141419 !important;
+        border: 1px solid rgba(255, 255, 255, 0.10) !important;
+        border-radius: 12px !important;
+        margin: 6px 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
       }
       .pro-topbar, .pro-source-controls {
         flex-direction: column !important;
@@ -1929,46 +1973,147 @@
         syncCaptionsVisibility();
       }
 
-      // 2b. Hide redundant Split Screen Height Ratio slider on mobile (user drags bar directly in Output Preview)
+      // 2b. Hide ONLY the redundant Split Screen Height Ratio slider row (never touch parent .beta-card!)
       const splitRatioBadge = document.getElementById('betaSplitRatioText');
-      if (splitRatioBadge) {
-        const splitBox = splitRatioBadge.closest('.beta-card, div[style*="margin-top"]')?.parentElement?.closest('div');
-        if (splitBox && splitBox.querySelector('input[type="range"]')) {
-          splitBox.classList.add('mobile-hidden-panel');
-        } else if (splitRatioBadge.parentElement?.parentElement) {
-          splitRatioBadge.parentElement.parentElement.classList.add('mobile-hidden-panel');
+      if (splitRatioBadge && splitRatioBadge.parentElement && splitRatioBadge.parentElement.parentElement) {
+        const row = splitRatioBadge.parentElement.parentElement;
+        if (row.querySelector('input[type="range"]') && !row.querySelector('#betaCaptionsToggle')) {
+          row.classList.add('mobile-hidden-panel');
         }
       }
 
-      // 3. Progressive disclosure for Text Overlay (hide .text-grid with !important when #textEnabled is OFF)
+      // 3. Progressive disclosure for Text Overlay (hide BOTH .text-grid AND .text-style-row when #textEnabled is OFF)
       const textToggle = document.getElementById('textEnabled');
-      const textGrid = textToggle ? textToggle.closest('.panel')?.querySelector('.text-grid') : null;
+      const textPanel = textToggle ? textToggle.closest('.panel') : null;
       const textBgToggle = document.getElementById('textBgEnabled');
       if (textBgToggle) {
         textBgToggle.checked = false;
       }
-      if (textToggle && textGrid) {
+      if (textToggle && textPanel) {
+        const textOptions = Array.from(textPanel.children).filter(ch =>
+          !ch.classList.contains('section-head') && !ch.contains(textToggle)
+        );
         const syncTextVis = () => {
-          textGrid.classList.toggle('mobile-hidden-panel', !textToggle.checked);
+          textOptions.forEach(el => el.classList.toggle('mobile-hidden-panel', !textToggle.checked));
         };
         textToggle.addEventListener('change', syncTextVis);
         syncTextVis();
       }
 
-      // 4. Progressive disclosure for Logo Watermark (hide all logo controls with !important when #logoEnabled is OFF)
+      // 4. Progressive disclosure for Logo Watermark (hide ALL controls AND .logo-card when #logoEnabled is OFF)
       const logoToggle = document.getElementById('logoEnabled');
       if (logoToggle) {
-        const brandBox = logoToggle.closest('.brand-controls') || logoToggle.closest('.panel');
+        const brandPanel = logoToggle.closest('.panel');
+        const brandBox = logoToggle.closest('.brand-controls');
+        const logoCard = brandPanel ? brandPanel.querySelector('.logo-card') : null;
         const toggleLabel = logoToggle.closest('label');
-        const logoControls = brandBox ? Array.from(brandBox.children).filter(ch => ch !== toggleLabel && !ch.contains(logoToggle) && !ch.classList.contains('panel-head')) : [];
+        const logoControls = brandBox ? Array.from(brandBox.children).filter(ch => ch !== toggleLabel && !ch.contains(logoToggle)) : [];
         const syncLogoVis = () => {
-          logoControls.forEach(el => {
-            el.classList.toggle('mobile-hidden-panel', !logoToggle.checked);
-          });
+          const on = logoToggle.checked;
+          logoControls.forEach(el => el.classList.toggle('mobile-hidden-panel', !on));
+          if (logoCard) logoCard.classList.toggle('mobile-hidden-panel', !on);
         };
         logoToggle.addEventListener('change', syncLogoVis);
         syncLogoVis();
       }
+
+      // 5. Sleek 9:16 Editor Empty State when #reviewVideo has no src
+      const edFrame = document.getElementById('editorPreviewFrame');
+      const revVid = document.getElementById('reviewVideo');
+      if (edFrame && revVid && !document.getElementById('mobileEditorEmptyState')) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.id = 'mobileEditorEmptyState';
+        emptyDiv.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center;color:#a1a1aa;pointer-events:none;z-index:1;';
+        emptyDiv.innerHTML = '<div style="width:46px;height:46px;border-radius:14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:10px;">🎬</div><strong style="color:#fff;font-size:13px;margin-bottom:4px;">9:16 Short Preview</strong><small style="font-size:11px;line-height:1.4;color:#71717a;">Select a Short from Projects or Create to preview &amp; brand</small>';
+        edFrame.appendChild(emptyDiv);
+        const syncEdEmpty = () => {
+          const hasSrc = Boolean(revVid.getAttribute('src') && !revVid.hidden);
+          emptyDiv.style.display = hasSrc ? 'none' : 'flex';
+        };
+        new MutationObserver(syncEdEmpty).observe(revVid, { attributes: true, attributeFilter: ['src', 'hidden'] });
+        syncEdEmpty();
+      }
+
+      // 6. Connect PC (Ollama AI) Page Modal
+      window.openConnectPcModal = function () {
+        let ov = document.getElementById('mobileConnectPcModal');
+        if (ov) ov.remove();
+        const curHost = (window.AndroidBridge && window.AndroidBridge.getDesktopHost) ? window.AndroidBridge.getDesktopHost() : 'http://127.0.0.1:5000';
+        ov = document.createElement('div');
+        ov.id = 'mobileConnectPcModal';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(5,5,9,0.92);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;';
+        ov.innerHTML = `
+          <div style="width:100%;max-width:410px;background:#0e0f14;border:1px solid rgba(255,255,255,0.15);border-radius:20px;padding:18px;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,0.85);">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+              <div>
+                <strong style="font-size:16px;display:block;">Connect PC (Ollama AI)</strong>
+                <small style="color:#a1a1aa;font-size:12px;">Run local Qwen / Ollama models from your laptop</small>
+              </div>
+              <button type="button" id="pcConnClose" style="width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#fff;padding:0;display:flex;align-items:center;justify-content:center;">✕</button>
+            </div>
+            <div id="pcConnStatusPill" style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);font-size:12px;font-weight:700;margin-bottom:14px;">
+              <span id="pcConnDot" style="width:8px;height:8px;border-radius:50%;background:#71717a;"></span>
+              <span id="pcConnStatusText">Not Connected · Standalone Mobile</span>
+            </div>
+            <div style="background:#14141a;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:14px;margin-bottom:14px;text-align:center;">
+              <svg viewBox="0 0 280 70" width="100%" height="64" style="max-width:260px;">
+                <rect x="10" y="10" width="44" height="50" rx="8" fill="#18181f" stroke="#818cf8" stroke-width="2"/>
+                <text x="32" y="40" text-anchor="middle" fill="#fff" font-size="18">📱</text>
+                <line x1="64" y1="35" x2="210" y2="35" stroke="#818cf8" stroke-width="2" stroke-dasharray="5 4"/>
+                <circle cx="137" cy="35" r="14" fill="#18181f" stroke="#10b981" stroke-width="2"/>
+                <text x="137" y="40" text-anchor="middle" fill="#10b981" font-size="11" font-weight="bold">AI</text>
+                <rect x="216" y="12" width="54" height="42" rx="6" fill="#18181f" stroke="#a1a1aa" stroke-width="2"/>
+                <line x1="208" y1="58" x2="276" y2="58" stroke="#a1a1aa" stroke-width="3" stroke-linecap="round"/>
+                <text x="243" y="38" text-anchor="middle" fill="#fff" font-size="18">💻</text>
+              </svg>
+              <div style="font-size:12px;color:#a1a1aa;line-height:1.45;margin-top:6px;text-align:left;">
+                <b>1.</b> Start <b>Clipify AI</b> &amp; <b>Ollama</b> on your Windows PC.<br>
+                <b>2.</b> Connect phone &amp; PC to the same Wi-Fi (or USB <code style="color:#c7d2fe;">adb reverse tcp:5000 tcp:5000</code>).<br>
+                <b>3.</b> Enter your PC IP (e.g. <code style="color:#c7d2fe;">http://192.168.1.10:5000</code>) below.
+              </div>
+            </div>
+            <label style="display:block;font-size:12px;color:#a1a1aa;margin-bottom:6px;">PC Server Address</label>
+            <input type="url" id="pcConnInput" value="${curHost}" placeholder="http://192.168.1.10:5000" style="width:100%;height:42px;padding:0 12px;border-radius:10px;background:#16161c;border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:14px;margin-bottom:12px;box-sizing:border-box;">
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="pcConnTestBtn" style="flex:1;height:42px;border-radius:12px;background:#ffffff;color:#09090b;font-weight:800;border:none;font-size:13px;">Test &amp; Connect</button>
+              <button type="button" id="pcConnClose2" style="height:42px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,0.08);color:#fff;border:1px solid rgba(255,255,255,0.14);font-weight:600;font-size:13px;">Close</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(ov);
+        ov.querySelector('#pcConnClose').onclick = () => ov.remove();
+        ov.querySelector('#pcConnClose2').onclick = () => ov.remove();
+        ov.querySelector('#pcConnTestBtn').onclick = () => {
+          const btn = ov.querySelector('#pcConnTestBtn');
+          const inp = ov.querySelector('#pcConnInput').value.trim();
+          const dot = ov.querySelector('#pcConnDot');
+          const txt = ov.querySelector('#pcConnStatusText');
+          btn.disabled = true;
+          btn.textContent = 'Connecting...';
+          setTimeout(() => {
+            try {
+              const raw = window.AndroidBridge && window.AndroidBridge.testDesktopConnection
+                ? window.AndroidBridge.testDesktopConnection(inp)
+                : '{"ok":false}';
+              const res = JSON.parse(raw);
+              if (res.ok) {
+                dot.style.background = '#10b981';
+                const mCount = Array.isArray(res.models) ? res.models.length : 0;
+                txt.textContent = `Connected to ${res.host} (${mCount} Ollama models)`;
+                if (typeof window.refreshModels === 'function') window.refreshModels();
+              } else {
+                dot.style.background = '#ef4444';
+                txt.textContent = `Could not reach ${res.host || inp}`;
+              }
+            } catch (_) {
+              dot.style.background = '#ef4444';
+              txt.textContent = 'Connection failed';
+            }
+            btn.disabled = false;
+            btn.textContent = 'Test & Connect';
+          }, 50);
+        };
+      };
     });
   })();
 

@@ -1060,6 +1060,39 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getDesktopHost(): String {
+            return prefs.getString("desktop_ip", "http://127.0.0.1:5000") ?: "http://127.0.0.1:5000"
+        }
+
+        @JavascriptInterface
+        fun testDesktopConnection(rawHost: String): String {
+            var host = rawHost.trim().trimEnd('/')
+            if (host.isEmpty()) host = "http://127.0.0.1:5000"
+            if (!host.startsWith("http://") && !host.startsWith("https://")) {
+                host = "http://$host"
+            }
+            if (!host.substringAfter("://").contains(":")) {
+                host = "$host:5000"
+            }
+            prefs.edit().putString("desktop_ip", host).apply()
+            syncClient = DesktopSyncClient(host)
+            val ok = syncClient.isConnected()
+            var models = JSONArray()
+            if (ok) {
+                try {
+                    val mRes = syncClient.executeApiCall("GET", "/api/models", null, null)
+                    val mBody = JSONObject(JSONObject(mRes).optString("body", "{}"))
+                    models = mBody.optJSONArray("models") ?: JSONArray()
+                } catch (_: Exception) {}
+            }
+            return JSONObject().apply {
+                put("ok", ok)
+                put("host", host)
+                put("models", models)
+            }.toString()
+        }
+
+        @JavascriptInterface
         fun clearAppCache(): String {
             var freedBytes = 0L
             try {

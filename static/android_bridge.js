@@ -1942,7 +1942,7 @@
       const createSection = document.getElementById('create');
       const createBtn = document.getElementById('createBtn');
       const wsGrid = createSection ? createSection.querySelector('.workspace-grid') : null;
-      const controlsCol = wsGrid ? wsGrid.querySelector('.controls-column') : null;
+      const controlsCol = wsGrid ? wsGrid.querySelector('.left-column') : null;
       const previewCol = wsGrid ? wsGrid.querySelector('.preview-column') : null;
       if (createSection && createBtn && wsGrid) {
         wsGrid.insertAdjacentElement('afterend', createBtn);
@@ -1962,9 +1962,9 @@
         const capLabel = capToggle.closest('label.toggle-row');
         const capBold = capLabel ? capLabel.querySelector('b') : null;
         if (capBold) capBold.textContent = 'Enable Subtitle Captions';
-        const capOuterBox = capLabel && capLabel.parentElement ? capLabel.parentElement.parentElement : null;
+        const capOuterBox = capToggle.closest('div[style*="border"]');
         if (capOuterBox && capOuterBox.contains(capContainer)) {
-          capOuterBox.style.cssText = 'margin-top:8px;padding:0;border:none;background:transparent;';
+          capOuterBox.style.cssText = 'margin-top:8px;padding:0;border:none !important;background:transparent !important;box-shadow:none !important;';
         }
         const capHeaderRow = capToggle.closest('div');
         if (capHeaderRow) {
@@ -2064,7 +2064,11 @@
           controlsCol.appendChild(pipelineBox);
         }
         // Clean betaCard header/styles so it acts as the Captions toggle panel
-        betaCard.style.padding = '12px 0';
+        betaCard.style.padding = '8px 0';
+        const textKicker = textPanel.querySelector('.kicker');
+        if (textKicker) textKicker.textContent = '04';
+        const brandKicker = brandPanel.querySelector('.kicker');
+        if (brandKicker) brandKicker.textContent = '05';
         controlsCol.appendChild(previewCol);
         controlsCol.appendChild(betaCard);
         controlsCol.appendChild(textPanel);

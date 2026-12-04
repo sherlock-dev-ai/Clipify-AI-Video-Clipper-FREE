@@ -423,8 +423,8 @@ input[type="range"] {
 
 .pro-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
   background: #050507;
   padding: 4px;
   border-radius: 10px;
@@ -432,13 +432,14 @@ input[type="range"] {
 }
 
 .pro-tab-btn {
-  padding: 7px 6px;
+  padding: 7px 4px;
   border-radius: 7px;
   border: none;
   background: transparent;
   color: rgba(255, 255, 255, 0.6);
-  font-size: 0.75rem;
+  font-size: 0.70rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }

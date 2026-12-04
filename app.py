@@ -1898,7 +1898,7 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         outputs = []
         if output_dir.exists():
             video_files = [p for p in sorted(output_dir.iterdir()) if p.is_file() and p.suffix.lower() == ".mp4" and p.stat().st_size >= 1024]
-            outputs = [p.name for p in video_files if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean")]
+            outputs = [p.name for p in video_files if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean") and not p.stem.endswith("_nocap")]
             if not outputs:
                 outputs = [p.name for p in video_files if p.name.endswith("_with_subtitles.mp4")]
         with jobs_lock:
@@ -4978,12 +4978,21 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
                         f"pad=trunc(iw/{v_zoom:.3f}/2)*2:trunc(ih/{v_zoom:.3f}/2)*2:(ow-iw)/2:(oh-ih)/2:black"
                     )
             else:
-                v_filters.append(
-                    f"scale=w=trunc({tw}*{v_zoom:.3f}/2)*2:h=trunc({th}*{v_zoom:.3f}/2)*2:force_original_aspect_ratio=decrease,"
-                    f"scale=trunc(iw/2)*2:trunc(ih/2)*2,"
-                    f"pad=max({tw}\\,iw):max({th}\\,ih):(ow-iw)/2:(oh-ih)/2:black,"
-                    f"crop={tw}:{th}:max(0\\,min(iw-{tw}\\,(iw-{tw})/2-{pan_x:.3f}*{tw})):max(0\\,min(ih-{th}\\,(ih-{th})/2-{pan_y:.3f}*{th}))"
-                )
+                if payload.get("blur_bg"):
+                    v_filters.append(
+                        f"split=2[fg_in][bg_in];"
+                        f"[bg_in]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=20:2[bg_blur];"
+                        f"[fg_in]scale=w=trunc({tw}*{v_zoom:.3f}/2)*2:h=trunc({th}*{v_zoom:.3f}/2)*2:force_original_aspect_ratio=decrease,"
+                        f"scale=trunc(iw/2)*2:trunc(ih/2)*2[fg_sc];"
+                        f"[bg_blur][fg_sc]overlay=(W-w)/2:(H-h)/2"
+                    )
+                else:
+                    v_filters.append(
+                        f"scale=w=trunc({tw}*{v_zoom:.3f}/2)*2:h=trunc({th}*{v_zoom:.3f}/2)*2:force_original_aspect_ratio=decrease,"
+                        f"scale=trunc(iw/2)*2:trunc(ih/2)*2,"
+                        f"pad=max({tw}\\,iw):max({th}\\,ih):(ow-iw)/2:(oh-ih)/2:black,"
+                        f"crop={tw}:{th}:max(0\\,min(iw-{tw}\\,(iw-{tw})/2-{pan_x:.3f}*{tw})):max(0\\,min(ih-{th}\\,(ih-{th})/2-{pan_y:.3f}*{th}))"
+                    )
 
         # Color / Filter presets
         preset = str(payload.get("filter_preset") or "original").lower()
@@ -5751,7 +5760,7 @@ def status(job_id: str):
             out_dir = JOBS / job_id / "output"
             if out_dir.exists():
                 vfiles = [p for p in sorted(out_dir.iterdir()) if p.is_file() and p.suffix.lower() == ".mp4" and p.stat().st_size >= 1024]
-                outputs = [p.name for p in vfiles if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean")]
+                outputs = [p.name for p in vfiles if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean") and not p.stem.endswith("_nocap")]
                 if not outputs:
                     outputs = [p.name for p in vfiles if p.name.endswith("_with_subtitles.mp4")]
                 if outputs:
@@ -6336,7 +6345,7 @@ def projects():
         inp = d / "input"
         out = d / "output"
         videos = [x.name for x in inp.iterdir() if x.is_file() and x.suffix.lower() in {".mp4",".mov",".mkv",".webm",".avi",".m4v"}] if inp.exists() else []
-        outputs = [x.name for x in out.iterdir() if x.is_file() and x.suffix.lower() == ".mp4" and not x.name.startswith("_tmp_") and not x.stem.endswith("_clean")] if out.exists() else []
+        outputs = [x.name for x in out.iterdir() if x.is_file() and x.suffix.lower() == ".mp4" and not x.name.startswith("_tmp_") and not x.stem.endswith("_clean") and not x.stem.endswith("_nocap")] if out.exists() else []
         job = jobs.get(d.name, {})
         meta_path = d / "project.json"
         try:

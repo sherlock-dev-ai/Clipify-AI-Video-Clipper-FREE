@@ -112,32 +112,19 @@ select {
   width: 220px;
   padding: 20px 14px 14px;
   border-right: none;
-  background: rgba(8, 12, 16, 0.72);
-  backdrop-filter: blur(18px);
+  background: transparent;
+  backdrop-filter: none;
   z-index: 2147483648 !important;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .sidebar::-webkit-scrollbar {
-  width: 4px;
-}
-
-.sidebar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sidebar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 4px;
-}
-
-.sidebar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.35);
+  display: none;
 }
 
 .brand {
@@ -1724,18 +1711,23 @@ button {
 }
 
 .panel {
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  background: rgba(13, 17, 22, 0.8);
-  box-shadow: var(--shadow);
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.panel:first-child {
+  border-top: none;
 }
 
 .upload-panel,
 .settings-panel,
 .branding-panel,
 .text-panel {
-  padding: 22px 20px 20px;
-  margin-bottom: 16px;
+  padding: 24px 0;
+  margin-bottom: 0;
 }
 
 .section-head,
@@ -2016,13 +2008,12 @@ label {
 
 .duration-note,
 .control-help {
-  margin-top: 12px;
+  margin-top: 8px;
   color: var(--muted-2);
   font-size: 11px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
-  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
 }
 
 .model-field {
@@ -2176,11 +2167,10 @@ label {
   align-items: center;
   gap: 14px;
   min-height: 220px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  border: none;
+  background: transparent;
   text-align: center;
-  padding: 18px;
+  padding: 12px;
 }
 
 .logo-preview {
@@ -2247,7 +2237,8 @@ label {
 }
 
 .preview-panel {
-  padding: 18px;
+  border-top: none;
+  padding: 10px 0 18px;
 }
 
 .preview-head {

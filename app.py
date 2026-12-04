@@ -3342,6 +3342,10 @@ def import_youtube():
                 if node_binary and detected_platform == "youtube":
                     command.extend(["--js-runtimes", f"node:{node_binary}", "--remote-components", "ejs:github"])
                 command.extend(["-o", output_template, source_url])
+                try:
+                    (job_dir / "yt_url.txt").write_text(source_url, encoding="utf-8")
+                except Exception:
+                    pass
                 proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding="utf-8", errors="replace", bufsize=1,
                                          creationflags=_hidden_creationflags())
@@ -6535,10 +6539,11 @@ def sync_project():
         return jsonify({"error": f"Failed to sync project: {exc}"}), 500
 
 def _sync_downloaded_videos_dir() -> Path:
-    """Ensure a unified downloads folder contains hardlinks/copies of all link-imported videos."""
+    """Ensure a unified downloads folder contains hardlinks/copies of ONLY link-imported videos."""
     dl_dir = USER_DATA_DIR / "downloads"
     dl_dir.mkdir(parents=True, exist_ok=True)
     video_exts = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
+    valid_names: set[str] = set()
     if JOBS.is_dir():
         for job_d in JOBS.iterdir():
             if not job_d.is_dir():
@@ -6546,14 +6551,17 @@ def _sync_downloaded_videos_dir() -> Path:
             in_d = job_d / "input"
             if not in_d.is_dir():
                 continue
+            has_url_marker = (job_d / "yt_url.txt").is_file()
             for vf in in_d.iterdir():
                 if not vf.is_file() or vf.suffix.lower() not in video_exts or vf.stat().st_size < 1024:
                     continue
-                # Include link-imported videos (youtube.* / yt_source_* / twitch_*)
                 low_name = vf.name.lower()
-                if not (low_name.startswith("youtube.") or low_name.startswith("yt_source_") or "twitch" in low_name or (job_d / "yt_url.txt").is_file()):
+                # Strictly include only videos downloaded via YouTube / Twitch / Kick link import
+                if not (low_name.startswith("youtube.") or low_name.startswith("yt_source_") or has_url_marker):
                     continue
-                dest = dl_dir / f"{job_d.name[:8]}_{vf.name}"
+                dest_name = f"{job_d.name[:8]}_{vf.name}"
+                valid_names.add(dest_name)
+                dest = dl_dir / dest_name
                 if not dest.exists():
                     try:
                         os.link(vf, dest)
@@ -6562,6 +6570,12 @@ def _sync_downloaded_videos_dir() -> Path:
                             shutil.copy2(vf, dest)
                         except Exception:
                             pass
+    for old_f in dl_dir.iterdir():
+        if old_f.is_file() and old_f.name not in valid_names:
+            try:
+                old_f.unlink()
+            except OSError:
+                pass
     return dl_dir
 
 

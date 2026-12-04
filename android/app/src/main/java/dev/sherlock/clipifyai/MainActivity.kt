@@ -338,6 +338,9 @@ class MainActivity : AppCompatActivity() {
                 null
             )
         }
+        binding.btnHeaderDiscord.setOnClickListener {
+            openExternalUrl("https://discord.gg/5ZBsasgryX")
+        }
         binding.btnHeaderGithub.setOnClickListener {
             openExternalUrl("https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE")
         }

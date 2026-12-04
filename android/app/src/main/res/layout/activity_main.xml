@@ -38,31 +38,6 @@
             android:fontFamily="sans-serif-medium"
             android:layout_marginStart="9dp" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="24dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/bg_pill_dark"
-            android:paddingStart="8dp"
-            android:paddingEnd="9dp"
-            android:layout_marginStart="8dp">
-
-            <View
-                android:layout_width="7dp"
-                android:layout_height="7dp"
-                android:background="@drawable/bg_dot_green" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Studio"
-                android:textColor="#E4E4E7"
-                android:textSize="11sp"
-                android:textStyle="bold"
-                android:layout_marginStart="5dp" />
-        </LinearLayout>
-
         <View
             android:layout_width="0dp"
             android:layout_height="0dp"
@@ -83,7 +58,19 @@
             android:foreground="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
-            android:layout_marginEnd="7dp" />
+            android:layout_marginEnd="6dp" />
+
+        <ImageButton
+            android:id="@+id/btn_header_discord"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_icon_btn_round"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_nav_discord"
+            android:tint="#818CF8"
+            android:contentDescription="Join Discord"
+            android:layout_marginEnd="6dp" />
 
         <ImageButton
             android:id="@+id/btn_header_tour"

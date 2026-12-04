@@ -1721,13 +1721,17 @@
         gap: 6px !important;
         white-space: nowrap !important;
       }
-      /* True 9:16 Output Preview + smooth touch dragging */
+      /* True 9:16 Output Preview (YT Shorts aspect) + smooth touch dragging */
+      .mobile-hidden-panel {
+        display: none !important;
+      }
       #previewFrame, .preview-frame {
-        width: 100% !important;
-        max-width: 260px !important;
+        width: 252px !important;
+        max-width: 252px !important;
+        height: 448px !important;
+        min-height: 448px !important;
+        max-height: 448px !important;
         aspect-ratio: 9 / 16 !important;
-        height: auto !important;
-        min-height: 0 !important;
         margin: 10px auto !important;
         position: relative !important;
         overflow: hidden !important;
@@ -1925,28 +1929,42 @@
         syncCaptionsVisibility();
       }
 
-      // 3. Progressive disclosure for Text Overlay (hide .text-grid when #textEnabled is OFF)
+      // 2b. Hide redundant Split Screen Height Ratio slider on mobile (user drags bar directly in Output Preview)
+      const splitRatioBadge = document.getElementById('betaSplitRatioText');
+      if (splitRatioBadge) {
+        const splitBox = splitRatioBadge.closest('.beta-card, div[style*="margin-top"]')?.parentElement?.closest('div');
+        if (splitBox && splitBox.querySelector('input[type="range"]')) {
+          splitBox.classList.add('mobile-hidden-panel');
+        } else if (splitRatioBadge.parentElement?.parentElement) {
+          splitRatioBadge.parentElement.parentElement.classList.add('mobile-hidden-panel');
+        }
+      }
+
+      // 3. Progressive disclosure for Text Overlay (hide .text-grid with !important when #textEnabled is OFF)
       const textToggle = document.getElementById('textEnabled');
       const textGrid = textToggle ? textToggle.closest('.panel')?.querySelector('.text-grid') : null;
       const textBgToggle = document.getElementById('textBgEnabled');
       if (textBgToggle) {
-        textBgToggle.checked = false; // Transparent text overlay by default
+        textBgToggle.checked = false;
       }
       if (textToggle && textGrid) {
         const syncTextVis = () => {
-          textGrid.style.display = textToggle.checked ? 'grid' : 'none';
+          textGrid.classList.toggle('mobile-hidden-panel', !textToggle.checked);
         };
         textToggle.addEventListener('change', syncTextVis);
         syncTextVis();
       }
 
-      // 4. Progressive disclosure for Logo Watermark (hide logo controls when #logoEnabled is OFF)
+      // 4. Progressive disclosure for Logo Watermark (hide all logo controls with !important when #logoEnabled is OFF)
       const logoToggle = document.getElementById('logoEnabled');
       if (logoToggle) {
-        const logoPanel = logoToggle.closest('.panel');
-        const logoControls = logoPanel ? Array.from(logoPanel.children).filter(ch => !ch.contains(logoToggle) && !ch.classList.contains('panel-head')) : [];
+        const brandBox = logoToggle.closest('.brand-controls') || logoToggle.closest('.panel');
+        const toggleLabel = logoToggle.closest('label');
+        const logoControls = brandBox ? Array.from(brandBox.children).filter(ch => ch !== toggleLabel && !ch.contains(logoToggle) && !ch.classList.contains('panel-head')) : [];
         const syncLogoVis = () => {
-          logoControls.forEach(el => { el.style.display = logoToggle.checked ? '' : 'none'; });
+          logoControls.forEach(el => {
+            el.classList.toggle('mobile-hidden-panel', !logoToggle.checked);
+          });
         };
         logoToggle.addEventListener('change', syncLogoVis);
         syncLogoVis();

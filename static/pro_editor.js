@@ -497,6 +497,7 @@
       const payload = {
         job_id: state.jobId,
         source_filename: state.sourceFilename,
+        source_path: state.videoUrl || '',
         segments: state.segments,
         crop: state.crop,
         canvas_aspect: state.canvasAspect,

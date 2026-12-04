@@ -736,6 +736,7 @@ class AndroidMediaProcessor(private val context: Context) {
         videoTitle: String = "",
         windowOverride: Pair<Long, Long>? = null,
         captionStyleConfig: CaptionStyleConfig = CaptionStyleConfig(),
+        swapSplit: Boolean = false,
         textOverlayText: String = "",
         textOverlayX: Float = 50f,
         textOverlayY: Float = 18f,
@@ -855,7 +856,7 @@ class AndroidMediaProcessor(private val context: Context) {
 
                 val videoEffects = mutableListOf<Effect>()
                 if (isSplitLayout) {
-                    videoEffects.add(SplitScreenGlEffect(camCoords.first, camCoords.second, camCoords.third, tier.w, tier.h))
+                    videoEffects.add(SplitScreenGlEffect(camCoords.first, camCoords.second, camCoords.third, tier.w, tier.h, swapSplit))
                 } else {
                     videoEffects.add(Presentation.createForWidthAndHeight(tier.w, tier.h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 }
@@ -1165,6 +1166,15 @@ class AndroidMediaProcessor(private val context: Context) {
     ): Boolean {
         onProgress(8, "Preparing Pro Editor timeline...")
         val (srcW, srcH) = getVideoDimensions(Uri.fromFile(sourceFile))
+        val cropObj = payload.optJSONObject("crop")
+        val cropEnabled = cropObj != null && cropObj.optBoolean("enabled", false)
+        val cx = if (cropEnabled) cropObj!!.optDouble("x", 0.0).toFloat().coerceIn(0f, 0.9f) else 0f
+        val cy = if (cropEnabled) cropObj!!.optDouble("y", 0.0).toFloat().coerceIn(0f, 0.9f) else 0f
+        val cw = if (cropEnabled) cropObj!!.optDouble("w", 1.0).toFloat().coerceIn(0.1f, 1.0f - cx) else 1f
+        val ch = if (cropEnabled) cropObj!!.optDouble("h", 1.0).toFloat().coerceIn(0.1f, 1.0f - cy) else 1f
+        val effW = (srcW * cw).toInt().coerceAtLeast(2)
+        val effH = (srcH * ch).toInt().coerceAtLeast(2)
+
         val canvasAspect = payload.optString("canvas_aspect", "original")
         val (outW, outH) = when (canvasAspect) {
             "9:16" -> Pair(1080, 1920)
@@ -1172,21 +1182,16 @@ class AndroidMediaProcessor(private val context: Context) {
             "1:1" -> Pair(1080, 1080)
             "4:5" -> Pair(1080, 1350)
             else -> {
-                val safeW = if (srcW >= 1080) 1080 else srcW.coerceAtLeast(720)
-                val safeH = ((safeW.toDouble() / srcW.coerceAtLeast(1)) * srcH).toInt().let { if (it % 2 == 0) it else it + 1 }
-                Pair(safeW, safeH.coerceAtLeast(480))
+                val safeW = if (effW >= 1080) 1080 else effW.coerceAtLeast(480).let { if (it % 2 == 0) it else it + 1 }
+                val safeH = ((safeW.toDouble() / effW.coerceAtLeast(1)) * effH).toInt().let { if (it % 2 == 0) it else it + 1 }
+                Pair(safeW, safeH.coerceAtLeast(360))
             }
         }
 
         val videoEffects = mutableListOf<Effect>()
 
         // Visual Screen Crop
-        val cropObj = payload.optJSONObject("crop")
-        if (cropObj != null && cropObj.optBoolean("enabled", false)) {
-            val cx = cropObj.optDouble("x", 0.0).toFloat().coerceIn(0f, 0.9f)
-            val cy = cropObj.optDouble("y", 0.0).toFloat().coerceIn(0f, 0.9f)
-            val cw = cropObj.optDouble("w", 1.0).toFloat().coerceIn(0.1f, 1.0f - cx)
-            val ch = cropObj.optDouble("h", 1.0).toFloat().coerceIn(0.1f, 1.0f - cy)
+        if (cropEnabled) {
             val ndcLeft = cx * 2f - 1f
             val ndcRight = (cx + cw) * 2f - 1f
             val ndcTop = 1f - cy * 2f
@@ -1194,21 +1199,45 @@ class AndroidMediaProcessor(private val context: Context) {
             videoEffects.add(Crop(ndcLeft, ndcRight, ndcBottom, ndcTop))
         }
 
-        // Rotate & Flip
+        // Video Zoom & Pan inside frame
+        val videoZoom = payload.optDouble("video_zoom", 1.0).toFloat().coerceIn(0.5f, 3.0f)
+        val panX = payload.optDouble("pan_x", 0.0).toFloat().coerceIn(-0.5f, 0.5f)
+        val panY = payload.optDouble("pan_y", 0.0).toFloat().coerceIn(-0.5f, 0.5f)
+        if (videoZoom > 1.01f) {
+            val halfSpan = (1f / videoZoom).coerceIn(0.2f, 1.0f)
+            val centerNdcX = (-panX * 2f).coerceIn(-(1f - halfSpan), 1f - halfSpan)
+            val centerNdcY = (panY * 2f).coerceIn(-(1f - halfSpan), 1f - halfSpan)
+            videoEffects.add(
+                Crop(
+                    (centerNdcX - halfSpan).coerceIn(-1f, 0.9f),
+                    (centerNdcX + halfSpan).coerceIn(-0.9f, 1f),
+                    (centerNdcY - halfSpan).coerceIn(-1f, 0.9f),
+                    (centerNdcY + halfSpan).coerceIn(-0.9f, 1f)
+                )
+            )
+        }
+
+        // Rotate, Flip & Zoom-out Scale
         val rotateDeg = payload.optInt("rotate", 0).toFloat()
         val flipH = payload.optBoolean("flip_h", false)
         val flipV = payload.optBoolean("flip_v", false)
-        if (rotateDeg != 0f || flipH || flipV) {
+        val zoomOutScale = if (videoZoom < 0.99f) videoZoom else 1.0f
+        if (rotateDeg != 0f || flipH || flipV || zoomOutScale < 0.99f) {
             videoEffects.add(
                 ScaleAndRotateTransformation.Builder()
                     .setRotationDegrees(rotateDeg)
-                    .setScale(if (flipH) -1f else 1f, if (flipV) -1f else 1f)
+                    .setScale((if (flipH) -1f else 1f) * zoomOutScale, (if (flipV) -1f else 1f) * zoomOutScale)
                     .build()
             )
         }
 
-        // Aspect Ratio Presentation
-        videoEffects.add(Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+        // Aspect Ratio Presentation (fit cleanly when canvas_aspect is framed or zoomed out)
+        val presMode = if (canvasAspect != "original" || zoomOutScale < 0.99f) {
+            Presentation.LAYOUT_SCALE_TO_FIT
+        } else {
+            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+        }
+        videoEffects.add(Presentation.createForWidthAndHeight(outW, outH, presMode))
 
         // Filters & Color Adjustments
         val filterPreset = payload.optString("filter_preset", "original")

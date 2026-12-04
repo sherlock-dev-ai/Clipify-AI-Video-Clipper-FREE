@@ -1644,7 +1644,7 @@ def _pipeline_command(input_dir: Path) -> list[str]:
 
 
 def run_job(
-job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, max_duration: int, branding: dict[str, Any], split_screen: bool = False, fast_whisper: bool = True, gaming_split: bool = True, split_ratio: int = 50, upscale_quality: str = "high", language: str = "auto", disable_captions: bool = False, use_existing_transcription: bool = True) -> None:
+job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, max_duration: int, branding: dict[str, Any], split_screen: bool = False, fast_whisper: bool = True, gaming_split: bool = True, split_ratio: int = 50, upscale_quality: str = "high", language: str = "auto", disable_captions: bool = False, use_existing_transcription: bool = True, swap_split: bool = False) -> None:
     with jobs_lock:
         job = jobs[job_id]
         job["status"] = "running"
@@ -1717,6 +1717,7 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "CLIPPEDAI_WATERMARK_TEXT_Y": str(branding.get("watermark_text_y", 50)),
         "CLIPPEDAI_SPLIT_SCREEN": "1" if split_screen else "0",
         "CLIPPEDAI_GAMING_SPLIT": "1" if gaming_split else "0",
+        "CLIPPEDAI_SWAP_SPLIT": "1" if swap_split else "0",
         "CLIPPEDAI_SPLIT_RATIO": str(split_ratio),
         "CLIPPEDAI_FAST_WHISPER": "1" if fast_whisper else "0",
         "CLIPPEDAI_USE_EXISTING_TRANSCRIPTION": "1" if use_existing_transcription else "0",
@@ -3724,6 +3725,7 @@ def start():
     data = payload or {}
     split_screen = str(data.get("split_screen", data.get("splitScreen", "0"))).strip().lower() in {"1", "true", "yes", "on"}
     gaming_split = str(data.get("gaming_split", data.get("gamingSplit", "1"))).strip().lower() in {"1", "true", "yes", "on"}
+    swap_split = str(data.get("swap_split", data.get("swapSplit", "0"))).strip().lower() in {"1", "true", "yes", "on"}
     fast_whisper = str(data.get("fast_whisper", data.get("fastWhisper", "1"))).strip().lower() in {"1", "true", "yes", "on"}
     job_id = str(data.get("job_id", ""))
     mode = str(data.get("mode", "viral")).lower()
@@ -3893,14 +3895,15 @@ def start():
         jobs[job_id]["branding"] = branding
         jobs[job_id]["split_screen"] = split_screen
         jobs[job_id]["gaming_split"] = gaming_split
+        jobs[job_id]["swap_split"] = swap_split
         jobs[job_id]["split_ratio"] = split_ratio
         jobs[job_id]["fast_whisper"] = fast_whisper
         jobs[job_id]["use_existing_transcription"] = use_existing_transcription
         jobs[job_id]["upscale_quality"] = upscale_quality
         jobs[job_id]["disable_captions"] = disable_captions
         jobs[job_id]["language"] = language
-    threading.Thread(target=run_job, args=(job_id, mode, clips, model, font, min_duration, max_duration, branding, split_screen, fast_whisper, gaming_split, split_ratio, upscale_quality, language, disable_captions, use_existing_transcription), daemon=True).start()
-    return jsonify({"ok": True, "job_id": job_id, "model": model, "font": font, "min_duration": min_duration, "max_duration": max_duration, "branding": branding, "split_screen": split_screen, "gaming_split": gaming_split, "split_ratio": split_ratio, "fast_whisper": fast_whisper, "upscale_quality": upscale_quality, "disable_captions": disable_captions, "language": language})
+    threading.Thread(target=run_job, args=(job_id, mode, clips, model, font, min_duration, max_duration, branding, split_screen, fast_whisper, gaming_split, split_ratio, upscale_quality, language, disable_captions, use_existing_transcription, swap_split), daemon=True).start()
+    return jsonify({"ok": True, "job_id": job_id, "model": model, "font": font, "min_duration": min_duration, "max_duration": max_duration, "branding": branding, "split_screen": split_screen, "gaming_split": gaming_split, "swap_split": swap_split, "split_ratio": split_ratio, "fast_whisper": fast_whisper, "upscale_quality": upscale_quality, "disable_captions": disable_captions, "language": language})
 
 
 
@@ -4959,13 +4962,17 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
         if canvas_aspect in canvas_dims or abs(v_zoom - 1.0) > 0.01 or abs(pan_x) > 0.01 or abs(pan_y) > 0.01:
             tw, th = canvas_dims.get(canvas_aspect, (1080, 1920))
             if canvas_aspect == "original":
-                # Keep original frame size when zooming/panning
-                v_filters.append(
-                    f"scale=trunc(iw*{v_zoom:.3f}/2)*2:trunc(ih*{v_zoom:.3f}/2)*2,"
-                    f"pad=max(iw\\,trunc(iw/{v_zoom:.3f}/2)*2):max(ih\\,trunc(ih/{v_zoom:.3f}/2)*2):(ow-iw)/2:(oh-ih)/2:black,"
-                    f"crop=trunc(iw/min(1\\,{v_zoom:.3f})/2)*2:trunc(ih/min(1\\,{v_zoom:.3f})/2)*2:"
-                    f"max(0\\,min(iw-ow\\,(iw-ow)/2-{pan_x:.3f}*ow)):max(0\\,min(ih-oh\\,(ih-oh)/2-{pan_y:.3f}*oh))"
-                )
+                if v_zoom >= 1.0:
+                    v_filters.append(
+                        f"scale=trunc(iw*{v_zoom:.3f}/2)*2:trunc(ih*{v_zoom:.3f}/2)*2,"
+                        f"crop=trunc(iw/{v_zoom:.3f}/2)*2:trunc(ih/{v_zoom:.3f}/2)*2:"
+                        f"max(0\\,min(iw-ow\\,(iw-ow)/2-{pan_x:.3f}*ow)):max(0\\,min(ih-oh\\,(ih-oh)/2-{pan_y:.3f}*oh))"
+                    )
+                else:
+                    v_filters.append(
+                        f"scale=trunc(iw*{v_zoom:.3f}/2)*2:trunc(ih*{v_zoom:.3f}/2)*2,"
+                        f"pad=trunc(iw/{v_zoom:.3f}/2)*2:trunc(ih/{v_zoom:.3f}/2)*2:(ow-iw)/2:(oh-ih)/2:black"
+                    )
             else:
                 v_filters.append(
                     f"scale=w=trunc({tw}*{v_zoom:.3f}/2)*2:h=trunc({th}*{v_zoom:.3f}/2)*2:force_original_aspect_ratio=decrease,"

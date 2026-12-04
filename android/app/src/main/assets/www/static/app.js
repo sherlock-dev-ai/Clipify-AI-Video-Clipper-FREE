@@ -1979,6 +1979,7 @@ async function start() {
   if ($('#betaSplitRatio')?.value) {
     form.append('split_ratio', $('#betaSplitRatio').value);
   }
+  form.append('swap_split', window._clipifySwapSplit ? '1' : '0');
   if ($('#betaCaptionsToggle') && !$('#betaCaptionsToggle').checked) {
     form.append('disable_captions', '1');
     form.append('captions_enabled', '0');
@@ -4003,16 +4004,35 @@ function initBetaTestingSection() {
     const anySplitOn = splitMainOn || gamingSplitOn;
     const layoutAllows = !betaLayout || betaLayout.value !== 'normal';
     const isSplit = anySplitOn && layoutAllows;
+    const swapped = Boolean(window._clipifySwapSplit);
     if (betaSplitRow) betaSplitRow.style.display = isSplit ? 'block' : 'none';
     if (betaSplitOverlay) betaSplitOverlay.style.display = isSplit ? 'flex' : 'none';
     if (betaSplitTop) {
       const topLbl = betaSplitTop.querySelector('.split-panel-label');
-      if (topLbl) topLbl.textContent = gamingSplitOn ? '🎮 Top: Gameplay' : '👤 Top Panel';
+      if (topLbl) topLbl.textContent = gamingSplitOn ? (swapped ? '🎙️ Top: Camera' : '🎮 Top: Gameplay') : (swapped ? '👤 Top Panel (B)' : '👤 Top Panel');
     }
     if (betaSplitBottom) {
       const botLbl = betaSplitBottom.querySelector('.split-panel-label');
-      if (botLbl) botLbl.textContent = gamingSplitOn ? '🎙️ Bottom: Camera' : '👤 Bottom Panel';
+      if (botLbl) botLbl.textContent = gamingSplitOn ? (swapped ? '🎮 Bottom: Gameplay' : '🎙️ Bottom: Camera') : (swapped ? '👤 Bottom Panel (A)' : '👤 Bottom Panel');
     }
+    const swapBtn = $('#betaSwapSplitBtn');
+    if (swapBtn) {
+      swapBtn.style.background = swapped ? 'rgba(129, 140, 248, 0.45)' : 'rgba(255,255,255,0.18)';
+      swapBtn.style.borderColor = swapped ? 'rgba(165, 180, 252, 0.8)' : 'rgba(255,255,255,0.38)';
+    }
+  }
+
+  const betaSwapBtn = $('#betaSwapSplitBtn');
+  if (betaSwapBtn) {
+    ['pointerdown', 'mousedown', 'touchstart'].forEach(ev => {
+      betaSwapBtn.addEventListener(ev, (e) => { e.stopPropagation(); }, { passive: false });
+    });
+    betaSwapBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window._clipifySwapSplit = !window._clipifySwapSplit;
+      syncBetaLayoutVisibility();
+    });
   }
 
   if (betaLayout) {
@@ -4389,6 +4409,7 @@ function initBetaTestingSection() {
           split_screen: splitScreen,
           gaming_split: gamingSplit,
           split_ratio: splitRatioVal,
+          swap_split: window._clipifySwapSplit ? '1' : '0',
           fast_whisper: '1',
           branding: brandingPayload,
           captions_enabled: captionsEnabled,
@@ -4589,6 +4610,10 @@ function initBetaTestingSection() {
     state.jobId = jobId;
     state.source = { name: filename || 'pro_edited.mp4', size: 0, origin: 'pro_editor', jobId };
     betaState.jobId = jobId;
+    betaState.sourceFilename = filename || 'pro_edited.mp4';
+    if (mediaUrl && (mediaUrl.startsWith('file://') || mediaUrl.startsWith('/storage/') || mediaUrl.startsWith('/data/'))) {
+      window._lastAndroidUri = mediaUrl.startsWith('file://') ? mediaUrl.slice(7) : mediaUrl;
+    }
     if (create) create.disabled = false;
     const mainPrev = $('#sourcePreview');
     if (mainPrev && mediaUrl) {

@@ -58,6 +58,7 @@ class RenderForegroundService : Service() {
         val captionFont = intent?.getStringExtra("caption_font") ?: "Montserrat Extra Bold"
         val captionSize = intent?.getIntExtra("caption_size", 44) ?: 44
         val captionYPct = intent?.getFloatExtra("caption_y_pct", 75f) ?: 75f
+        val swapSplit = intent?.getBooleanExtra("swap_split", false) ?: false
         val textOverlayText = intent?.getStringExtra("text_overlay_text") ?: ""
         val textOverlayX = intent?.getFloatExtra("text_overlay_x", 50f) ?: 50f
         val textOverlayY = intent?.getFloatExtra("text_overlay_y", 18f) ?: 18f
@@ -215,6 +216,7 @@ class RenderForegroundService : Service() {
                                 videoTitle = dlTitle,
                                 windowOverride = win,
                                 captionStyleConfig = captionStyleConfig,
+                                swapSplit = swapSplit,
                                 textOverlayText = textOverlayText,
                                 textOverlayX = textOverlayX,
                                 textOverlayY = textOverlayY,
@@ -290,6 +292,7 @@ class RenderForegroundService : Service() {
                             videoTitle = sourceFile.nameWithoutExtension,
                             windowOverride = win,
                             captionStyleConfig = captionStyleConfig,
+                            swapSplit = swapSplit,
                             textOverlayText = textOverlayText,
                             textOverlayX = textOverlayX,
                             textOverlayY = textOverlayY,

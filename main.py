@@ -6423,13 +6423,20 @@ def _compose_gaming_split_layout(source_path: str, output_path: str,
     except (ValueError, TypeError):
         ratio_pct = 50.0
 
-    game_h = int(round(target_h * (ratio_pct / 100.0) / 2.0)) * 2
-    cam_h = target_h - game_h
-    if game_h % 2 != 0:
-        game_h += 1
-    if cam_h % 2 != 0:
-        cam_h += 1
-        game_h = target_h - cam_h
+    swap_split = os.getenv("CLIPPEDAI_SWAP_SPLIT", "0").strip().lower() in {"1", "true", "yes", "on"}
+    top_h = int(round(target_h * (ratio_pct / 100.0) / 2.0)) * 2
+    bot_h = target_h - top_h
+    if top_h % 2 != 0:
+        top_h += 1
+    if bot_h % 2 != 0:
+        bot_h += 1
+        top_h = target_h - bot_h
+    if swap_split:
+        cam_h = top_h
+        game_h = bot_h
+    else:
+        game_h = top_h
+        cam_h = bot_h
 
     try:
         # Check for persistent corner facecam box via ContentAnalyzer
@@ -6487,19 +6494,27 @@ def _compose_gaming_split_layout(source_path: str, output_path: str,
 
         prof = get_upscale_profile()
         flags = prof.get("scale_flags", "lanczos")
-        divider = game_h - 2
-        # Top panel: Whole gameplay (16:9 gameplay center-cropped to 1080x1080 without black sidebars)
+        divider = top_h - 2
+        # Whole gameplay (16:9 gameplay center-cropped without black sidebars)
         gameplay_crop = (
             f"scale={target_w}:{game_h}:force_original_aspect_ratio=increase:flags={flags},"
             f"crop={target_w}:{game_h}:(in_w-out_w)/2:(in_h-out_h)/2,setsar=1"
         )
 
-        vf = (
-            f"split=2[in_game][in_cam];"
-            f"[in_game]{gameplay_crop}[p_game];"
-            f"[in_cam]{cam_crop}[p_cam];"
-            f"[p_game][p_cam]vstack=inputs=2,drawbox=x=0:y={divider}:w={target_w}:h=4:color=black@0.65:t=fill[v]"
-        )
+        if swap_split:
+            vf = (
+                f"split=2[in_game][in_cam];"
+                f"[in_cam]{cam_crop}[p_cam];"
+                f"[in_game]{gameplay_crop}[p_game];"
+                f"[p_cam][p_game]vstack=inputs=2,drawbox=x=0:y={divider}:w={target_w}:h=4:color=black@0.65:t=fill[v]"
+            )
+        else:
+            vf = (
+                f"split=2[in_game][in_cam];"
+                f"[in_game]{gameplay_crop}[p_game];"
+                f"[in_cam]{cam_crop}[p_cam];"
+                f"[p_game][p_cam]vstack=inputs=2,drawbox=x=0:y={divider}:w={target_w}:h=4:color=black@0.65:t=fill[v]"
+            )
 
         cmd = [
             FFMPEG_BIN, "-i", source_path, "-filter_complex", vf,

@@ -412,6 +412,7 @@
             captionFont: captionFont,
             captionSize: captionSize,
             captionYPct: captionYPct,
+            swapSplit: Boolean(reqBody.swap_split === '1' || reqBody.swap_split === true),
             textOverlayText: textOverlayText,
             textOverlayX: textOverlayX,
             textOverlayY: textOverlayY,

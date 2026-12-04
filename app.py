@@ -6573,7 +6573,10 @@ def open_downloaded_videos():
     error_msg = None
     try:
         if sys.platform.startswith("win"):
-            subprocess.Popen(["explorer.exe", str(dl_dir)])
+            try:
+                os.startfile(str(dl_dir))
+            except Exception:
+                subprocess.Popen(["explorer.exe", str(dl_dir)])
             opened = True
         elif sys.platform == "darwin":
             subprocess.Popen(["open", str(dl_dir)])

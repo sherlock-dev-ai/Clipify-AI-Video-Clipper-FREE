@@ -37,6 +37,10 @@ $('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
     await fetch('/api/open-downloaded-videos', { method: 'POST' });
   } catch (_) {}
 });
+drop?.addEventListener('click', (e) => {
+  if (e.target.closest('#openDownloadedVideosBtn')) return;
+  if (input) input.click();
+});
 const positions = ['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right', 'bottom-left', 'bottom-center', 'bottom-right', 'custom'];
 
 function startTypewriter() {

@@ -1706,6 +1706,8 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "CLIPPEDAI_CAPTION_MARGIN_V": str(branding.get("caption_margin_v", "920" if (gaming_split or split_screen) else "300")),
         "CLIPPEDAI_CAPTION_FONT_SIZE": str(branding.get("caption_font_size", "48")),
         "CLIPPEDAI_CAPTION_Y_PCT": str(branding.get("caption_y_pct", "0")),
+        "CLIPPEDAI_CAPTION_MIN_WORDS": str(branding.get("caption_min_words", "2")),
+        "CLIPPEDAI_CAPTION_MAX_WORDS": str(branding.get("caption_max_words", "4")),
         "CLIPPEDAI_WATERMARK_TEXT_ENABLED": "1" if branding.get("watermark_text_enabled") else "0",
         "CLIPPEDAI_WATERMARK_TEXT": str(branding.get("watermark_text", "")),
         "CLIPPEDAI_WATERMARK_TEXT_POSITION": str(branding.get("watermark_text_position", "center")),
@@ -3865,6 +3867,8 @@ def start():
         "situational_cues": bool(branding_raw.get("situational_cues", data.get("situational_cues", True))),
         "caption_preset": str(branding_raw.get("caption_preset", data.get("caption_preset", "center_seam" if (gaming_split or split_screen) else "lower_safe"))),
         "caption_accent": str(branding_raw.get("caption_accent", data.get("caption_accent", "gold_yellow"))),
+        "caption_min_words": max(1, min(8, int(branding_raw.get("caption_min_words", data.get("caption_min_words", 2)) or 2))),
+        "caption_max_words": max(1, min(12, int(branding_raw.get("caption_max_words", data.get("caption_max_words", 4)) or 4))),
     }
     if branding["logo_position"] not in BRANDING_POSITIONS:
         branding["logo_position"] = "top-right"

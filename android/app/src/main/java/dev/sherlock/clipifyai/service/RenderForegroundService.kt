@@ -58,6 +58,8 @@ class RenderForegroundService : Service() {
         val captionFont = intent?.getStringExtra("caption_font") ?: "Montserrat Extra Bold"
         val captionSize = intent?.getIntExtra("caption_size", 44) ?: 44
         val captionYPct = intent?.getFloatExtra("caption_y_pct", 75f) ?: 75f
+        val captionMinWords = intent?.getIntExtra("caption_min_words", 2) ?: 2
+        val captionMaxWords = intent?.getIntExtra("caption_max_words", 4) ?: 4
         val swapSplit = intent?.getBooleanExtra("swap_split", false) ?: false
         val textOverlayText = intent?.getStringExtra("text_overlay_text") ?: ""
         val textOverlayX = intent?.getFloatExtra("text_overlay_x", 50f) ?: 50f
@@ -68,7 +70,9 @@ class RenderForegroundService : Service() {
             styleId = captionStyleId,
             fontName = captionFont,
             fontSizePx = captionSize,
-            yPercent = captionYPct
+            yPercent = captionYPct,
+            minWords = captionMinWords,
+            maxWords = captionMaxWords
         )
 
         val notification = createNotification("Preparing 9:16 vertical render...", 0)

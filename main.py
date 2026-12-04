@@ -2354,15 +2354,24 @@ def _ass_encode_text(text: str) -> str:
     return text
 
 
-def _group_words_into_beats(word_info_local: List[Dict], max_words: Optional[int] = None) -> List[List[Dict]]:
-    """Group clip-local word_info entries into 2-5 word beats.
+def _group_words_into_beats(word_info_local: List[Dict], max_words: Optional[int] = None, min_words: Optional[int] = None) -> List[List[Dict]]:
+    """Group clip-local word_info entries into configurable min..max word beats.
 
     Each beat is a list of word_info dicts with local (clip-relative) start/end.
     """
     beats: List[List[Dict]] = []
     current: List[Dict] = []
     last_end: Optional[float] = None
-    limit = max_words if max_words is not None else (4 if PREMIUM_CAPTIONS else 5)
+    try:
+        env_min = max(1, min(8, int(os.getenv("CLIPPEDAI_CAPTION_MIN_WORDS", "2"))))
+    except Exception:
+        env_min = 2
+    try:
+        env_max = max(env_min, min(12, int(os.getenv("CLIPPEDAI_CAPTION_MAX_WORDS", str(4 if PREMIUM_CAPTIONS else 5)))))
+    except Exception:
+        env_max = 4 if PREMIUM_CAPTIONS else 5
+    min_lim = max(1, min(8, int(min_words))) if min_words is not None else env_min
+    limit = max(min_lim, min(12, int(max_words))) if max_words is not None else env_max
     for w in word_info_local:
         ws = float(w["start_time"])
         we = float(w["end_time"])
@@ -2371,12 +2380,12 @@ def _group_words_into_beats(word_info_local: List[Dict], max_words: Optional[int
             start_new = True
         elif len(current) >= limit:
             start_new = True
-        elif last_end is not None and (ws - last_end) >= 0.45:
+        elif last_end is not None and (ws - last_end) >= 0.45 and len(current) >= min_lim:
             start_new = True
         else:
             # End-of-sentence cues: word ends with .!? or closing quote
             tail = w["word"].rstrip()
-            if tail and tail[-1] in ".!?\"'":
+            if tail and tail[-1] in ".!?\"'" and len(current) + 1 >= min_lim:
                 # Add this word first then start new beat
                 current.append(w)
                 beats.append(current)
@@ -2389,7 +2398,10 @@ def _group_words_into_beats(word_info_local: List[Dict], max_words: Optional[int
         current.append(w)
         last_end = we
     if current:
-        beats.append(current)
+        if beats and len(current) < min_lim and len(beats[-1]) + len(current) <= limit + 1:
+            beats[-1].extend(current)
+        else:
+            beats.append(current)
     return beats
 
 
@@ -2576,9 +2588,19 @@ def _wrap_caption_words(words: List[Dict], max_width: int = 900, font_size: int 
     if best is not None:
         return [best[1], best[2]]
 
-    # Rare fallback: split long words across the beat, never producing 3+ lines.
-    mid = max(1, len(words) // 2)
-    return [words[:mid], words[mid:]]
+    # Rare fallback: split across multiple centered lines cleanly if >2 lines are needed (e.g. high max_words)
+    lines_out: List[List[Dict]] = []
+    cur_line: List[Dict] = []
+    for w in words:
+        cand = cur_line + [w]
+        if cur_line and width(cand) > max_width:
+            lines_out.append(cur_line)
+            cur_line = [w]
+        else:
+            cur_line = cand
+    if cur_line:
+        lines_out.append(cur_line)
+    return lines_out if lines_out else [words]
 
 
 def _caption_line_text(

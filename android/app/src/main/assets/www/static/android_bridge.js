@@ -412,6 +412,8 @@
             captionFont: captionFont,
             captionSize: captionSize,
             captionYPct: captionYPct,
+            captionMinWords: Math.max(1, Math.min(8, parseInt(reqBody.caption_min_words || document.getElementById('captionMinWords')?.value || '2', 10) || 2)),
+            captionMaxWords: Math.max(1, Math.min(12, parseInt(reqBody.caption_max_words || document.getElementById('captionMaxWords')?.value || '4', 10) || 4)),
             swapSplit: Boolean(reqBody.swap_split === '1' || reqBody.swap_split === true),
             textOverlayText: textOverlayText,
             textOverlayX: textOverlayX,

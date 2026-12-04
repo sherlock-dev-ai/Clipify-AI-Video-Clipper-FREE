@@ -1976,6 +1976,10 @@ async function start() {
     $('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value || 'dynamic'
   );
 
+  const minW = Math.max(1, Math.min(8, parseInt($('#captionMinWords')?.value || 2, 10) || 2));
+  const maxW = Math.max(minW, Math.min(12, parseInt($('#captionMaxWords')?.value || 4, 10) || 4));
+  form.append('caption_min_words', String(minW));
+  form.append('caption_max_words', String(maxW));
   if ($('#betaSplitRatio')?.value) {
     form.append('split_ratio', $('#betaSplitRatio').value);
   }
@@ -4509,6 +4513,11 @@ function initBetaTestingSection() {
           situational_cues: captionsEnabled && ($('#betaSituationalCues')?.checked ?? true),
           caption_preset: $('#betaCaptionPreset')?.value || 'center_seam',
           caption_accent: $('#betaCaptionAccent')?.value || 'dynamic',
+          caption_min_words: Math.max(1, Math.min(8, parseInt($('#captionMinWords')?.value || 2, 10) || 2)),
+          caption_max_words: Math.max(
+            Math.max(1, Math.min(8, parseInt($('#captionMinWords')?.value || 2, 10) || 2)),
+            Math.min(12, parseInt($('#captionMaxWords')?.value || 4, 10) || 4)
+          ),
           upscale_quality: $('#upscaleQuality')?.value || 'ultra',
         };
 
@@ -4537,6 +4546,11 @@ function initBetaTestingSection() {
           situational_cues: captionsEnabled && ($('#betaSituationalCues')?.checked ?? true),
           caption_preset: $('#betaCaptionPreset')?.value || 'center_seam',
           caption_accent: $('#betaCaptionAccent')?.value || 'dynamic',
+          caption_min_words: Math.max(1, Math.min(8, parseInt($('#captionMinWords')?.value || 2, 10) || 2)),
+          caption_max_words: Math.max(
+            Math.max(1, Math.min(8, parseInt($('#captionMinWords')?.value || 2, 10) || 2)),
+            Math.min(12, parseInt($('#captionMaxWords')?.value || 4, 10) || 4)
+          ),
           upscale_quality: $('#upscaleQuality')?.value || 'ultra',
         };
 

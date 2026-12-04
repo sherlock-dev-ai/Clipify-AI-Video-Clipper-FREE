@@ -21,7 +21,9 @@ data class CaptionStyleConfig(
     val styleId: String = "dynamic",
     val fontName: String = "Montserrat Extra Bold",
     val fontSizePx: Int = 44,
-    val yPercent: Float = 75f
+    val yPercent: Float = 75f,
+    val minWords: Int = 2,
+    val maxWords: Int = 4
 )
 
 /**
@@ -110,14 +112,28 @@ class CaptionBitmapOverlay(
 
     private fun buildViralChunks(src: List<YouTubeStreamDownloader.CaptionSegment>): List<YouTubeStreamDownloader.CaptionSegment> {
         if (src.isEmpty()) return emptyList()
+        val minW = styleConfig.minWords.coerceIn(1, 8)
+        val maxW = styleConfig.maxWords.coerceIn(minW, 12)
         val out = mutableListOf<YouTubeStreamDownloader.CaptionSegment>()
         for (seg in src) {
             val words = seg.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            if (words.size <= 4) {
+            if (words.isEmpty()) continue
+            if (words.size <= maxW) {
                 out.add(seg)
                 continue
             }
-            val groups = words.chunked(3)
+            val groups = words.chunked(maxW).map { it.toMutableList() }.toMutableList()
+            if (groups.size >= 2 && groups.last().size < minW) {
+                val tail = groups.removeAt(groups.lastIndex)
+                if (groups.last().size + tail.size <= maxW + 1) {
+                    groups.last().addAll(tail)
+                } else {
+                    val combined = groups.last() + tail
+                    val splitAt = (combined.size + 1) / 2
+                    groups[groups.lastIndex] = combined.subList(0, splitAt).toMutableList()
+                    groups.add(combined.subList(splitAt, combined.size).toMutableList())
+                }
+            }
             val totalDur = (seg.endMs - seg.startMs).coerceAtLeast(600L)
             val perGroup = (totalDur / groups.size).coerceAtLeast(350L)
             groups.forEachIndexed { idx, grp ->
@@ -193,11 +209,11 @@ class CaptionBitmapOverlay(
 
         val strokeLayout = StaticLayout.Builder.obtain(displayTxt, 0, displayTxt.length, strokePaint, textWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setMaxLines(2)
+            .setMaxLines(3)
             .build()
         val fillLayout = StaticLayout.Builder.obtain(styledText, 0, styledText.length, fillPaint, textWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setMaxLines(2)
+            .setMaxLines(3)
             .build()
 
         val boxH = (fillLayout.height + 24f).coerceAtMost(height.toFloat() - 8f)

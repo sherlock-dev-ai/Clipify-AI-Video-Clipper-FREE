@@ -2390,6 +2390,9 @@ def _group_words_into_beats(word_info_local: List[Dict], max_words: Optional[int
         start_new = False
         if not current:
             start_new = True
+        elif last_end is not None and (ws - last_end) >= 1.2:
+            # Never hold a caption across a long silence/music pause (>1.2s)
+            start_new = True
         elif len(current) >= limit:
             start_new = True
         elif last_end is not None and (ws - last_end) >= 0.45 and len(current) >= min_lim:
@@ -7634,12 +7637,15 @@ def process_single_video(
                 _trim_enc = get_ffmpeg_video_encoder_flags(bitrate="20M", preset="ultrafast", crf=14)
             except Exception:
                 _trim_enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "0"]
+            fast_seek = max(0.0, float(clip.start_time) - 6.0)
+            fine_seek = max(0.0, float(clip.start_time) - fast_seek)
             trim_cmd = [
                 FFMPEG_BIN, "-hide_banner", "-y",
-                "-ss", f"{clip.start_time:.3f}",
+                "-ss", f"{fast_seek:.3f}",
                 "-i", input_path,
+                "-ss", f"{fine_seek:.3f}",
                 "-t", f"{dur:.3f}",
-                "-filter_complex", "[0:v]setpts=PTS-STARTPTS[v];[0:a]asetpts=PTS-STARTPTS[a]",
+                "-filter_complex", "[0:v]setpts=PTS-STARTPTS[v];[0:a]aresample=async=1:first_pts=0,asetpts=PTS-STARTPTS[a]",
                 "-map", "[v]", "-map", "[a]",
                 *_trim_enc,
                 "-c:a", "aac", "-b:a", "192k",

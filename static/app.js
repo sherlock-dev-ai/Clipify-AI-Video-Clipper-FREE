@@ -34,7 +34,56 @@ $('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
   e.preventDefault();
   e.stopPropagation();
   try {
-    await fetch('/api/open-downloaded-videos', { method: 'POST' });
+    const r = await fetch('/api/open-downloaded-videos', { method: 'POST' });
+    const d = await r.json();
+    let modal = document.getElementById('downloadedVideosModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'downloadedVideosModal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:2147483640;background:rgba(0,0,0,0.72);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;';
+      modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.remove(); });
+      document.body.appendChild(modal);
+    }
+    const items = Array.isArray(d.files) ? d.files : [];
+    modal.innerHTML = `
+      <div style="width:min(540px,95vw);max-height:80vh;background:#0d0f14;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;color:#fff;box-shadow:0 24px 64px rgba(0,0,0,0.8);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <strong style="font-size:1rem;">📁 Previously Imported Videos</strong>
+            <div style="font-size:0.75rem;color:rgba(255,255,255,0.55);word-break:break-all;">${d.path || ''}</div>
+          </div>
+          <button type="button" id="closeDlModalBtn" class="ghost" style="padding:4px 10px;">✕</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:52vh;">
+          ${items.length ? items.map((f, idx) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);">
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:0.84rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${f.name}</div>
+                <div style="font-size:0.74rem;color:rgba(255,255,255,0.5);">${f.size_mb} MB</div>
+              </div>
+              ${f.job_id ? `<button type="button" class="primary use-dl-vid-btn" data-idx="${idx}" style="padding:6px 12px;font-size:0.78rem;flex-shrink:0;">Use Video →</button>` : ''}
+            </div>
+          `).join('') : '<div style="padding:20px;text-align:center;color:rgba(255,255,255,0.5);font-size:0.84rem;">No previously imported videos found yet.</div>'}
+        </div>
+      </div>
+    `;
+    modal.querySelector('#closeDlModalBtn')?.addEventListener('click', () => modal.remove());
+    modal.querySelectorAll('.use-dl-vid-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const f = items[Number(btn.dataset.idx)];
+        if (!f || !f.job_id) return;
+        state.jobId = f.job_id;
+        state.filename = f.name;
+        if (nameEl) nameEl.textContent = f.name;
+        if (sizeEl) sizeEl.textContent = `${f.size_mb} MB`;
+        if (chip) chip.hidden = false;
+        if (create) create.disabled = false;
+        if (typeof setPreviewVideo === 'function') {
+          setPreviewVideo(`/media/${encodeURIComponent(f.job_id)}/${encodeURIComponent(f.name)}`, f.name);
+        }
+        modal.remove();
+      });
+    });
   } catch (_) {}
 });
 drop?.addEventListener('click', (e) => {

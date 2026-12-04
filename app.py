@@ -6567,26 +6567,49 @@ def _sync_downloaded_videos_dir() -> Path:
 
 @app.route("/api/open-downloaded-videos", methods=["GET", "POST"])
 def open_downloaded_videos():
-    """Populate and open the folder where link-imported videos are saved."""
+    """Populate and open the folder where link-imported videos are saved, and return the file list."""
     dl_dir = _sync_downloaded_videos_dir()
     opened = False
     error_msg = None
+    if request.method == "POST":
+        try:
+            if sys.platform.startswith("win"):
+                try:
+                    os.startfile(str(dl_dir))
+                except Exception:
+                    subprocess.Popen(["explorer.exe", str(dl_dir)])
+                opened = True
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(dl_dir)])
+                opened = True
+            else:
+                subprocess.Popen(["xdg-open", str(dl_dir)])
+                opened = True
+        except Exception as exc:
+            error_msg = str(exc)
+    files = []
     try:
-        if sys.platform.startswith("win"):
-            try:
-                os.startfile(str(dl_dir))
-            except Exception:
-                subprocess.Popen(["explorer.exe", str(dl_dir)])
-            opened = True
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", str(dl_dir)])
-            opened = True
-        else:
-            subprocess.Popen(["xdg-open", str(dl_dir)])
-            opened = True
-    except Exception as exc:
-        error_msg = str(exc)
-    return jsonify({"ok": opened, "path": str(dl_dir), "error": error_msg})
+        for p in sorted(dl_dir.iterdir(), key=lambda x: x.stat().st_mtime if x.is_file() else 0, reverse=True):
+            if not p.is_file():
+                continue
+            parts = p.name.split("_", 1)
+            jid_prefix = parts[0] if len(parts) == 2 else ""
+            orig_name = parts[1] if len(parts) == 2 else p.name
+            matched_jid = ""
+            if jid_prefix and JOBS.is_dir():
+                for jd in JOBS.iterdir():
+                    if jd.is_dir() and jd.name.startswith(jid_prefix):
+                        matched_jid = jd.name
+                        break
+            files.append({
+                "name": orig_name,
+                "display_name": p.name,
+                "job_id": matched_jid,
+                "size_mb": round(p.stat().st_size / (1024 * 1024), 1),
+            })
+    except Exception:
+        pass
+    return jsonify({"ok": True, "opened": opened, "path": str(dl_dir), "files": files, "error": error_msg})
 
 
 @app.route("/api/open-input-folder", methods=["GET", "POST"])

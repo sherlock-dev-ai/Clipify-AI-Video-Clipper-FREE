@@ -5221,7 +5221,7 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
 @app.post("/api/beta/editor/upload-music")
 def beta_editor_upload_music():
     """Save an imported MP3/audio file into the Pro Editor job workspace."""
-    job_id = str(request.form.get("job_id") or "").strip()
+    job_id = (request.form.get("job_id") or "").strip()
     f = request.files.get("music")
     job_dir = _safe_job_directory(job_id) if job_id else None
     if job_dir is None or f is None or not f.filename:
@@ -5394,7 +5394,7 @@ def save_clip_captions(job_id: str, filename: str):
 
     # Build ASS subtitle file from edited segments
     def _ass_t(sec: float) -> str:
-        cs = max(0, int(round(sec * 100)))
+        cs = max(0, round(sec * 100))
         h, rem = divmod(cs, 360000)
         m, rem = divmod(rem, 6000)
         s, c = divmod(rem, 100)

@@ -402,7 +402,7 @@ def emit(job_id: str, kind: str, message: Any, **extra: Any) -> None:
         job = jobs.get(job_id)
         if not job:
             return
-        job["events"].append(event)
+        job.setdefault("events", []).append(event)
         job["last_message"] = message if isinstance(message, str) else json.dumps(message)
     error = _persist_job_event(job_id, event)
     if error:
@@ -5195,6 +5195,7 @@ def _pro_editor_worker(edit_job_id: str, src_job_id: str, payload: dict[str, Any
                         "detail": "Imported from Beta Pro Editor",
                         "filename": out_name,
                         "outputs": [],
+                        "events": [],
                         "logs": [f"Imported edited video from Pro Editor ({out_name})"],
                         "branding": {"logo": None, "text": ""},
                     }

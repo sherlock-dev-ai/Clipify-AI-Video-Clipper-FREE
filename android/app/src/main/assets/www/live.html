@@ -156,7 +156,7 @@ body {
   word-break: break-word !important;
 }
 
-/* CARDS & PANELS */
+/* FLAT FULL-SCREEN SECTIONS (ZERO NESTED BOXES) */
 .panel, 
 .card, 
 .hero-panel, 
@@ -171,16 +171,19 @@ body {
 .editing-mode-strip,
 .studio-hero,
 .beta-card {
-  background: var(--mobile-surface) !important;
-  border: 1px solid var(--mobile-border) !important;
-  border-radius: var(--mobile-radius) !important;
-  padding: 14px 12px !important;
-  margin: 0 0 12px 0 !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4) !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 10px 0 !important;
+  margin: 0 0 8px 0 !important;
+  box-shadow: none !important;
   width: 100% !important;
   max-width: 100% !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
+}
+.main {
+  padding: 4px 10px 84px 10px !important;
 }
 
 .panel-head, .card-head, .section-head, .mode-strip-head {

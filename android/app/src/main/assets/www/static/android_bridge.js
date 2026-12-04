@@ -1499,39 +1499,42 @@
         box-sizing: border-box !important;
       }
       .main {
-        padding: 6px 8px 80px 8px !important;
+        padding: 4px 10px 84px 10px !important;
       }
-      .panel, .beta-card {
-        padding: 12px 10px !important;
-        margin: 0 0 10px 0 !important;
-        width: 100% !important;
-        box-sizing: border-box !important;
-      }
-      /* Flatten all nested inner boxes so there is ZERO box-inside-box clutter */
-      .panel .panel,
-      .panel .card,
-      .beta-card .card,
-      .caption-playground-panel,
-      .caption-playground-card,
-      .caption-studio-card,
-      .caption-playground-grid,
-      .caption-stage-wrap,
-      .caption-controls-col,
-      .source-card,
-      .youtube-box,
-      .pro-stage,
-      .pro-inspector {
+      .panel, .card, .beta-card, .preview-panel,
+      .caption-studio-panel, .caption-stage-container, .caption-stage-controls, .caption-control-group,
+      .caption-playground-panel, .caption-playground-card, .caption-studio-card, .caption-playground-grid,
+      .caption-stage-wrap, .caption-controls-col, .source-card, .youtube-box,
+      #proEditorShell, .pro-editor-shell, .pro-topbar, .pro-stage, .pro-inspector, .pro-panel {
         border: none !important;
+        border-radius: 0 !important;
         background: transparent !important;
         box-shadow: none !important;
-        padding: 0 !important;
-        margin: 0 !important;
+        padding: 6px 0 !important;
+        margin: 0 0 6px 0 !important;
         width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
       }
-      .caption-stage-wrap {
+      .page-section.visible > .panel,
+      .page-section.visible > .workspace-grid > .left-column > .panel,
+      .page-section.visible > .workspace-grid > .preview-column > .panel {
+        border-bottom: 1px solid rgba(255,255,255,0.08) !important;
+        padding-bottom: 16px !important;
+        margin-bottom: 12px !important;
+      }
+      .caption-stage-container, .caption-stage-wrap {
         display: flex !important;
         flex-direction: column !important;
         align-items: center !important;
+      }
+      .caption-guide-label {
+        font-size: 9px !important;
+        opacity: 0.38 !important;
+      }
+      .pro-chip-row, .pro-aspect-grid, .pro-filter-grid, .pro-tabs, .pro-btn-row {
+        flex-wrap: wrap !important;
+        gap: 6px !important;
       }
       #captionStylesGrid, .caption-styles-grid {
         grid-template-columns: 1fr !important;
@@ -1562,7 +1565,7 @@
         gap: 8px !important;
       }
       /* Hide desktop floating Clippy side tab on mobile (top header already has Assistant icon) */
-      #clippyToggleBtn, .clippy-tab, .clippy-float-tab {
+      #clippyToggleBtn, .clippy-tab, .clippy-float-tab, #betaMatrixCanvas {
         display: none !important;
       }
       /* Fix card header rows (01 SOURCE + LOCAL PRIVATE...) from squishing on narrow screens */
@@ -1619,6 +1622,13 @@
       }
     `;
     (document.head || document.documentElement).appendChild(st);
+    document.addEventListener('DOMContentLoaded', () => {
+      document.querySelectorAll('.caption-studio-badge, .caption-studio-panel span, .caption-control-group label span').forEach(el => {
+        if (el.textContent && /mouse/i.test(el.textContent)) {
+          el.textContent = el.textContent.replace(/MOUSE/g, 'TOUCH').replace(/Mouse/g, 'Touch').replace(/mouse/g, 'touch');
+        }
+      });
+    });
   })();
 
 })();

@@ -8,7 +8,7 @@
 **100% Free · 100% Private & Local · Zero Subscriptions · Zero Watermarks · Unlimited Video Length**
 
 <p align="center">
-  <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.16"><strong>🚀 Download v6.0.16 Unified Release (Windows x64 &amp; Android APK) »</strong></a>
+  <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.15"><strong>🚀 Download v6.0.15 Unified Release (Windows x64 &amp; Android APK) »</strong></a>
   <br><br>
   <a href="https://discord.gg/5ZBsasgryX"><strong>💬 Join Official Discord Server</strong></a> ·
   <a href="#-whys-clipify-the-best">🏆 Why's Clipify the Best?</a> ·
@@ -19,7 +19,7 @@
   <a href="#-quick-start">⚡ Quick Start</a>
 </p>
 
-[![Release](https://img.shields.io/badge/Release-v6.0.16-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.16)
+[![Release](https://img.shields.io/badge/Release-v6.0.15-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.15)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/5ZBsasgryX)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2B%20Android-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.15)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-6366f1?style=for-the-badge)](LICENSE)
@@ -93,8 +93,8 @@
 | Package | Platform | Version | Download Link | Notes |
 | :--- | :---: | :---: | :--- | :--- |
 | **`Clipify.AI.Setup.6.0.15.exe`** | Windows 10/11 (64-bit) | `v6.0.15` | [**📥 Download Windows Installer (v6.0.15)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.15/Clipify.AI.Setup.6.0.15.exe) | Full offline desktop installer |
-| **`update-v6.0.16.zip`** | In-Place Hot Patch | `v6.0.16` | [**⚡ Download Fast Update ZIP (v6.0.16)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.16/update-v6.0.16.zip) | 1-click in-app updater package |
-| **`Clipify.AI.v6.0.16.apk`** | Android 8.0+ | `v6.0.16` | [**📱 Download Android APK (v6.0.16)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.16/Clipify.AI.v6.0.16.apk) | Full-screen mobile studio + tap-only dropdowns |
+| **`update-v6.0.15.zip`** | In-Place Hot Patch | `v6.0.15` | [**⚡ Download Fast Update ZIP (v6.0.15)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.15/update-v6.0.15.zip) | 1-click in-app updater package |
+| **`Clipify.AI.v6.0.15.apk`** | Android 8.0+ | `v6.0.15` | [**📱 Download Android APK (v6.0.15)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.15/Clipify.AI.v6.0.15.apk) | Full-screen mobile studio + tap-only dropdowns |
 
 #### Verify Installer SHA-256 Integrity:
 ```powershell

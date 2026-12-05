@@ -7288,13 +7288,12 @@ def updater_apply():
         import time
         time.sleep(0.35)
         try:
-            runtime_pyw = ROOT / "runtime" / "Scripts" / "pythonw.exe"
             runtime_py = ROOT / "runtime" / "Scripts" / "python.exe"
             py_exe = str(runtime_py) if runtime_py.is_file() else sys.executable
-            py_launch = str(runtime_pyw) if runtime_pyw.is_file() else py_exe
-            target_args = [py_launch, str(ROOT / "app.py")]
+            target_args = [py_exe, "-u", str(ROOT / "app.py")]
             log_path = str(ROOT / "updater_restart.log")
             ready_flag = ROOT / "_updater_helper_alive"
+            old_pid = os.getpid()
             try:
                 ready_flag.unlink(missing_ok=True)
             except Exception:
@@ -7304,6 +7303,7 @@ def updater_apply():
                 "import os, socket, subprocess, time\n"
                 f"log_path = {repr(log_path)}\n"
                 f"ready_flag = {repr(str(ready_flag))}\n"
+                f"old_pid = {old_pid}\n"
                 "try:\n"
                 "    with open(ready_flag, 'w') as rf: rf.write(str(os.getpid()))\n"
                 "except Exception: pass\n"
@@ -7312,16 +7312,20 @@ def updater_apply():
                 "        with open(log_path, 'a', encoding='utf-8') as f: f.write(msg + '\\n')\n"
                 "    except Exception: pass\n"
                 "wlog('Helper started, waiting for port 5000 to close...')\n"
-                "for _ in range(80):\n"
+                "for idx in range(32):\n"
                 "    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n"
                 "        s.settimeout(0.2)\n"
                 "        if s.connect_ex(('127.0.0.1', 5000)) != 0:\n"
                 "            break\n"
+                "    if idx == 16:\n"
+                "        try:\n"
+                "            subprocess.run(['taskkill', '/F', '/PID', str(old_pid)], capture_output=True, timeout=3)\n"
+                "        except Exception: pass\n"
                 "    time.sleep(0.25)\n"
                 "time.sleep(0.5)\n"
                 "env = os.environ.copy()\n"
                 "env['CLIPPEDAI_NO_BROWSER'] = '1'\n"
-                "flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x200) | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)\n"
+                "flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x200) | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)\n"
                 "try:\n"
                 "    with open(log_path, 'ab') as lf:\n"
                 f"        p = subprocess.Popen({repr(target_args)}, cwd={repr(str(ROOT))}, env=env, "
@@ -7331,7 +7335,7 @@ def updater_apply():
                 "    wlog(f'Restart error: {exc}')\n"
             )
             helper_script.write_text(helper_code, encoding="utf-8")
-            base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            base_flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             subprocess.Popen(
                 [py_exe, str(helper_script)],
                 cwd=str(ROOT),

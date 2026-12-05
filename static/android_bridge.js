@@ -1118,7 +1118,7 @@
       <div role="dialog" aria-modal="true" aria-label="Join Clipify AI Discord" style="width:100%;max-width:360px;background:#1e1f22;border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:24px 20px 20px;box-shadow:0 24px 60px rgba(0,0,0,0.65);color:#f2f3f5;font-family:inherit;position:relative;text-align:center;">
         <button type="button" id="mobileDiscordCloseBtn" aria-label="Close" style="position:absolute;top:12px;right:12px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(255,255,255,0.08);color:#b5bac1;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;">✕</button>
         <div style="width:68px;height:68px;margin:4px auto 14px;border-radius:20px;background:#2b2d31;border:2px solid #5865F2;display:flex;align-items:center;justify-content:center;position:relative;box-shadow:0 8px 24px rgba(88,101,242,0.28);">
-          <img src="/static/clipify-ai-mark.png" alt="Clipify AI" style="width:48px;height:48px;border-radius:12px;object-fit:cover;">
+          <img src="static/icon.png" alt="Clipify AI" style="width:48px;height:48px;border-radius:12px;object-fit:cover;">
           <span style="position:absolute;right:-3px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:#23a55a;border:3px solid #1e1f22;"></span>
         </div>
         <div style="font-size:12px;font-weight:600;color:#b5bac1;letter-spacing:0.03em;text-transform:uppercase;margin-bottom:4px;">You've been invited to join</div>
@@ -1157,7 +1157,7 @@
     };
     document.getElementById('mobileDiscordCreateBtn').onclick = () => {
       overlay.remove();
-      openExternal('https://discord.com/register?redirect_to=%2Finvite%2F5ZBsasgryX');
+      window.location.href = 'https://discord.com/invite/5ZBsasgryX';
     };
   };
 

@@ -636,39 +636,80 @@ nav a.active {
 }
 
 .sidebar-creature-card {
-  margin-top: auto;
+  margin: auto auto 4px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 0 2px;
-  border: none !important;
-  background: transparent !important;
-  box-shadow: none !important;
+  padding: 0;
+  border: 1px solid rgba(134, 197, 150, 0.24) !important;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #17241e !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
   cursor: pointer;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, box-shadow 0.22s ease;
   user-select: none;
   position: relative;
-  width: 100%;
+  width: 184px;
+  height: 96px !important;
+  min-height: 96px !important;
+  flex: 0 0 96px !important;
 }
 
 .sidebar-creature-card:hover {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  transform: translateY(-3px) scale(1.05);
+  background: #1a2a22 !important;
+  border-color: rgba(167, 224, 181, 0.45) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58), 0 0 16px rgba(104, 180, 122, 0.16) !important;
+  transform: translateY(-2px);
 }
 
 .sidebar-creature-card:active {
-  transform: translateY(0) scale(0.96);
+  transform: translateY(0) scale(0.98);
 }
 
-/* Mascot - Frantic Running & Confused Animation in Forest */
+/* Mascot - Authentic Forest Runner Scene */
 .sidebar-creature-mascot {
-  width: 110px;
-  height: 52px;
-  flex: 0 0 110px;
-  overflow: visible;
-  filter: drop-shadow(0 0 8px rgba(232, 191, 120, 0.4));
+  width: 100%;
+  height: 96px;
+  flex: 1 1 auto;
+  display: block;
+  overflow: hidden;
+}
+
+.forest-bee-anim {
+  animation: forest-bee-hover 2.4s ease-in-out infinite;
+}
+
+@keyframes forest-bee-hover {
+  0%, 100% { transform: translate(0px, 0px); }
+  50% { transform: translate(-4px, -4px); }
+}
+
+.forest-leaf-drift-1 {
+  animation: forest-leaf-a 4.2s ease-in-out infinite;
+}
+
+.forest-leaf-drift-2 {
+  animation: forest-leaf-b 5.0s ease-in-out infinite;
+}
+
+@keyframes forest-leaf-a {
+  0%, 100% { transform: translate(0px, 0px) rotate(0deg); opacity: 0.75; }
+  50% { transform: translate(-8px, 6px) rotate(18deg); opacity: 0.95; }
+}
+
+@keyframes forest-leaf-b {
+  0%, 100% { transform: translate(0px, 0px) rotate(0deg); opacity: 0.7; }
+  50% { transform: translate(-6px, 8px) rotate(-20deg); opacity: 0.95; }
+}
+
+.support-board-group {
+  animation: board-bob 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes board-bob {
+  0% { transform: translate(0px, 0px); }
+  100% { transform: translate(0px, -1.6px); }
 }
 
 .creature-runner-sprite {

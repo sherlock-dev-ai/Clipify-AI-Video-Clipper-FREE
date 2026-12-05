@@ -389,14 +389,39 @@ class MainActivity : AppCompatActivity() {
         for ((tabView, target) in tabs) {
             tabView.setOnClickListener {
                 selectTabUi(tabView)
-                when (target) {
-                    "live" -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'live.html';", null)
-                    "narrate" -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'narrate.html';", null)
-                    "more" -> binding.webView.evaluateJavascript("if (typeof window.toggleMobileMoreDrawer === 'function') window.toggleMobileMoreDrawer();", null)
-                    else -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); if (typeof navigateTo === 'function') navigateTo('$target'); else window.location.href = 'index.html#$target';", null)
+                val currentUrl = binding.webView.url ?: ""
+                val isLocalAsset = currentUrl.startsWith("file:///android_asset/www/")
+                if (!isLocalAsset) {
+                    when (target) {
+                        "live" -> binding.webView.loadUrl("file:///android_asset/www/live.html")
+                        "narrate" -> binding.webView.loadUrl("file:///android_asset/www/narrate.html")
+                        "more" -> binding.webView.loadUrl("file:///android_asset/www/index.html")
+                        else -> binding.webView.loadUrl("file:///android_asset/www/index.html#$target")
+                    }
+                } else {
+                    when (target) {
+                        "live" -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'live.html';", null)
+                        "narrate" -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'narrate.html';", null)
+                        "more" -> binding.webView.evaluateJavascript("if (typeof window.toggleMobileMoreDrawer === 'function') window.toggleMobileMoreDrawer();", null)
+                        else -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); if (typeof navigateTo === 'function') navigateTo('$target'); else window.location.href = 'index.html#$target';", null)
+                    }
                 }
             }
         }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val currentUrl = binding.webView.url ?: ""
+        if (binding.webView.canGoBack()) {
+            binding.webView.goBack()
+            return
+        }
+        if (!currentUrl.startsWith("file:///android_asset/www/")) {
+            binding.webView.loadUrl("file:///android_asset/www/index.html")
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun handleSelectedVideo(videoUri: Uri) {
@@ -978,6 +1003,13 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }.start()
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String) {
+            runOnUiThread {
+                this@MainActivity.openExternalUrl(url)
+            }
         }
 
         @JavascriptInterface

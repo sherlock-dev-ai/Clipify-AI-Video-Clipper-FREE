@@ -53,6 +53,17 @@
       });
     }
 
+    let lastMouseEventAt = 0;
+    let rafRunning = false;
+    function wakeAmoeba() {
+      lastMouseEventAt = performance.now();
+      if (!rafRunning && !document.hidden) {
+        rafRunning = true;
+        lastT = performance.now();
+        requestAnimationFrame(renderAmoeba);
+      }
+    }
+
     window.addEventListener('mousemove', (e) => {
       mousePosX = e.clientX;
       mousePosY = e.clientY;
@@ -61,6 +72,7 @@
         blobCenter.y = mousePosY;
         mouseActive = true;
       }
+      wakeAmoeba();
     }, { passive: true });
 
     window.addEventListener('mousedown', () => {
@@ -68,6 +80,7 @@
       for (let i = 0; i < N_PTS; i++) {
         nodes[i].vr += (i % 2 === 0 ? 55 : -30);
       }
+      wakeAmoeba();
     }, { passive: true });
 
     let lastT = performance.now();
@@ -143,9 +156,12 @@
           ctx.stroke();
         }
       }
+      if (document.hidden || !mouseActive || (now - lastMouseEventAt > 1500 && Math.hypot(mousePosX - blobCenter.x, mousePosY - blobCenter.y) < 0.5)) {
+        rafRunning = false;
+        return;
+      }
       requestAnimationFrame(renderAmoeba);
     }
-    requestAnimationFrame(renderAmoeba);
 
     // 2. Authentic Oneko Pixel Cat (exact 32x32 8x4 sprite sheet state machine)
     const nekoEl = document.createElement('div');

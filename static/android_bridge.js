@@ -1374,6 +1374,16 @@
             btn.textContent = 'Downloading...';
             try { if (apkSig) localStorage.setItem('clipify_installed_apk_sig', apkSig); } catch (_) {}
             window.onMobileUpdateProgress(2, `Downloading ${latestTag}...`);
+            if (!apkAsset || !apkAsset.browser_download_url) {
+              if (window.AndroidBridge && window.AndroidBridge.openExternalUrl) {
+                window.AndroidBridge.openExternalUrl(targetUrl);
+              } else if (window.AndroidBridge && window.AndroidBridge.openBrowser) {
+                window.AndroidBridge.openBrowser(targetUrl);
+              } else {
+                window.open(targetUrl, '_blank');
+              }
+              return;
+            }
             if (window.AndroidBridge && window.AndroidBridge.downloadAndInstallApk) {
               window.AndroidBridge.downloadAndInstallApk(targetUrl, latestTag);
             } else if (window.AndroidBridge && window.AndroidBridge.openBrowser) {

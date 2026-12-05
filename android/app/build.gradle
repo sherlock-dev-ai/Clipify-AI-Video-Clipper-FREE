@@ -11,8 +11,8 @@ android {
         applicationId "dev.sherlock.clipifyai"
         minSdk 26
         targetSdk 34
-        versionCode 6016
-        versionName "6.0.15"
+        versionCode 6017
+        versionName "6.0.17"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

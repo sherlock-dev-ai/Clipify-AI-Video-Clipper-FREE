@@ -651,7 +651,9 @@ nav a.active {
   user-select: none;
   position: relative;
   width: 184px;
-  height: 96px;
+  height: 96px !important;
+  min-height: 96px !important;
+  flex: 0 0 96px !important;
 }
 
 .sidebar-creature-card:hover {

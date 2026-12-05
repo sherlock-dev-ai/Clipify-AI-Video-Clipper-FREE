@@ -876,18 +876,30 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 try {
                     val outDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: cacheDir
+                    outDir.mkdirs()
                     val apkFile = File(outDir, "ClipifyAI_update.apk")
+                    val tmpFile = File(outDir, "ClipifyAI_update.apk.tmp")
+                    if (apkFile.exists()) apkFile.delete()
+                    if (tmpFile.exists()) tmpFile.delete()
                     val conn = (java.net.URL(apkUrl).openConnection() as java.net.HttpURLConnection).apply {
                         instanceFollowRedirects = true
                         connectTimeout = 15000
                         readTimeout = 30000
                         setRequestProperty("User-Agent", "ClipifyAI-Android")
                     }
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        throw java.io.IOException("HTTP $code")
+                    }
+                    val contentType = (conn.contentType ?: "").lowercase(Locale.US)
+                    if (contentType.contains("text/html")) {
+                        throw java.io.IOException("Invalid APK response ($contentType)")
+                    }
                     val total = conn.contentLengthLong.coerceAtLeast(1L)
                     var downloaded = 0L
                     var lastPct = -1
                     conn.inputStream.use { input ->
-                        java.io.FileOutputStream(apkFile).use { output ->
+                        java.io.FileOutputStream(tmpFile).use { output ->
                             val buf = ByteArray(16384)
                             while (true) {
                                 val r = input.read(buf)
@@ -906,6 +918,20 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
+                    }
+                    // Verify APK is a valid ZIP/APK archive (starts with PK\x03\x04) and non-trivial size
+                    val hdr = ByteArray(4)
+                    val hdrRead = java.io.FileInputStream(tmpFile).use { it.read(hdr) }
+                    val isValidApk = tmpFile.length() > 1024L * 1024L &&
+                        hdrRead == 4 && hdr[0] == 0x50.toByte() && hdr[1] == 0x4B.toByte() &&
+                        hdr[2] == 0x03.toByte() && hdr[3] == 0x04.toByte()
+                    if (!isValidApk) {
+                        tmpFile.delete()
+                        throw java.io.IOException("Downloaded file is not a valid APK package")
+                    }
+                    if (!tmpFile.renameTo(apkFile)) {
+                        tmpFile.copyTo(apkFile, overwrite = true)
+                        tmpFile.delete()
                     }
                     runOnUiThread {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
@@ -1112,6 +1138,21 @@ class MainActivity : AppCompatActivity() {
                 if (userVid.exists()) {
                     freedBytes += userVid.length()
                     userVid.delete()
+                }
+                // Delete old downloaded installer APKs & temp files
+                listOfNotNull(
+                    getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS),
+                    getExternalFilesDir(null),
+                    filesDir,
+                    cacheDir
+                ).forEach { dir ->
+                    dir.listFiles()?.forEach { f ->
+                        val low = f.name.lowercase(Locale.US)
+                        if (f.isFile && (low.endsWith(".apk") || low.endsWith(".apk.tmp") || low.startsWith("clipifyai_update"))) {
+                            freedBytes += f.length()
+                            f.delete()
+                        }
+                    }
                 }
             } catch (_: Exception) {}
             val mb = String.format(Locale.US, "%.1f MB", freedBytes.toDouble() / (1024.0 * 1024.0))

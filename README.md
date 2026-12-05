@@ -8,7 +8,7 @@
 **100% Free · 100% Private & Local · Zero Subscriptions · Zero Watermarks · Unlimited Video Length**
 
 <p align="center">
-  <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.15"><strong>🚀 Download v6.0.15 Unified Release (Windows x64 &amp; Android APK) »</strong></a>
+  <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.17"><strong>🚀 Download v6.0.17 Unified Release (Windows x64 &amp; Android APK) »</strong></a>
   <br><br>
   <a href="https://discord.gg/5ZBsasgryX"><strong>💬 Join Official Discord Server</strong></a> ·
   <a href="#-whys-clipify-the-best">🏆 Why's Clipify the Best?</a> ·
@@ -19,9 +19,9 @@
   <a href="#-quick-start">⚡ Quick Start</a>
 </p>
 
-[![Release](https://img.shields.io/badge/Release-v6.0.15-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.15)
+[![Release](https://img.shields.io/badge/Release-v6.0.17-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.17)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/5ZBsasgryX)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2B%20Android-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.15)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2B%20Android-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.17)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-6366f1?style=for-the-badge)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![Local AI](https://img.shields.io/badge/AI%20Engine-Ollama%20%2F%20Qwen-000000?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.ai)
@@ -30,20 +30,20 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="Clipify AI v6.0.15 Create Studio Dashboard" width="100%">
+  <img src="docs/screenshots/dashboard.png" alt="Clipify AI v6.0.17 Create Studio Dashboard" width="100%">
 </p>
 
-<details>
-<summary><b>📸 View v6.0.15 Desktop &amp; Mobile Screenshots (Click to Expand)</b></summary>
+<details open>
+<summary><b>📸 View v6.0.17 Windows Desktop &amp; Android Mobile Screenshots</b></summary>
 <br>
 <table>
   <tr>
-    <td align="center" width="50%"><b>Live Studio (YouTube / Twitch / Kick / OBS)</b><br><img src="docs/screenshots/live_studio.png" width="100%"></td>
-    <td align="center" width="50%"><b>Android Mobile Companion (1080p60 HLS)</b><br><img src="docs/screenshots/mobile_studio.png" width="48%"> <img src="docs/screenshots/mobile_discord.png" width="48%"></td>
+    <td align="center" width="50%"><b>🖥️ Windows Pro Video &amp; Clip Editor (Filters · Songs · Captions)</b><br><img src="docs/screenshots/editor.png" width="100%"></td>
+    <td align="center" width="50%"><b>🔴 Windows Live Studio (YouTube · Twitch · Kick · OBS)</b><br><img src="docs/screenshots/live_studio.png" width="100%"></td>
   </tr>
   <tr>
-    <td align="center"><b>ML Kit Gaming Split-Screen (Mobile)</b><br><img src="docs/screenshots/mobile_splitscreen.png" width="42%"></td>
-    <td align="center"><b>4K UHD 60fps Live Clip + Viral Captions</b><br><img src="docs/screenshots/mobile_live_4k.png" width="42%"></td>
+    <td align="center" width="50%"><b>🎙️ Windows AI Narration &amp; Gameplay Studio</b><br><img src="docs/screenshots/narration.png" width="100%"></td>
+    <td align="center" width="50%"><b>📱 Android Mobile Studio (v6.0.17 Live + Split-Screen)</b><br><img src="docs/screenshots/mobile_v6017.png" width="32%"> <img src="docs/screenshots/mobile_studio.png" width="32%"> <img src="docs/screenshots/mobile_splitscreen.png" width="32%"></td>
   </tr>
 </table>
 </details>
@@ -55,31 +55,16 @@
 
 ---
 
-## 📥 Download Clipify AI (v6.0.15 Unified Release)
+## 📥 Download Clipify AI (v6.0.17 Unified Release)
 
-### ✨ What's New in v6.0.15 (Desktop & Mobile)
-- **🎬 Pro Video Editor & Visual Cropper (`#beta` — Desktop & Android)**: Full CapCut-style timeline editor with **Trim, Split, Delete Left/Right, Undo/Redo**, interactive **Visual Screen Crop**, **Canvas Aspect Ratios** (`9:16`, `16:9`, `1:1`, `4:5`, `Original`), **Rotate & Flip**, **Speed** (`0.25x–3x`), **Audio Volume/Mute/Fade**, **Color Filters** (`Vivid`, `B&W`, `Warm`, `Cool`, `Cinema`) + Brightness/Contrast/Saturation, **Draggable Text Overlays**, and **Multi-Color Kinetic Captions**.
-- **🎨 8 Multi-Color Caption Styles & 13+ Caption Font Families**: Includes **Dynamic Multi-Color (Viral Mix)**, **Viral Yellow Punch**, **Cyber Lime Green**, **Hormozi Bold White**, **TikTok Cyan Pop**, **Crimson Fire**, **Typewriter Retro**, and **Neon Lavender**, paired with 13+ fonts (`Montserrat Extra Bold`, `Impact`, `Arial Black`, `Georgia`, `Comic Sans MS`, `None`, etc.) and an interactive drag/resize 9:16 Caption Playground.
-- **🚀 Unified Create Studio UI**: Quality selector (`4K`/`1080p`/`720p`), Upscale & Render Quality (`High`/`Ultra`), Speech & Caption Language (`Auto-Detect`, `English`, `Hindi/Hinglish`, `Spanish`, etc.), Watermark/Logo/Text Overlays, and Reuse Existing Subtitles.
-- **📱 Full Mobile Parity (`v6.0.15` Android APK)**: On-device Media3 `Transformer` engine now supports all 8 caption styles & font families, Pro Video Editor export directly to `Movies/ClipifyAI`, touch-friendly timeline/cropper/caption playground, Trending Streams & Gameplay discovery, Live Studio, AI Narrator, and 1-tap In-App Updater.
-- **🔧 Stability & Twitch/Live Fixes**: Guarded `cublas64_12.dll` CPU fallback, `h264_nvenc` fallback, Twitch/Kick import reliability, WMI detached auto-updater restart, and smooth `yt-dlp` ETA progress.
-- **📦 Unlimited Chunked Video Uploads (18.8 GB+ Fixed)**: Replaced single-request upload limits with resilient 8 MB `arrayBuffer()` chunked streaming (`/api/upload-chunk`) with 10 automatic retries and zero `%TEMP%` spooling, fixing `Failed to fetch` / `Network error uploading video` at 25% on huge multi-hour recordings.
-- **📱 Mobile HD Quality, Split-Screen & Live Clips Overhaul**:
-  - **1080p+ Adaptive YouTube Downloads + Chunked Retries**: H.264 `avc1` adaptive download with 4-attempt Range retry and video-only mux fallback — no more 360p fallback or `"Downloaded file was empty or interrupted"`.
-  - **ML Kit Face Detection Split-Screen**: Offline Google ML Kit face detection across 6 frames & corner quadrants reliably locks onto the streamer's webcam (BOTTOM panel) while keeping gameplay on the TOP panel.
-  - **Professional Viral TikTok Captions**: Resolution-aware typography, 2–3 word viral bursts, white & yellow emphasis, 2-line max.
-  - **30s+ Live Stream Clips**: Minimum 10s buffer gate & atomic buffer snapshot eliminate the 2-second live clip bug.
-- **⚡ Dynamic Top-Header GPU Cockpit**: Instant GPU switching (NVIDIA CUDA, Intel QSV, CPU) across Create, Live Studio, and Narrate Studio with cached detection (eliminates `GPU: Detecting...` hangs).
-- **💬 Official Discord Integration**: Discord community buttons added cleanly alongside GitHub in the Windows app, Mobile drawer, Windows Installer, and Clippy AI chatbot (`https://discord.gg/5ZBsasgryX`).
-- **💾 Windows Storage Manager (`#storage`)**: Monochrome Storage tab to inspect disk usage and change/move folders for Workspace & Output, Ollama Models (`OLLAMA_MODELS`), and AI/Whisper Caches (`HF_HOME`).
-- **📝 Reuse Existing Video Transcriptions**: Toggle in Create Shorts to reuse `.srt`/`.vtt`/`.ass` sidecars or extract embedded subtitle tracks via `ffprobe`/`ffmpeg` and skip WhisperX.
-- **🏷️ Automatic AI Titles, Descriptions, Hashtags & Tags**: Smart installed-model resolution (e.g. `qwen3:4b`) in both Instant & Main pipelines, live descriptions in Results/Projects/Editor, and duplicate-start job guard.
-- **🎮 Beta Lab Platform Selector & Caption Playground**: Choose **YouTube**, **Twitch**, or **Kick** when importing links, plus 7 caption presets and interactive mouse drag/resize stage.
-- **🔔 Seamless 1-Click In-Place Updater**: Highlighted Update badge when a new release is out, PID-aware restart detection, and hands-free auto-reload without manual Force Reload prompts.
-- **📱 Standalone Android Companion (`v6.0.11`)**:
-  - **4K / 1080p Adaptive YouTube Downloads + Pre-Import Quality Selector** (`Best Available 4K/1080p`, `1080p`, `720p`, `360p/480p`) with automatic H.264 `avc1` fallback.
-  - **Seamless Edge-to-Edge Split Screen** (eliminated all top/middle grey bars) & **Bold ALL CAPS Box-Free White & Yellow Captions**.
-  - **Black & White Obsidian Mobile UI**: Custom B&W dropdown sheets with live **`Aa`** font previews, B&W alert modals, and in-app APK updater (`"Updated to v6.0.11"`).
+### ✨ What's New in v6.0.17 (Windows & Mobile)
+- **⚡ True Selected-GPU Enforcement & CUDA 12 / `cublas64_12.dll` Fix**: Auto-discovers CUDA 12 DLLs (including Ollama's bundled CUDA runtime & CUDA Toolkit), locks PyTorch, WhisperX (`float16`), Ollama, and FFmpeg (`h264_nvenc -gpu <id>` / `h264_qsv` / `libx264`) strictly to your chosen GPU, and idles the UI canvas when the mouse is still so your integrated GPU stays at `0%`.
+- **🚀 Zero HuggingFace Stalls & Faster Making Time**: When clipping with local Ollama (`qwen3:4b`, `qwen2.5`, etc.), skips downloading the 1.4 GB `all-roberta-large-v1` model (`hf_xet` / timeout delays) and uses fast local sentence-boundary candidate detection — **~3–6 min total making time** for a 17-minute 1080p video end-to-end.
+- **🎬 Pro Video & Clip Editing, Color Filters & Built-in Songs**: Full CapCut-style timeline (**Trim, Split, Delete Left/Right, Undo/Redo**), **Visual Cropper**, **Aspect Ratios** (`9:16`, `16:9`, `1:1`, `4:5`, `Original`), **Speed (`0.25x–3x`)**, **5 Color Filters** (`Vivid`, `B&W`, `Warm`, `Cool`, `Cinema`) + Brightness/Contrast/Saturation, **10 Built-in Background Songs** (`lofi_chill`, `phonk_drift`, `epic_rise`, `soft_piano`, `upbeat_pop`, etc.), and a cleaner left-column caption editor.
+- **📂 Previously Imported 16:9 Hover-to-Play Gallery + Fast Twitch VODs**: One-click gallery of link-imported YouTube, Twitch, and Kick sources with hover-to-play previews, plus fast HLS Twitch VOD importing.
+- **📱 Mobile `v6.0.17` APK Fixes**: Validated APK downloads (`PK` signature + HTTP verification) eliminating `"there's a problem with the app file"`, Clear Cache now cleans old downloaded `.apk` installers, and a Discord Community modal with **Join Server** & **Create Account** buttons + Clipify icon.
+- **🎨 8 Multi-Color Caption Styles & 13+ Font Families**: Includes **Dynamic Multi-Color (Viral Mix)**, **Viral Yellow Punch**, **Cyber Lime Green**, **Hormozi Bold White**, **TikTok Cyan Pop**, **Crimson Fire**, **Typewriter Retro**, and **Neon Lavender**, plus an interactive 9:16 Caption Playground.
+- **🔧 Crash-Proof Long-Video Alignment & Detached Auto-Updater**: MKL-DNN guard + auto-recovery for `0xC0000005` CPU alignment on long videos, plus detached `updater_restart` process handling on Windows.
 
 > [!IMPORTANT]
 > **🛡️ Note on Windows SmartScreen**:
@@ -92,13 +77,13 @@
 
 | Package | Platform | Version | Download Link | Notes |
 | :--- | :---: | :---: | :--- | :--- |
-| **`Clipify.AI.Setup.6.0.15.exe`** | Windows 10/11 (64-bit) | `v6.0.15` | [**📥 Download Windows Installer (v6.0.15)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.15/Clipify.AI.Setup.6.0.15.exe) | Full offline desktop installer |
-| **`update-v6.0.15.zip`** | In-Place Hot Patch | `v6.0.15` | [**⚡ Download Fast Update ZIP (v6.0.15)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.15/update-v6.0.15.zip) | 1-click in-app updater package |
-| **`Clipify.AI.v6.0.15.apk`** | Android 8.0+ | `v6.0.15` | [**📱 Download Android APK (v6.0.15)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.15/Clipify.AI.v6.0.15.apk) | Full-screen mobile studio + tap-only dropdowns |
+| **`Clipify.AI.Setup.6.0.17.exe`** | Windows 10/11 (64-bit) | `v6.0.17` | [**📥 Download Windows Installer (v6.0.17)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.17/Clipify.AI.Setup.6.0.17.exe) | Full desktop installer |
+| **`update-v6.0.17.zip`** | In-Place Hot Patch | `v6.0.17` | [**⚡ Download Fast Update ZIP (v6.0.17)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.17/update-v6.0.17.zip) | 1-click in-app updater package |
+| **`Clipify.AI.v6.0.17.apk`** | Android 8.0+ | `v6.0.17` | [**📱 Download Android APK (v6.0.17)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.17/Clipify.AI.v6.0.17.apk) | Full mobile studio + validated updater |
 
 #### Verify Installer SHA-256 Integrity:
 ```powershell
-Get-FileHash ".\Clipify.AI.Setup.6.0.15.exe" -Algorithm SHA256
+Get-FileHash ".\Clipify.AI.Setup.6.0.17.exe" -Algorithm SHA256
 ```
 
 ---

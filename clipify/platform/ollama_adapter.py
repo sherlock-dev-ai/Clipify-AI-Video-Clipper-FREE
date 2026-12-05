@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 import urllib.request
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from .binary_locator import get_binary_locator
 
 class OllamaAdapter:
@@ -35,12 +35,12 @@ class OllamaAdapter:
         data = self._get_json("/api/version", timeout=1.5)
         return data.get("version") if isinstance(data, dict) else None
 
-    def list_installed_models(self) -> List[Dict[str, any]]:
+    def list_installed_models(self) -> List[Dict[str, Any]]:
         """Returns the list of locally available models."""
         data = self._get_json("/api/tags", timeout=2.5)
         return data.get("models", []) if isinstance(data, dict) else []
 
-    def get_service_status(self) -> Dict[str, any]:
+    def get_service_status(self) -> Dict[str, Any]:
         """Comprehensive status report for first-run diagnostics."""
         binary = get_binary_locator().find_ollama()
         running = self.is_service_running()

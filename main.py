@@ -1805,17 +1805,57 @@ def transcribe_with_progress(audio_file_path, transcriber):
         alignment_module.nltk_load = compatible_nltk_load
 
         no_caps = os.getenv("DISABLE_CAPTIONS", "0").lower() in ("1", "true", "yes", "on")
+        skip_align = no_caps or os.getenv("CLIPPEDAI_SKIP_PHONEME_ALIGN", "0").lower() in ("1", "true", "yes", "on")
         def safe_align(*args, **kwargs):
-            if no_caps:
-                print("  [Align] Subtitle captions disabled: skipping phoneme alignment pass and using speech timestamps directly.", flush=True)
-                segs = args[0] if args and isinstance(args[0], (list, tuple)) else []
-                return {"segments": segs, "word_segments": []}
+            if skip_align:
+                msg = (
+                    "  [Align] Subtitle captions disabled: skipping phoneme alignment pass and using speech timestamps directly."
+                    if no_caps
+                    else "  [Align] Safe alignment fallback active: using speech-segment word timings directly (preventing CPU segfault)."
+                )
+                print(msg, flush=True)
+                raw_segs = list(args[0]) if args and isinstance(args[0], (list, tuple)) else []
+                segs_out = []
+                for seg in raw_segs:
+                    if not isinstance(seg, dict):
+                        continue
+                    s_copy = dict(seg)
+                    ss = float(s_copy.get("start", 0.0) or 0.0)
+                    ee = max(ss + 0.1, float(s_copy.get("end", ss + 0.5) or (ss + 0.5)))
+                    txt = str(s_copy.get("text", "") or "").strip()
+                    words_list = []
+                    toks = [t for t in txt.split() if t]
+                    if toks:
+                        step = max(0.05, (ee - ss) / len(toks))
+                        for idx_w, tok in enumerate(toks):
+                            ws = ss + idx_w * step
+                            we = min(ee, ss + (idx_w + 1) * step)
+                            words_list.append({"word": tok, "start": ws, "end": we, "score": 1.0})
+                    s_copy["words"] = words_list
+                    if not s_copy.get("chars"):
+                        s_copy["chars"] = [{"char": (txt[0] if txt else " "), "start": ss, "end": min(ee, ss + 0.05), "score": 1.0}]
+                    segs_out.append(s_copy)
+                if not segs_out:
+                    segs_out = [{
+                        "start": 0.0,
+                        "end": max(1.0, float(duration or 60.0)),
+                        "text": "",
+                        "words": [],
+                        "chars": [{"char": " ", "start": 0.0, "end": max(1.0, float(duration or 60.0)), "score": 1.0}],
+                    }]
+                return {"segments": segs_out, "word_segments": []}
 
             total_segs = len(args[0]) if args and isinstance(args[0], (list, tuple)) else 0
             dev_target = kwargs.get("device") or (args[4] if len(args) > 4 else "cpu")
+            prev_mkldnn = None
             try:
+                import gc
                 import torch
-                torch.set_num_threads(min(8, max(2, os.cpu_count() or 4)))
+                gc.collect()
+                torch.set_num_threads(min(4, max(1, os.cpu_count() or 2)))
+                if str(dev_target).lower() == "cpu" and hasattr(torch.backends, "mkldnn"):
+                    prev_mkldnn = torch.backends.mkldnn.enabled
+                    torch.backends.mkldnn.enabled = False
             except Exception:
                 pass
             print(f"  [Align] Synchronizing phoneme timestamps on {str(dev_target).upper()} ({total_segs} speech segments across {duration:.1f}s audio)...", flush=True)
@@ -1831,7 +1871,17 @@ def transcribe_with_progress(audio_file_path, transcriber):
                     print(f"Alignment progress: {pct:.1f}% ({curr_s}/{total_segs} segments)", flush=True)
 
             kwargs["progress_callback"] = _align_callback
-            aligned = original_align(*args, **kwargs)
+            try:
+                import torch
+                with torch.no_grad():
+                    aligned = original_align(*args, **kwargs)
+            finally:
+                try:
+                    import torch
+                    if prev_mkldnn is not None and hasattr(torch.backends, "mkldnn"):
+                        torch.backends.mkldnn.enabled = prev_mkldnn
+                except Exception:
+                    pass
             print("  [Align] Phoneme alignment completed (100%). Word-level timestamps ready.", flush=True)
 
             if not isinstance(aligned, dict):

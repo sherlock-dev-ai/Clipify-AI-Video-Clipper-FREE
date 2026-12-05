@@ -1904,6 +1904,40 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
             outputs = [p.name for p in video_files if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean") and not p.stem.endswith("_nocap")]
             if not outputs:
                 outputs = [p.name for p in video_files if p.name.endswith("_with_subtitles.mp4")]
+
+        # Auto-recover from native CPU segfault/stack-overflow (e.g. 0xC0000005 / 3221225477 or 3221225725)
+        # in Wav2Vec2 phoneme alignment on long videos by retrying once with safe segment-level word timings.
+        if (
+            return_code in (3221225477, 3221225725, -1073741819, -1073741571, -11, 139)
+            and not outputs
+            and env.get("CLIPPEDAI_SKIP_PHONEME_ALIGN") != "1"
+        ):
+            emit(job_id, "log", f"[Recovery] Native worker crash (code {return_code}) during alignment; retrying with safe CPU speech timestamps...")
+            retry_env = dict(env)
+            retry_env["CLIPPEDAI_SKIP_PHONEME_ALIGN"] = "1"
+            retry_env["WHISPERX_DEVICE"] = "cpu"
+            retry_env["WHISPERX_THREADS"] = "4"
+            proc = subprocess.Popen(
+                cmd, cwd=ROOT, env=retry_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                creationflags=_hidden_creationflags(),
+            )
+            with jobs_lock:
+                jobs[job_id]["pid"] = proc.pid
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = raw_line.rstrip()
+                if line:
+                    recent_lines.append(line)
+                    if len(recent_lines) > 200:
+                        recent_lines.pop(0)
+                    emit(job_id, "log", line)
+            return_code = proc.wait()
+            if output_dir.exists():
+                video_files = [p for p in sorted(output_dir.iterdir()) if p.is_file() and p.suffix.lower() == ".mp4" and p.stat().st_size >= 1024]
+                outputs = [p.name for p in video_files if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean") and not p.stem.endswith("_nocap")]
+                if not outputs:
+                    outputs = [p.name for p in video_files if p.name.endswith("_with_subtitles.mp4")]
         with jobs_lock:
             job = jobs[job_id]
             job["return_code"] = return_code

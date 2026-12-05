@@ -51,6 +51,15 @@ def _ensure_cuda_dlls():
                 b = sub / "bin"
                 if b.is_dir():
                     search_dirs.append(str(b))
+        ollama_cuda = Path(app_data) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12"
+        if ollama_cuda.is_dir():
+            search_dirs.append(str(ollama_cuda))
+    cuda_root = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "NVIDIA GPU Computing Toolkit" / "CUDA"
+    if cuda_root.is_dir():
+        for ver_dir in sorted(cuda_root.glob("v12*"), reverse=True):
+            b = ver_dir / "bin"
+            if b.is_dir():
+                search_dirs.append(str(b))
     for d in search_dirs:
         try:
             if hasattr(os, "add_dll_directory"):
@@ -64,6 +73,13 @@ _ensure_cuda_dlls()
 
 # Early application root fallback for unhandled exceptions during bootstrap
 ROOT = Path(__file__).resolve().parent
+try:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from clipify.platform.gpu_manager import apply_gpu_selection, get_active_gpu_id
+    apply_gpu_selection(get_active_gpu_id())
+except Exception:
+    pass
 
 def _log_unhandled_exception(exc_type, exc_value, exc_traceback):
     try:
@@ -528,6 +544,28 @@ _PROGRESS_CLIP_CONTEXT: dict[str, int] = {"cur": 1, "total": 1}
 def _get_hardware_status_lines() -> list[str]:
     """Returns diagnostic log lines describing active GPU and hardware acceleration."""
     lines = []
+    try:
+        from clipify.platform.gpu_manager import get_gpu_status, get_whisper_device_and_type
+        status = get_gpu_status()
+        active = status.get("active") or {}
+        if active:
+            vram_info = f" ({active.get('vram', '')}"
+            if active.get("free_vram"):
+                vram_info += f" | {active['free_vram']} free"
+            vram_info += ")"
+            lines.append(f"[Hardware] Selected Accelerator: {active.get('name', 'Unknown')}{vram_info}")
+        w_dev, w_type = get_whisper_device_and_type()
+        if w_dev == "cuda":
+            lines.append(f"[Hardware] CUDA Acceleration: ACTIVE (WhisperX & CTranslate2 running on {active.get('name', 'NVIDIA GPU')} {w_type})")
+        elif active.get("vendor") == "intel":
+            lines.append("[Hardware] Acceleration: Intel QuickSync (FFmpeg QSV) + CPU WhisperX (int8)")
+        else:
+            lines.append("[Hardware] Acceleration: Standard CPU Engine (int8)")
+        lines.append("[Hardware] Alignment Stage: Phoneme matcher (Wav2Vec2) runs with multi-threaded CPU to reserve VRAM for Ollama LLM")
+        return lines
+    except Exception:
+        pass
+
     gpu_found = False
     try:
         import pynvml
@@ -1730,7 +1768,6 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "CLIPPEDAI_ALLOW_FALLBACK": "1",
         "HF_HUB_OFFLINE": os.getenv("HF_HUB_OFFLINE", "0"),
         "KMP_DUPLICATE_LIB_OK": "TRUE",
-        "OMP_STACKSIZE": "64M",
         "KMP_STACKSIZE": "64M",
         "DISABLE_CAPTIONS": "1" if (disable_captions or font == "none" or branding.get("disable_captions") or not branding.get("captions_enabled", True)) else "0",
         "WHISPERX_THREADS": os.getenv("WHISPERX_THREADS", str(max(4, os.cpu_count() or 4)) if fast_whisper else "4"),
@@ -1740,8 +1777,13 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "OPENBLAS_NUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
         "VECLIB_MAXIMUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
         "NUMEXPR_NUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
-        "PYTHONWARNINGS": "ignore::UserWarning:pyannote.audio.core.io,ignore:.*torchcodec.*",
+        "PYTHONWARNINGS": "ignore::UserWarning:pyannote.audio.core.io,ignore:.*torchcodec.*,ignore::FutureWarning:torch.cuda",
     })
+    try:
+        from clipify.platform.gpu_manager import get_pipeline_gpu_env
+        env.update(get_pipeline_gpu_env())
+    except Exception:
+        pass
     diagnostic_log = job_dir / "diagnostics" / "qwen-decisions.jsonl"
     diagnostic_log.parent.mkdir(parents=True, exist_ok=True)
     env["CLIPPEDAI_QWEN_DIAGNOSTIC_LOG"] = str(diagnostic_log)

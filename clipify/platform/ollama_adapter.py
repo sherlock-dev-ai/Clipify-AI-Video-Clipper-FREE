@@ -3,10 +3,11 @@ Clipify AI — Cross-Platform Ollama Model & Service Adapter
 Checks local Ollama service health, lists installed models, and provides cross-platform guidance.
 """
 
+import json
 import os
 import subprocess
 import sys
-import requests
+import urllib.request
 from typing import Dict, List, Optional
 from .binary_locator import get_binary_locator
 
@@ -15,34 +16,29 @@ class OllamaAdapter:
         self.host = os.environ.get("OLLAMA_HOST", host).rstrip("/")
         self.os_type = sys.platform
 
-    def is_service_running(self) -> bool:
-        """Verifies whether the Ollama HTTP API is responsive."""
+    def _get_json(self, path: str, timeout: float = 2.0) -> Optional[Dict]:
         try:
-            r = requests.get(f"{self.host}/api/version", timeout=1.5)
-            return r.status_code == 200
-        except Exception:
-            return False
-
-    def get_version(self) -> Optional[str]:
-        """Returns the version string of the running Ollama server."""
-        try:
-            r = requests.get(f"{self.host}/api/version", timeout=1.5)
-            if r.status_code == 200:
-                return r.json().get("version")
+            req = urllib.request.Request(f"{self.host}{path}", method="GET")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if resp.status == 200:
+                    return json.loads(resp.read().decode("utf-8", errors="replace"))
         except Exception:
             pass
         return None
 
+    def is_service_running(self) -> bool:
+        """Verifies whether the Ollama HTTP API is responsive."""
+        return self._get_json("/api/version", timeout=1.5) is not None
+
+    def get_version(self) -> Optional[str]:
+        """Returns the version string of the running Ollama server."""
+        data = self._get_json("/api/version", timeout=1.5)
+        return data.get("version") if isinstance(data, dict) else None
+
     def list_installed_models(self) -> List[Dict[str, any]]:
         """Returns the list of locally available models."""
-        try:
-            r = requests.get(f"{self.host}/api/tags", timeout=2.5)
-            if r.status_code == 200:
-                data = r.json()
-                return data.get("models", [])
-        except Exception:
-            pass
-        return []
+        data = self._get_json("/api/tags", timeout=2.5)
+        return data.get("models", []) if isinstance(data, dict) else []
 
     def get_service_status(self) -> Dict[str, any]:
         """Comprehensive status report for first-run diagnostics."""

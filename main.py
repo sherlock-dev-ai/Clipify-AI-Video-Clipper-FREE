@@ -84,6 +84,15 @@ def _ensure_cuda_dlls():
                 b = sub / "bin"
                 if b.is_dir():
                     search_dirs.append(str(b))
+        ollama_cuda = Path(app_data) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12"
+        if ollama_cuda.is_dir():
+            search_dirs.append(str(ollama_cuda))
+    cuda_root = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "NVIDIA GPU Computing Toolkit" / "CUDA"
+    if cuda_root.is_dir():
+        for ver_dir in sorted(cuda_root.glob("v12*"), reverse=True):
+            b = ver_dir / "bin"
+            if b.is_dir():
+                search_dirs.append(str(b))
     for d in search_dirs:
         try:
             if hasattr(os, "add_dll_directory"):
@@ -101,9 +110,12 @@ warnings.filterwarnings("ignore", module=".*torchcodec.*")
 warnings.filterwarnings("ignore", module=".*pyannote.*")
 warnings.filterwarnings("ignore", category=UserWarning, module=".*pyannote.*")
 warnings.filterwarnings("ignore", category=UserWarning, module=".*torchcodec.*")
+warnings.filterwarnings("ignore", category=FutureWarning, module=".*torch\\.cuda.*")
 
-os.environ["OMP_STACKSIZE"] = "64M"
-os.environ["KMP_STACKSIZE"] = "64M"
+if os.name == "nt":
+    os.environ.setdefault("KMP_STACKSIZE", "64M")
+else:
+    os.environ.setdefault("OMP_STACKSIZE", "64M")
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 os.environ.setdefault("OMP_NUM_THREADS", "4")
 os.environ.setdefault("MKL_NUM_THREADS", "4")
@@ -2078,6 +2090,16 @@ class ResourceManager:
             return 8.0  # safe default
 
     def _check_cuda(self) -> bool:
+        if os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() == "" and "CUDA_VISIBLE_DEVICES" in os.environ:
+            return False
+        if os.environ.get("CLIPIFY_GPU_VENDOR", "").lower() in ("intel", "cpu"):
+            return False
+        if os.name == "nt":
+            try:
+                import ctypes
+                ctypes.WinDLL("cublas64_12.dll")
+            except Exception:
+                return False
         try:
             import ctranslate2
             if ctranslate2.get_cuda_device_count() > 0:
@@ -2210,6 +2232,8 @@ def create_transcriber(model_size: str) -> "Transcriber":
         # Apply hardware-aware compute settings; env vars can still override.
         kwargs["device"] = os.getenv("WHISPERX_DEVICE", compute_params["device"])
         kwargs["compute_type"] = os.getenv("WHISPERX_COMPUTE_TYPE", compute_params["compute_type"])
+        if kwargs["device"] == "cpu" and kwargs["compute_type"] in ("float16", "int8_float16"):
+            kwargs["compute_type"] = "int8"
         fast_env = os.getenv("CLIPPEDAI_FAST_WHISPER", "1").strip().lower() in {"1", "true", "yes", "on"}
         asr_opts = dict(kwargs.get("asr_options") or {})
         # Robust anti-hallucination & anti-repetition configuration
@@ -2288,7 +2312,8 @@ def create_transcriber(model_size: str) -> "Transcriber":
             return False
 
         has_exact = _is_cached(arch_name)
-        if has_exact or os.getenv("HF_HUB_OFFLINE") == "1":
+        prev_hf_offline = os.environ.get("HF_HUB_OFFLINE")
+        if has_exact or prev_hf_offline == "1":
             kwargs["local_files_only"] = True
             os.environ["HF_HUB_OFFLINE"] = "1"
         else:
@@ -2301,6 +2326,10 @@ def create_transcriber(model_size: str) -> "Transcriber":
         try:
             return original_load_model(*args, **kwargs)
         except Exception as exc:
+            if prev_hf_offline is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = prev_hf_offline
             err_msg = str(exc).lower()
             if (
                 "out of memory" in err_msg
@@ -3474,6 +3503,8 @@ def parse_ai_clip_scores(raw_content: str, expected_ids: List[int]) -> Dict[int,
                 cid = None
         except Exception:
             cid = None
+        if (cid is None or cid not in expected_ids) and len(expected_ids) == 1 and len(candidates_entries) == 1:
+            cid = expected_ids[0]
         if cid is None or cid not in expected_ids:
             continue
 
@@ -3611,7 +3642,7 @@ def analyze_candidates_with_ai(candidates, transcription, batch_size: int = 3):
     for i in missing:
         snippet, inner = extract_candidate_transcript(i, candidates[i], transcription)
         print(f"  [AI] Retry candidate {i+1}/{len(candidates)} individually...")
-        raw = call_ollama(build_clip_analysis_prompt([(i, candidates[i], inner, snippet)]), task_name=f"clip_retry_{i+1}", format_json=True, max_retries=0)
+        raw = call_ollama(build_clip_analysis_prompt([(i, candidates[i], inner, snippet)]), task_name=f"clip_retry_{i+1}", format_json=True, max_retries=1)
         try:
             parsed = parse_ai_clip_scores(raw or "", [i])
         except Exception as exc:
@@ -7357,12 +7388,75 @@ def process_single_video(
             return created
 
     # -----------------------------------------------------
-    # 2. FIND CANDIDATE CLIPS via ClipsAI
+    # 2. FIND CANDIDATE CLIPS via ClipsAI (or fast local sentence-boundary finder)
     # -----------------------------------------------------
+    def _has_cached_roberta_embedder() -> bool:
+        hf_home = Path(os.getenv("HF_HOME") or (Path.home() / ".cache" / "huggingface")) / "hub"
+        if not hf_home.is_dir():
+            return False
+        for d in hf_home.glob("models--sentence-transformers--all-roberta-large-v1*"):
+            if d.is_dir() and any(f.is_file() and f.stat().st_size > 100 * 1024 * 1024 for f in d.rglob("*.safetensors")):
+                return True
+            if d.is_dir() and any(f.is_file() and f.stat().st_size > 100 * 1024 * 1024 for f in d.rglob("*.bin")):
+                return True
+        return False
+
+    def _build_local_sentence_candidates(trans_obj) -> list:
+        from clipsai import Clip
+        out_clips = []
+        try:
+            sents = trans_obj.get_sentence_info() or []
+        except Exception:
+            sents = []
+        if not sents:
+            return out_clips
+        min_d = max(5.0, float(MIN_CLIP_DURATION))
+        max_d = max(min_d + 1.0, min(60.0, float(MAX_CLIP_DURATION)))
+        target_d = min(max_d, max(min_d, float(PREFERRED_MIN_CLIP_DURATION) + 8.0))
+        i = 0
+        n = len(sents)
+        while i < n:
+            s_start = float(sents[i].get("start_time", 0.0))
+            s_char = int(sents[i].get("start_char", 0))
+            j = i
+            best_j = None
+            while j < n:
+                e_end = float(sents[j].get("end_time", s_start))
+                dur = e_end - s_start
+                if dur >= min_d and dur <= max_d:
+                    best_j = j
+                    if dur >= target_d:
+                        break
+                elif dur > max_d:
+                    break
+                j += 1
+            if best_j is not None:
+                e_end = float(sents[best_j].get("end_time", s_start + min_d))
+                e_char = int(sents[best_j].get("end_char", s_char))
+                out_clips.append(Clip(s_start, e_end, s_char, e_char))
+                next_i = i + max(1, (best_j - i + 1) // 2)
+                i = max(i + 1, next_i)
+            else:
+                i += 1
+        return _dedupe_candidates(out_clips)
+
     try:
         print(f"  [ClipsAI] Detecting candidate clips...")
-        clipfinder = create_candidate_clip_finder()
-        raw_clips = clipfinder.find_clips(transcription=transcription)
+        use_hf_embedder = _has_cached_roberta_embedder() and os.getenv("CLIPPEDAI_SKIP_HF_EMBEDDER", "0") != "1"
+        if use_hf_embedder:
+            prev_offline = os.environ.get("HF_HUB_OFFLINE")
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            try:
+                clipfinder = create_candidate_clip_finder()
+                raw_clips = clipfinder.find_clips(transcription=transcription)
+            finally:
+                if prev_offline is None:
+                    os.environ.pop("HF_HUB_OFFLINE", None)
+                else:
+                    os.environ["HF_HUB_OFFLINE"] = prev_offline
+        else:
+            print(f"  [ClipsAI] Using fast local sentence-boundary candidate finder (skipping HuggingFace download).")
+            raw_clips = _build_local_sentence_candidates(transcription)
         raw_clips = _dedupe_candidates(list(raw_clips))
         previous_count = len(raw_clips)
         raw_clips = _add_sentence_aligned_prefix_candidates(raw_clips, transcription)
@@ -8071,16 +8165,30 @@ def main():
         except Exception:
             pass
 
+    sel_vendor = os.environ.get("CLIPIFY_GPU_VENDOR", "").lower()
+    sel_name = os.environ.get("CLIPIFY_GPU_NAME", "")
     has_ct2 = False
-    try:
-        import ctranslate2
-        has_ct2 = ctranslate2.get_cuda_device_count() > 0
-    except Exception:
-        pass
+    if sel_vendor not in ("intel", "cpu") and not ("CUDA_VISIBLE_DEVICES" in os.environ and os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() == ""):
+        try:
+            import ctranslate2
+            if ctranslate2.get_cuda_device_count() > 0:
+                if os.name == "nt":
+                    import ctypes
+                    ctypes.WinDLL("cublas64_12.dll")
+                has_ct2 = True
+        except Exception:
+            has_ct2 = False
 
-    if gpu_name:
+    if sel_vendor == "intel":
+        print(f" [Hardware] GPU          : {sel_name or 'Intel Integrated Graphics'}")
+        print(f" [Hardware] Acceleration : Intel QuickSync (FFmpeg QSV) + CPU WhisperX")
+        print(f" [Hardware] Alignment    : Multi-threaded CPU Phoneme Matcher")
+    elif sel_vendor == "cpu":
+        print(f" [Hardware] GPU          : CPU Compute Mode")
+        print(f" [Hardware] Acceleration : CPU Mode")
+    elif gpu_name:
         print(f" [Hardware] GPU          : {gpu_name} {gpu_mem}")
-        print(f" [Hardware] Acceleration : {'NVIDIA CUDA Active (CTranslate2 float16)' if has_ct2 else 'CPU Mode'}")
+        print(f" [Hardware] Acceleration : {'NVIDIA CUDA Active (CTranslate2 float16)' if has_ct2 else 'CPU WhisperX + NVIDIA NVENC'}")
         print(f" [Hardware] Alignment    : Multi-threaded CPU Phoneme Matcher (VRAM reserved for LLM)")
     else:
         print(" [Hardware] GPU          : CPU / Integrated Graphics")

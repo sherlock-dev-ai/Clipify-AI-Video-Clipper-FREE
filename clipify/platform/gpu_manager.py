@@ -223,6 +223,85 @@ def _is_ffmpeg_encoder_usable(encoder_name: str) -> bool:
     return ok
 
 
+def _ensure_cuda_dll_paths() -> None:
+    """Register common CUDA 12 DLL directories (site-packages, Ollama, CUDA Toolkit) on Windows."""
+    if os.name != "nt":
+        return
+    import site
+    candidates: List[Path] = []
+    try:
+        for base in site.getsitepackages():
+            nv_dir = Path(base) / "nvidia"
+            if nv_dir.is_dir():
+                for sub in nv_dir.iterdir():
+                    b = sub / "bin"
+                    if b.is_dir():
+                        candidates.append(b)
+            ct2_dir = Path(base) / "ctranslate2"
+            if ct2_dir.is_dir():
+                candidates.append(ct2_dir)
+    except Exception:
+        pass
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    if local_app:
+        candidates.append(Path(local_app) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12")
+        candidates.append(Path(local_app) / "Programs" / "ClipifyAI" / "runtime" / "Lib" / "site-packages" / "nvidia" / "cublas" / "bin")
+    cuda_root = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "NVIDIA GPU Computing Toolkit" / "CUDA"
+    if cuda_root.is_dir():
+        for ver_dir in sorted(cuda_root.glob("v12*"), reverse=True):
+            b = ver_dir / "bin"
+            if b.is_dir():
+                candidates.append(b)
+    for d in candidates:
+        if d.is_dir():
+            s = str(d)
+            try:
+                if hasattr(os, "add_dll_directory"):
+                    os.add_dll_directory(s)
+                if s not in os.environ.get("PATH", ""):
+                    os.environ["PATH"] = s + os.pathsep + os.environ.get("PATH", "")
+            except Exception:
+                pass
+
+
+def _can_load_cublas12() -> bool:
+    """Return True if CUDA 12 cuBLAS is loadable (required by CTranslate2 CUDA on Windows)."""
+    if os.name != "nt":
+        return True
+    _ensure_cuda_dll_paths()
+    try:
+        import ctypes
+        ctypes.WinDLL("cublas64_12.dll")
+        return True
+    except Exception:
+        return False
+
+
+def get_pipeline_gpu_env() -> Dict[str, str]:
+    """Build environment variables enforcing the active GPU for subprocesses (main.py)."""
+    active_id = get_active_gpu_id()
+    all_gpus = detect_all_gpus()
+    chosen = next((g for g in all_gpus if g["id"] == active_id), all_gpus[0] if all_gpus else None)
+    if not chosen:
+        return {"CUDA_VISIBLE_DEVICES": "", "CLIPIFY_ACTIVE_GPU": "cpu", "CLIPIFY_GPU_VENDOR": "cpu", "CLIPIFY_GPU_NAME": "CPU Compute Mode", "WHISPERX_DEVICE": "cpu"}
+    if chosen["vendor"] == "nvidia" and chosen["index"] >= 0:
+        w_dev, _ = get_whisper_device_and_type()
+        return {
+            "CUDA_VISIBLE_DEVICES": str(chosen["index"]),
+            "CLIPIFY_ACTIVE_GPU": chosen["id"],
+            "CLIPIFY_GPU_VENDOR": "nvidia",
+            "CLIPIFY_GPU_NAME": chosen["name"],
+            "WHISPERX_DEVICE": w_dev,
+        }
+    return {
+        "CUDA_VISIBLE_DEVICES": "",
+        "CLIPIFY_ACTIVE_GPU": chosen["id"],
+        "CLIPIFY_GPU_VENDOR": chosen["vendor"],
+        "CLIPIFY_GPU_NAME": chosen["name"],
+        "WHISPERX_DEVICE": "cpu",
+    }
+
+
 def get_ffmpeg_video_encoder_flags(bitrate: str = "12M", preset: str = "fast", crf: int = 18) -> List[str]:
     """Return the optimal FFmpeg encoding flags according to user's selected GPU."""
     active_id = get_active_gpu_id()
@@ -232,8 +311,10 @@ def get_ffmpeg_video_encoder_flags(bitrate: str = "12M", preset: str = "fast", c
 
     if vendor == "nvidia" and _is_ffmpeg_encoder_usable("h264_nvenc"):
         # Hardware NVENC on discrete NVIDIA GPU
+        nv_idx = int(active_gpu.get("index", 0)) if active_gpu and active_gpu.get("index", -1) >= 0 else 0
         return [
             "-c:v", "h264_nvenc",
+            "-gpu", str(nv_idx),
             "-preset", "p4",
             "-cq", str(max(14, crf)),
             "-b:v", bitrate,
@@ -273,18 +354,29 @@ def get_whisper_device_and_type() -> tuple[str, str]:
     vendor = active_gpu.get("vendor", "cpu") if active_gpu else "cpu"
 
     if vendor == "nvidia":
+        if not _can_load_cublas12():
+            return ("cpu", "int8")
+        ml_checked = False
         try:
             import ctranslate2
+            ml_checked = True
             if ctranslate2.get_cuda_device_count() > 0:
                 return ("cuda", "float16")
-        except Exception:
+        except ImportError:
             pass
+        except Exception:
+            ml_checked = True
         try:
             import torch
+            ml_checked = True
             if torch.cuda.is_available():
                 return ("cuda", "float16")
-        except Exception:
+        except ImportError:
             pass
+        except Exception:
+            ml_checked = True
+        if not ml_checked:
+            return ("cuda", "float16")
     return ("cpu", "int8")
 
 

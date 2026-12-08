@@ -191,55 +191,55 @@ Why pay recurring monthly subscriptions for cloud waitlists and video caps? Here
 
 ### 🎬 Create Studio: High-CTR AI Video Clipper
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="Clipify AI Create Studio Dashboard" width="100%">
+  <img src="docs/screenshots/v6_create_studio.jpg" alt="Clipify AI v6.0.17 Create Studio Dashboard" width="100%">
 </p>
 
-*The main control cockpit: import YouTube URLs or local MP4 files, choose editing modes (Gaming, Viral, Funny, Dramatic, Educational, Story), pick Ollama models, and batch-render vertical shorts.*
+*The `v6.0.17` Create Studio cockpit: pick your active GPU (`RTX A3000`, Intel QSV, or CPU), choose from 7 editing intelligence modes (`Gaming`, `Viral`, `Funny`, `Dramatic`, `Educational`, `Story`, `Meme`), import YouTube/Twitch/Kick links or browse your `Previously Imported` gallery, and render vertical Shorts locally.*
 
 ---
 
-### 🧪 Beta Testing Lab & Interactive Split Resizer
+### 🎨 Caption Studio & Pipeline Controls
 <p align="center">
-  <img src="docs/screenshots/beta_testing.png" alt="Clipify AI Beta Testing Lab" width="100%">
+  <img src="docs/screenshots/v6_captions_controls.jpg" alt="Clipify AI Caption Studio and Controls" width="100%">
 </p>
 
-*Fine-tune your compositions: interactively drag the split screen slider between 30% and 70%, customize live video padding, and add timed text overlays on the 9:16 canvas.*
+*Choose from 8 live-preview kinetic caption designs (`Dynamic Multi-Color`, `Viral Yellow Punch`, `Cyber Lime Green`, `Hormozi Bold White`, `TikTok Cyan Pop`, `Crimson Fire`, `Typewriter Retro`, `Neon Lavender`), configure 2-panel/Gaming split-screen, toggle Fast Whisper, reuse existing subtitles, and enable Lanczos upscaling.*
 
 ---
 
-### 🔴 Live Studio: Real-Time Stream Clipper (OBS Studio & RTMP)
+### ✂️ Pro Video & Clip Editor (Timeline, Visual Crop, Filters & Songs)
 <p align="center">
-  <img src="docs/screenshots/live_studio.png" alt="Clipify AI Live Studio" width="100%">
+  <img src="docs/screenshots/v6_pro_editor.jpg" alt="Clipify AI Pro Video and Clip Editor" width="100%">
 </p>
 
-*Stream live while Clipify AI monitors your audio and gameplay. Ingest directly from OBS RTMP (`rtmp://127.0.0.1:1935/live`), auto-detect stream climax highlights, and export Shorts in real-time.*
+*Full multi-clip timeline editor with **Split**, **Delete Left/Right**, **Duplicate**, **Undo/Redo**, interactive **Visual Screen Crop**, **5 Color Filters & Adjustments**, **10 Built-in Background Songs**, speed/rotation controls, and direct export to Create or MP4.*
 
 ---
 
-### 🎙️ Narrate Studio: Faceless Story Shorts Studio
+### 🎛️ Split-Screen Short Editor & AI Metadata Branding
 <p align="center">
-  <img src="docs/screenshots/narration.png" alt="Clipify AI Narrate Studio" width="100%">
+  <img src="docs/screenshots/v6_editor_branding.jpg" alt="Clipify AI Editor and Post-Render Branding" width="100%">
 </p>
 
-*Generate viral scripts with local Qwen AI, pick from hyper-realistic Kokoro neural voices, preview audio with sub-2ms caching, and burn subtitles directly over background gameplay.*
+*Review finished 9:16 Shorts with auto-generated AI titles, descriptions, hashtags, and tags (`qwen3:4b`), adjust camera framing/pan/zoom, edit captions inline on the left, and apply custom logos without re-running WhisperX or AI ranking.*
 
 ---
 
-### 🤖 Model Hub & Engine Manager
+### 🎙️ Narrate Studio: Script-to-Short AI Voiceover Studio
 <p align="center">
-  <img src="docs/screenshots/model_hub.png" alt="Clipify AI Model Hub" width="100%">
+  <img src="docs/screenshots/v6_narrate.jpg" alt="Clipify AI Script to Short Narrate Studio" width="100%">
 </p>
 
-*Discover, benchmark, and switch between local Ollama models (`qwen2.5:3b`, `qwen3:4b`, `deepseek-r1`, `llama3.2`) with live latency and VRAM analytics.*
+*Write or AI-generate viral story scripts, pick local Kokoro neural voices, sync animated captions over parkour/gameplay backgrounds, and download ready-to-post 1080×1920 MP4 Shorts.*
 
 ---
 
-### 🎛️ 9:16 Video Editor & Project Archive
+### 🔥 Trending Streams & Gameplay Discovery
 <p align="center">
-  <img src="docs/screenshots/projects.png" alt="Clipify AI Projects & Editor" width="100%">
+  <img src="docs/screenshots/v6_trending.jpg" alt="Clipify AI Trending Streams and Gameplay" width="100%">
 </p>
 
-*Organize, preview, and customize rendered Shorts with draggable watermarks, opacity sliders, chroma key background removal, and direct social export.*
+*Browse live broadcasts and trending gameplay across **YouTube**, **Twitch**, and **Kick**, filter by game (`GTA VI / V`, `Valorant`, `Minecraft`, `Fortnite`, `Call of Duty`), and jump into Live or Create Studio with 1-click **Clip This Stream**.*
 
 ---
 

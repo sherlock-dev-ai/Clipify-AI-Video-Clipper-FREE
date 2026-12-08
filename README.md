@@ -8,7 +8,7 @@
 **100% Free · 100% Private & Local · Zero Subscriptions · Zero Watermarks · Unlimited Video Length**
 
 <p align="center">
-  <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.17"><strong>🚀 Download v6.0.17 Unified Release (Windows x64 &amp; Android APK) »</strong></a>
+  <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.23"><strong>🚀 Download v6.0.23 Unified Release (Windows x64 &amp; Android APK) »</strong></a>
   <br><br>
   <a href="https://discord.gg/5ZBsasgryX"><strong>💬 Join Official Discord Server</strong></a> ·
   <a href="#-whys-clipify-the-best">🏆 Why's Clipify the Best?</a> ·
@@ -19,9 +19,9 @@
   <a href="#-quick-start">⚡ Quick Start</a>
 </p>
 
-[![Release](https://img.shields.io/badge/Release-v6.0.17-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.17)
+[![Release](https://img.shields.io/badge/Release-v6.0.23-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.23)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/5ZBsasgryX)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2B%20Android-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.17)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2B%20Android-0078d4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v6.0.23)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-6366f1?style=for-the-badge)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![Local AI](https://img.shields.io/badge/AI%20Engine-Ollama%20%2F%20Qwen-000000?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.ai)
@@ -30,23 +30,24 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/v6_create_studio.jpg" alt="Clipify AI v6.0.17 Create Studio Dashboard" width="100%">
+  <img src="docs/screenshots/v623_create_studio.jpg" alt="Clipify AI v6.0.23 Create Studio Dashboard" width="100%">
 </p>
 
 <details open>
-<summary><b>📸 View v6.0.17 Windows Desktop &amp; Android Mobile Screenshots</b></summary>
+<summary><b>📸 View v6.0.23 Windows Desktop &amp; Android Mobile Screenshots</b></summary>
 <br>
 <table>
   <tr>
-    <td align="center" width="50%"><b>✂️ Pro Video &amp; Clip Editor (Timeline · Visual Crop · Filters · Songs)</b><br><img src="docs/screenshots/v6_pro_editor.jpg" width="100%"></td>
-    <td align="center" width="50%"><b>🎨 8 Kinetic Caption Styles &amp; Pipeline Controls</b><br><img src="docs/screenshots/v6_captions_controls.jpg" width="100%"></td>
+    <td align="center" width="50%"><b>🤖 Auto Clipping BETA (Discovery · Scheduler · Multi-Platform OAuth)</b><br><img src="docs/screenshots/v623_auto_clipping.jpg" width="100%"></td>
+    <td align="center" width="50%"><b>🎮 Clipify Forest Runner &amp; 8-Way Companions</b><br><img src="docs/screenshots/v623_forest_runner.jpg" width="100%"></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><b>🎛️ Split-Screen Short Editor &amp; AI Metadata Branding</b><br><img src="docs/screenshots/v6_editor_branding.jpg" width="100%"></td>
-    <td align="center" width="50%"><b>🎙️ Script-to-Short AI Narration &amp; Trending Streams</b><br><img src="docs/screenshots/v6_narrate.jpg" width="49%"> <img src="docs/screenshots/v6_trending.jpg" width="49%"></td>
+    <td align="center" width="50%"><b>🖥️ Windows Pro Video &amp; Clip Editor (Filters · Songs · Captions)</b><br><img src="docs/screenshots/v6_pro_editor.jpg" width="100%"></td>
+    <td align="center" width="50%"><b>🔴 Windows Live Studio (YouTube · Twitch · Kick · OBS)</b><br><img src="docs/screenshots/live_studio.png" width="100%"></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><b>📱 Android Mobile Studio (v6.0.17 Live · 4K Captions · ML Kit Split-Screen)</b><br><img src="docs/screenshots/mobile_studio.png" width="24%"> <img src="docs/screenshots/mobile_live_4k.png" width="24%"> <img src="docs/screenshots/mobile_splitscreen.png" width="24%"></td>
+    <td align="center" width="50%"><b>🎙️ Windows AI Narration &amp; Gameplay Studio</b><br><img src="docs/screenshots/v6_narrate.jpg" width="100%"></td>
+    <td align="center" width="50%"><b>📱 Android Mobile Studio (Live + Split-Screen)</b><br><img src="docs/screenshots/mobile_v6017.png" width="32%"> <img src="docs/screenshots/mobile_studio.png" width="32%"> <img src="docs/screenshots/mobile_splitscreen.png" width="32%"></td>
   </tr>
 </table>
 </details>
@@ -58,16 +59,15 @@
 
 ---
 
-## 📥 Download Clipify AI (v6.0.17 Unified Release)
+## 📥 Download Clipify AI (v6.0.23 Unified Release)
 
-### ✨ What's New in v6.0.17 (Windows & Mobile)
-- **⚡ True Selected-GPU Enforcement & CUDA 12 / `cublas64_12.dll` Fix**: Auto-discovers CUDA 12 DLLs (including Ollama's bundled CUDA runtime & CUDA Toolkit), locks PyTorch, WhisperX (`float16`), Ollama, and FFmpeg (`h264_nvenc -gpu <id>` / `h264_qsv` / `libx264`) strictly to your chosen GPU, and idles the UI canvas when the mouse is still so your integrated GPU stays at `0%`.
-- **🚀 Zero HuggingFace Stalls & Faster Making Time**: When clipping with local Ollama (`qwen3:4b`, `qwen2.5`, etc.), skips downloading the 1.4 GB `all-roberta-large-v1` model (`hf_xet` / timeout delays) and uses fast local sentence-boundary candidate detection — **~3–6 min total making time** for a 17-minute 1080p video end-to-end.
-- **🎬 Pro Video & Clip Editing, Color Filters & Built-in Songs**: Full CapCut-style timeline (**Trim, Split, Delete Left/Right, Undo/Redo**), **Visual Cropper**, **Aspect Ratios** (`9:16`, `16:9`, `1:1`, `4:5`, `Original`), **Speed (`0.25x–3x`)**, **5 Color Filters** (`Vivid`, `B&W`, `Warm`, `Cool`, `Cinema`) + Brightness/Contrast/Saturation, **10 Built-in Background Songs** (`lofi_chill`, `phonk_drift`, `epic_rise`, `soft_piano`, `upbeat_pop`, etc.), and a cleaner left-column caption editor.
-- **📂 Previously Imported 16:9 Hover-to-Play Gallery + Fast Twitch VODs**: One-click gallery of link-imported YouTube, Twitch, and Kick sources with hover-to-play previews, plus fast HLS Twitch VOD importing.
-- **📱 Mobile `v6.0.17` APK Fixes**: Validated APK downloads (`PK` signature + HTTP verification) eliminating `"there's a problem with the app file"`, Clear Cache now cleans old downloaded `.apk` installers, and a Discord Community modal with **Join Server** & **Create Account** buttons + Clipify icon.
-- **🎨 8 Multi-Color Caption Styles & 13+ Font Families**: Includes **Dynamic Multi-Color (Viral Mix)**, **Viral Yellow Punch**, **Cyber Lime Green**, **Hormozi Bold White**, **TikTok Cyan Pop**, **Crimson Fire**, **Typewriter Retro**, and **Neon Lavender**, plus an interactive 9:16 Caption Playground.
-- **🔧 Crash-Proof Long-Video Alignment & Detached Auto-Updater**: MKL-DNN guard + auto-recovery for `0xC0000005` CPU alignment on long videos, plus detached `updater_restart` process handling on Windows.
+### ✨ What's New in v6.0.23 (Windows & Mobile)
+- **🤖 Auto Clipping (BETA)**: End-to-end automated trending video & livestream discovery, searchable multi-category filters, 5-phase live console (`Discovering → Downloading → Clipping → Rendering → Publishing`), persistent SQLite scheduler, burned-in watermark & text overlay branding, and independent **YouTube Shorts**, **Instagram Reels**, and **Twitch** toggles with inline OAuth/token setup + direct `Get ↗` console buttons.
+- **☁️ Hugging Face Cloud AI Router Fix**: Updated Create & Model Hub presets to live HF Inference Router models (`Qwen/Qwen2.5-72B-Instruct`, `Llama-3.1-8B-Instruct`, `Llama-3.2-3B-Instruct`, `Gemma-3-12B-IT`, `DeepSeek-V4-Flash`), added real `whoami-v2` + Inference Providers permission verification, and added a Show/Hide token toggle.
+- **🐾 20 Detailed 8-Way Pixel Companions & Forest Runner Rewards**: Smooth 8-directional walking + sleeping (`z z Z`) animations for Frog, Kitsune, Dragon, Phoenix, Owl, Penguin, and more, plus right-side **App Guide** & **Need Help?** tabs and seamless monochrome sidebar styling.
+- **⚡ True Selected-GPU Enforcement & CUDA 12 / `cublas64_12.dll` Fix**: Locks PyTorch, WhisperX (`float16`), Ollama, and FFmpeg (`h264_nvenc` / `h264_qsv` / `libx264`) strictly to your chosen GPU.
+- **🎬 Pro Video & Clip Editing, Color Filters & Built-in Songs**: Full CapCut-style timeline (**Trim, Split, Delete Left/Right, Undo/Redo**), **Visual Cropper**, **5 Color Filters**, **10 Built-in Background Songs**, and **8 Multi-Color Caption Styles**.
+- **📱 Android Companion APK (`Clipify.AI.v6.0.16.apk`)**: Validated PK-signed APK with Discord Community modal, Clear Cache APK cleanup, and split-screen live studio support.
 
 > [!IMPORTANT]
 > **🛡️ Note on Windows SmartScreen**:
@@ -80,13 +80,14 @@
 
 | Package | Platform | Version | Download Link | Notes |
 | :--- | :---: | :---: | :--- | :--- |
-| **`Clipify.AI.Setup.6.0.17.exe`** | Windows 10/11 (64-bit) | `v6.0.17` | [**📥 Download Windows Installer (v6.0.17)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.17/Clipify.AI.Setup.6.0.17.exe) | Full desktop installer |
-| **`update-v6.0.17.zip`** | In-Place Hot Patch | `v6.0.17` | [**⚡ Download Fast Update ZIP (v6.0.17)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.17/update-v6.0.17.zip) | 1-click in-app updater package |
-| **`Clipify.AI.v6.0.17.apk`** | Android 8.0+ | `v6.0.17` | [**📱 Download Android APK (v6.0.17)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.17/Clipify.AI.v6.0.17.apk) | Full mobile studio + validated updater |
+| **`Clipify.AI.Setup.6.0.23.exe`** | Windows 10/11 (64-bit) | `v6.0.23` | [**📥 Download Windows Installer (v6.0.23)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.23/Clipify.AI.Setup.6.0.23.exe) | Full desktop installer (`324.12 MB`) |
+| **`update-v6.0.23.zip`** | In-Place Hot Patch | `v6.0.23` | [**⚡ Download Fast Update ZIP (v6.0.23)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.23/update-v6.0.23.zip) | 1-click in-app updater package (`4.63 MB`) |
+| **`Clipify.AI.v6.0.16.apk`** | Android 8.0+ | `v6.0.16` | [**📱 Download Android APK (6.0.16)**](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.23/Clipify.AI.v6.0.16.apk) | Full mobile studio APK (`68.61 MB`) |
 
 #### Verify Installer SHA-256 Integrity:
 ```powershell
-Get-FileHash ".\Clipify.AI.Setup.6.0.17.exe" -Algorithm SHA256
+Get-FileHash ".\Clipify.AI.Setup.6.0.23.exe" -Algorithm SHA256
+# Expected: FD9227094995A328C75872962FA124BEE9AD1A3F415B25C74CF213C2570F672D
 ```
 
 ---
@@ -274,7 +275,7 @@ flowchart TD
 
 ### Method 1: Windows 1-Click Installer (Recommended)
 
-1. Download **[`Clipify.AI.Setup.4.0.11.exe`](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v4.0.11/Clipify.AI.Setup.4.0.11.exe)** (331.8 MB).
+1. Download **[`Clipify.AI.Setup.6.0.23.exe`](https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.23/Clipify.AI.Setup.6.0.23.exe)** (`324.12 MB`).
 2. Run the installer. It will automatically:
    - Configure embedded Python 3.11 runtime.
    - Install required FFmpeg binaries, WhisperX, and PyTorch.

@@ -16,9 +16,9 @@
   // ==========================================
   const CREATE_STEPS = [
     {
-      target: '#openInput, #openOutput',
-      title: '1. Quick Workspace Folder Access',
-      desc: 'Instant 1-click access to your files: <b>[ Open input ]</b> opens your raw footage folder, and <b>[ Open output ]</b> opens your rendered 9:16 vertical shorts in Windows File Explorer.',
+      target: '#openInput, #openOutput, #openStorageBtn',
+      title: '1. Quick Workspace & Storage Bar',
+      desc: 'Instant 1-click access: <b>[ Open input ]</b> opens raw footage, <b>[ Open output ]</b> opens rendered 9:16 shorts, and <b>[ Storage ]</b> manages custom disk &amp; Ollama cache paths.',
       pos: 'bottom'
     },
     {
@@ -474,6 +474,39 @@
     }
   ];
 
+  const AUTOCLIP_STEPS = [
+    {
+      target: '#autoclipBetaOverlay, #autoclip .autoclip-header',
+      title: '1. Auto Clipping Beta & Status',
+      desc: 'Unlock private beta access with your Discord code, monitor real-time worker state, and toggle scheduled Auto Run.',
+      pos: 'bottom'
+    },
+    {
+      target: '#autoclip .ac-segmented, #acBtnStartNow',
+      title: '2. Source Mode & Worker Controls',
+      desc: 'Switch between <b>Mode A (Trending Live Streams)</b> and <b>Mode B (Trending Videos)</b>, then Start, Pause, Resume, or Stop runs.',
+      pos: 'bottom'
+    },
+    {
+      target: '#acCatDropdownTrigger, #acRegionSelect',
+      title: '3. Categories, Region & Filters',
+      desc: 'Pick multi-select categories (GTA 5, Gaming, Podcasts, Valorant), custom search, language, region, and minimum views.',
+      pos: 'bottom'
+    },
+    {
+      target: '#acSchedPreset, #acWmFileInput, #acPublishYoutubeToggle',
+      title: '4. Persistent Schedule, Branding & OAuth',
+      desc: 'Configure recurring schedules, PNG watermark &amp; text overlays with 9:16 preview, and YouTube Shorts / Instagram Reels OAuth auto-publishing.',
+      pos: 'top'
+    },
+    {
+      target: '#acConsoleBox, #acClipsList',
+      title: '5. Live SSE Console & Clip Queue',
+      desc: 'Watch live timestamped worker/render/publish logs and preview, approve, or retry exported MP4 clips.',
+      pos: 'top'
+    }
+  ];
+
   const TRENDING_STEPS = [
     {
       title: 'Trending & Live Radar',
@@ -579,13 +612,23 @@
     },
     trending: {
       name: 'Trending Radar',
-      label: '🔥 Trending',
+      label: 'Trending',
       steps: TRENDING_STEPS,
-      accent: '#ef4444',
-      accentLight: '#f87171',
-      accentGlow: 'rgba(239, 68, 68, 0.45)',
-      badgeBg: 'rgba(239, 68, 68, 0.12)',
-      badgeBorder: 'rgba(239, 68, 68, 0.35)',
+      accent: '#ffffff',
+      accentLight: '#fafafa',
+      accentGlow: 'rgba(255, 255, 255, 0.42)',
+      badgeBg: 'rgba(255, 255, 255, 0.08)',
+      badgeBorder: 'rgba(255, 255, 255, 0.25)',
+    },
+    autoclip: {
+      name: 'Auto Clipping',
+      label: 'Auto Clipping · BETA',
+      steps: AUTOCLIP_STEPS,
+      accent: '#ffffff',
+      accentLight: '#fafafa',
+      accentGlow: 'rgba(255, 255, 255, 0.42)',
+      badgeBg: 'rgba(255, 255, 255, 0.08)',
+      badgeBorder: 'rgba(255, 255, 255, 0.25)',
     },
     models: {
       name: 'AI Models Hub',
@@ -695,7 +738,7 @@
     if (p.includes('/live')) return 'live';
     if (p.includes('/narrate')) return 'narrate';
 
-    const sections = ['instant', 'beta', 'trending', 'models', 'storage', 'support', 'promoters', 'campaigns', 'projects', 'editor', 'create'];
+    const sections = ['instant', 'beta', 'autoclip', 'trending', 'models', 'storage', 'support', 'promoters', 'campaigns', 'projects', 'editor', 'create'];
 
     // 1. Check hash first
     const h = (window.location.hash || '').replace('#', '').split('?')[0].toLowerCase();
@@ -977,7 +1020,14 @@
     }
 
     currentContext = contextOverride || getCurrentPageContext();
-    const info = CONTEXT_THEMES[currentContext] || CONTEXT_THEMES['create'];
+    const rawInfo = CONTEXT_THEMES[currentContext] || CONTEXT_THEMES['create'];
+    const info = Object.assign({}, rawInfo, {
+      accent: '#ffffff',
+      accentLight: '#fafafa',
+      accentGlow: 'rgba(255, 255, 255, 0.42)',
+      badgeBg: 'rgba(255, 255, 255, 0.08)',
+      badgeBorder: 'rgba(255, 255, 255, 0.24)',
+    });
     tourSteps = info.steps;
 
     initTourElements();

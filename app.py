@@ -1784,6 +1784,16 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         env.update(get_pipeline_gpu_env())
     except Exception:
         pass
+    try:
+        _ai_cfg = _load_ai_config()
+        _ai_prov = str(_ai_cfg.get("provider", "ollama")).strip().lower()
+        env["CLIPPEDAI_AI_PROVIDER"] = _ai_prov
+        if _ai_cfg.get("hf_model"):
+            env["CLIPPEDAI_HF_MODEL"] = str(_ai_cfg["hf_model"]).strip()
+        if _ai_cfg.get("hf_token"):
+            env["HF_TOKEN"] = str(_ai_cfg["hf_token"]).strip()
+    except Exception:
+        pass
     diagnostic_log = job_dir / "diagnostics" / "qwen-decisions.jsonl"
     diagnostic_log.parent.mkdir(parents=True, exist_ok=True)
     env["CLIPPEDAI_QWEN_DIAGNOSTIC_LOG"] = str(diagnostic_log)
@@ -2023,30 +2033,53 @@ def live_studio_page():
 @app.get("/api/trending/<platform>")
 def api_trending(platform: str):
     """
-    Fetch trending live broadcasts and gameplay videos for YouTube, Twitch, and Kick.
-    Supports ?q=<query> for live search across streams and gaming content.
+    Fetch fresh live broadcasts and trending videos for YouTube, Twitch, and Kick.
+    Supports ?q=, ?category=, ?region=, ?language=, ?min_views=, ?page=, ?refresh=1.
     """
     q = request.args.get("q", "").strip()
+    cat_raw = request.args.get("category", "").strip()
+    categories = [c.strip() for c in cat_raw.split(",") if c.strip()] if cat_raw else []
+    region = request.args.get("region", "US").strip()
+    language = request.args.get("language", "").strip()
+    try:
+        min_views = int(request.args.get("min_views", "0") or 0)
+    except ValueError:
+        min_views = 0
+    try:
+        page = max(1, int(request.args.get("page", "1") or 1))
+    except ValueError:
+        page = 1
     force_refresh = request.args.get("refresh", "").strip().lower() in ("1", "true", "yes")
     try:
         import trending_service
         plat = platform.lower().strip()
+        kwargs = {
+            "query": q,
+            "force_refresh": force_refresh,
+            "categories": categories,
+            "region": region,
+            "language": language,
+            "min_views": min_views,
+            "page": page,
+        }
         if plat == "youtube":
-            data = trending_service.get_youtube_trending(q, force_refresh=force_refresh)
+            data = trending_service.get_youtube_trending(**kwargs)
         elif plat == "twitch":
-            data = trending_service.get_twitch_trending(q, force_refresh=force_refresh)
+            data = trending_service.get_twitch_trending(**kwargs)
         elif plat == "kick":
-            data = trending_service.get_kick_trending(q, force_refresh=force_refresh)
+            data = trending_service.get_kick_trending(**kwargs)
         else:
-            return jsonify({"error": f"Unknown platform '{platform}'", "live_streams": [], "gameplay_videos": []}), 400
+            return jsonify({"ok": False, "error": f"Unknown platform '{platform}'", "live_streams": [], "gameplay_videos": []}), 400
         return jsonify(data)
     except Exception as ex:
         logger.exception("Error in /api/trending/%s: %s", platform, ex)
         return jsonify({
+            "ok": False,
             "platform": platform,
             "error": str(ex),
             "live_streams": [],
-            "gameplay_videos": []
+            "gameplay_videos": [],
+            "cached": False,
         }), 500
 
 
@@ -3865,13 +3898,21 @@ def start():
 
     if mode not in MODES:
         return jsonify({"error": "Invalid editing mode."}), 400
-    models, model_error = _discover_ollama_models()
-    if not models:
+    ai_cfg = _load_ai_config()
+    ai_provider = str(ai_cfg.get("provider", "ollama")).strip().lower()
+    if ai_provider == "huggingface":
+        if not model or model.lower() in ("heuristic", "builtin", "none", ""):
+            model = str(ai_cfg.get("hf_model") or "Qwen/Qwen2.5-7B-Instruct").strip()
+    elif ai_provider == "heuristic":
         model = ""
-    elif not model or model.lower() in ("heuristic", "builtin", "none", ""):
-        model = ""
-    elif models and model not in models:
-        model = _default_model(models)
+    else:
+        models, model_error = _discover_ollama_models()
+        if not models:
+            model = ""
+        elif not model or model.lower() in ("heuristic", "builtin", "none", ""):
+            model = ""
+        elif models and model not in models:
+            model = _default_model(models)
     allowed_fonts = ["Montserrat Extra Bold", "Arial", "Arial Black", "Segoe UI", "Segoe UI Black", "Impact", "Tahoma", "Trebuchet MS", "Verdana", "Calibri", "Aptos", "Comic Sans MS", "Georgia", "none"]
     if font not in allowed_fonts:
         font = "Montserrat Extra Bold"
@@ -5816,6 +5857,131 @@ def _resolve_publish_video(job_id: str, filename: str, title: str = "") -> tuple
     return None, None
 
 
+@app.get("/api/publish/oauth/<platform>/start")
+def oauth_start(platform: str):
+    from tools.mcp_publish import build_youtube_auth_url, build_instagram_auth_url, build_twitch_auth_url
+    plat = platform.lower().strip()
+    callback = f"{request.host_url.rstrip('/')}/api/publish/oauth/{plat}/callback"
+    if plat == "youtube":
+        return jsonify(build_youtube_auth_url(callback))
+    if plat == "instagram":
+        return jsonify(build_instagram_auth_url(callback))
+    if plat == "twitch":
+        return jsonify(build_twitch_auth_url(callback))
+    return jsonify({"ok": False, "error": f"OAuth not supported for {plat}"}), 400
+
+
+@app.get("/api/publish/oauth/<platform>/callback")
+def oauth_callback(platform: str):
+    from tools.mcp_publish import exchange_youtube_code, exchange_instagram_code, exchange_twitch_code
+    plat = platform.lower().strip()
+    code = request.args.get("code", "").strip()
+    err = request.args.get("error_description") or request.args.get("error") or ""
+    if err or not code:
+        return f"<html><body style='background:#09090b;color:#fafafa;font-family:sans-serif;padding:32px'><h3>Authorization failed</h3><p>{err or 'Missing authorization code.'}</p><script>setTimeout(()=>window.close(),2200)</script></body></html>", 400
+    callback = f"{request.host_url.rstrip('/')}/api/publish/oauth/{plat}/callback"
+    if plat == "youtube":
+        res = exchange_youtube_code(code, callback)
+    elif plat == "twitch":
+        res = exchange_twitch_code(code, callback)
+    else:
+        res = exchange_instagram_code(code, callback)
+    if not res.get("ok"):
+        return f"<html><body style='background:#09090b;color:#fca5a5;font-family:sans-serif;padding:32px'><h3>Connection error</h3><p>{res.get('error','OAuth exchange failed')}</p></body></html>", 400
+    return f"<html><body style='background:#09090b;color:#fafafa;font-family:sans-serif;padding:32px'><h3>{plat.title()} Connected!</h3><p>You may close this window and return to Clipify AI.</p><script>if(window.opener){{window.opener.postMessage({{type:'clipify:oauthDone',platform:'{plat}'}},'*');}}setTimeout(()=>window.close(),1200);</script></body></html>"
+
+
+@app.post("/api/publish/oauth/<platform>/verify")
+def oauth_verify(platform: str):
+    from tools.mcp_publish import verify_youtube_account, verify_instagram_account, verify_twitch_account
+    plat = platform.lower().strip()
+    if plat == "youtube":
+        return jsonify(verify_youtube_account())
+    if plat == "instagram":
+        return jsonify(verify_instagram_account())
+    if plat == "twitch":
+        return jsonify(verify_twitch_account())
+    return jsonify({"ok": False, "error": f"Unsupported platform: {plat}"}), 400
+
+
+@app.post("/api/publish/oauth/<platform>/disconnect")
+def oauth_disconnect(platform: str):
+    from tools.mcp_publish import disconnect_account
+    plat = platform.lower().strip()
+    ok = disconnect_account(plat)
+    return jsonify({"ok": ok, "platform": plat})
+
+
+@app.post("/api/publish/oauth/<platform>/credentials")
+def oauth_save_credentials(platform: str):
+    from tools.mcp_publish import save_oauth_credentials
+    payload = request.get_json(silent=True) or {}
+    res = save_oauth_credentials(platform, payload)
+    return jsonify(res), (200 if res.get("ok") else 400)
+
+
+@app.post("/api/publish/metadata/generate")
+def generate_publish_metadata():
+    """Generate publish-ready title, description, and hashtags grounded in clip metadata or filename."""
+    data = request.get_json(silent=True) or {}
+    job_id = str(data.get("job_id", "")).strip()
+    filename = str(data.get("filename", "")).strip()
+    raw_title = str(data.get("title", "")).strip()
+    platform = str(data.get("platform", "youtube")).lower().strip()
+
+    video_path, metadata_path = _resolve_publish_video(job_id, filename, raw_title)
+    base_title = raw_title or (Path(filename).stem.replace("_", " ").strip() if filename else "Highlight Clip")
+    base_title = re.sub(r"\s+", " ", base_title).strip()
+
+    transcript_snippet = ""
+    existing_tags: list[str] = []
+    if metadata_path and metadata_path.exists():
+        try:
+            meta = json.loads(metadata_path.read_text(encoding="utf-8"))
+            base_title = str(meta.get("title") or base_title).strip()
+            transcript_snippet = str(meta.get("transcript") or meta.get("summary") or meta.get("description") or "").strip()
+            raw_tags = meta.get("hashtags") or meta.get("tags") or []
+            if isinstance(raw_tags, list):
+                existing_tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+        except Exception:
+            pass
+
+    if not transcript_snippet and video_path and video_path.exists():
+        for ext in (".txt", ".srt"):
+            cand = video_path.with_suffix(ext)
+            if cand.exists():
+                try:
+                    raw_txt = cand.read_text(encoding="utf-8", errors="ignore")
+                    lines = [ln.strip() for ln in raw_txt.splitlines() if ln.strip() and not ln.strip().isdigit() and "-->" not in ln]
+                    transcript_snippet = " ".join(lines)[:400]
+                    break
+                except Exception:
+                    pass
+
+    title_out = base_title[:95] if len(base_title) > 95 else base_title
+    if not title_out:
+        title_out = "Top Moment Highlight"
+
+    words = [re.sub(r"[^A-Za-z0-9]", "", w) for w in title_out.split() if len(re.sub(r"[^A-Za-z0-9]", "", w)) >= 4]
+    topic_tags = [f"#{w[:20]}" for w in words[:3]]
+    default_tags = ["#Shorts", "#ClipifyAI"] if platform != "instagram" else ["#Reels", "#ClipifyAI"]
+    merged_tags = []
+    for t in existing_tags + default_tags + topic_tags + ["#Trending", "#Highlights"]:
+        norm = t if t.startswith("#") else f"#{t}"
+        if norm.lower() not in {x.lower() for x in merged_tags}:
+            merged_tags.append(norm)
+    merged_tags = merged_tags[:7]
+
+    desc_body = transcript_snippet[:240].strip() if transcript_snippet else f"{title_out} — clipped and formatted for {platform.title()}."
+    description_out = f"{desc_body}\n\n{' '.join(merged_tags)}"
+    return jsonify({
+        "ok": True,
+        "title": title_out,
+        "description": description_out,
+        "hashtags": merged_tags,
+    })
+
+
 @app.post("/api/publish/upload")
 def publish_short():
     """Publish a generated Short to YouTube, TikTok, Instagram, or export as package."""
@@ -5842,7 +6008,8 @@ def publish_short():
     meta_path_str = str(metadata_path) if metadata_path and metadata_path.is_file() else None
 
     # Load title / description / tags from sidecar metadata if not provided
-    if (not title or not description) and meta_path_str and Path(meta_path_str).is_file():
+    meta = {}
+    if meta_path_str and Path(meta_path_str).is_file():
         try:
             with open(meta_path_str, "r", encoding="utf-8") as f:
                 meta = json.load(f)
@@ -5862,11 +6029,27 @@ def publish_short():
     elif platform == "tiktok":
         res = publish_tiktok_video(str(video_path), title or description)
     elif platform in {"package", "export"}:
-        res = export_social_package(str(video_path), meta_path_str)
+        res = export_social_package(str(video_path), meta_path_str, title=title, description=description)
     else:
         return jsonify({"ok": False, "error": f"Unsupported platform: {platform}"}), 400
 
-    return jsonify(res)
+    # Only mark as published in sidecar metadata when platform confirms publication
+    if res.get("ok") and res.get("status") == "published" and meta_path_str:
+        try:
+            pub_map = meta.get("published_platforms") or {}
+            pub_map[platform] = {
+                "status": "published",
+                "url": res.get("url") or res.get("permalink") or "",
+                "id": res.get("video_id") or res.get("media_id") or "",
+                "published_at": int(time.time()),
+            }
+            meta["published_platforms"] = pub_map
+            with open(meta_path_str, "w", encoding="utf-8") as wf:
+                json.dump(meta, wf, indent=2)
+        except Exception:
+            pass
+
+    return jsonify(res), (200 if res.get("ok") else 400)
 
 @app.get("/api/status/<job_id>")
 @app.get("/api/job/<job_id>")
@@ -5972,8 +6155,11 @@ def media(job_id: str, filename: str):
     job_dir = _safe_job_directory(job_id)
     if job_dir is None:
         return jsonify({"error": "Project not found."}), 404
-    output_dir = job_dir / "output"
-    return send_from_directory(output_dir, filename, as_attachment=False)
+    for candidate_dir in (job_dir / "output", job_dir / "clips", job_dir):
+        target = candidate_dir / filename
+        if target.is_file():
+            return send_from_directory(candidate_dir, filename, as_attachment=False)
+    return send_from_directory(job_dir / "output", filename, as_attachment=False)
 
 
 @app.get("/api/models")
@@ -6007,11 +6193,24 @@ def scan_models():
 _AI_CONFIG_PATH = USER_DATA_DIR / "settings" / "ai_model_config.json"
 _ollama_download_state: dict[str, Any] = {"active": False, "model": "", "percent": 0, "status": "idle", "error": ""}
 
+_HF_LEGACY_MODEL_MAP = {
+    "Qwen/Qwen2.5-7B-Instruct": "Qwen/Qwen2.5-72B-Instruct",
+    "mistralai/Mistral-7B-Instruct-v0.3": "meta-llama/Llama-3.1-8B-Instruct",
+    "google/gemma-2-9b-it": "google/gemma-3-12b-it",
+}
+_HF_DEFAULT_MODEL = "Qwen/Qwen2.5-72B-Instruct"
+
+
+def _normalize_hf_model(model_id: str) -> str:
+    m = (model_id or "").strip()
+    return _HF_LEGACY_MODEL_MAP.get(m, m or _HF_DEFAULT_MODEL)
+
+
 def _load_ai_config() -> dict:
     default_cfg = {
         "provider": os.getenv("CLIPPEDAI_AI_PROVIDER", "ollama"),
         "hf_token": os.getenv("HF_TOKEN", ""),
-        "hf_model": os.getenv("CLIPPEDAI_HF_MODEL", "Qwen/Qwen2.5-7B-Instruct"),
+        "hf_model": _normalize_hf_model(os.getenv("CLIPPEDAI_HF_MODEL", _HF_DEFAULT_MODEL)),
         "ollama_model": os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
     }
     try:
@@ -6021,6 +6220,7 @@ def _load_ai_config() -> dict:
                 default_cfg.update(saved)
     except Exception as exc:
         logger.warning(f"Failed to read ai_model_config: {exc}")
+    default_cfg["hf_model"] = _normalize_hf_model(default_cfg.get("hf_model", ""))
     try:
         installed, _ = _discover_ollama_models()
         if installed and default_cfg.get("ollama_model") not in installed:
@@ -6056,12 +6256,13 @@ def get_model_config():
         "provider": cfg.get("provider", "ollama"),
         "hf_token_configured": bool(hf_token),
         "hf_token_masked": masked,
-        "hf_model": cfg.get("hf_model", "Qwen/Qwen2.5-7B-Instruct"),
+        "hf_model": cfg.get("hf_model", _HF_DEFAULT_MODEL),
         "available_hf_models": [
-            {"id": "Qwen/Qwen2.5-7B-Instruct", "name": "Qwen 2.5 7B Instruct (Recommended - Fast & Free)", "recommended": True},
+            {"id": "Qwen/Qwen2.5-72B-Instruct", "name": "Qwen 2.5 72B Instruct (Recommended - Free)", "recommended": True},
+            {"id": "meta-llama/Llama-3.1-8B-Instruct", "name": "Meta Llama 3.1 8B Instruct (Fast - Free)", "recommended": False},
             {"id": "meta-llama/Llama-3.2-3B-Instruct", "name": "Meta Llama 3.2 3B Instruct (Ultra-Fast - Free)", "recommended": False},
-            {"id": "mistralai/Mistral-7B-Instruct-v0.3", "name": "Mistral 7B Instruct v0.3 (Free)", "recommended": False},
-            {"id": "google/gemma-2-9b-it", "name": "Google Gemma 2 9B IT (Free)", "recommended": False}
+            {"id": "google/gemma-3-12b-it", "name": "Google Gemma 3 12B IT (Free)", "recommended": False},
+            {"id": "deepseek-ai/DeepSeek-V4-Flash", "name": "DeepSeek V4 Flash (Free)", "recommended": False},
         ],
         "ollama_models": installed,
         "default_ollama_model": _default_model(installed)
@@ -6076,7 +6277,7 @@ def update_model_config():
     if "hf_token" in payload and payload["hf_token"] and not payload["hf_token"].startswith("hf_..."):
         cfg["hf_token"] = payload["hf_token"].strip()
     if "hf_model" in payload and payload["hf_model"]:
-        cfg["hf_model"] = payload["hf_model"].strip()
+        cfg["hf_model"] = _normalize_hf_model(payload["hf_model"])
     if "ollama_model" in payload and payload["ollama_model"]:
         cfg["ollama_model"] = payload["ollama_model"].strip()
     _save_ai_config(cfg)
@@ -6286,29 +6487,75 @@ def verify_hf_token():
     try:
         req = urllib.request.Request(
             "https://huggingface.co/api/whoami-v2",
-            headers={"Authorization": f"Bearer {token}", "User-Agent": "ClipifyAI/4.0.4"}
+            headers={"Authorization": f"Bearer {token}", "User-Agent": "ClipifyAI/6.0.27"}
         )
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
             user_name = data.get("name", "User")
             user_type = data.get("type", "user")
-            cfg = _load_ai_config()
-            cfg["hf_token"] = token
-            cfg["provider"] = "huggingface"
-            _save_ai_config(cfg)
-            return jsonify({"ok": True, "name": user_name, "type": user_type, "message": f"Verified Hugging Face token for @{user_name}"})
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
-            return jsonify({"ok": False, "error": "Invalid Hugging Face token. Please check your token at huggingface.co/settings/tokens."}), 401
-        cfg = _load_ai_config()
-        cfg["hf_token"] = token
-        _save_ai_config(cfg)
-        return jsonify({"ok": True, "name": "Cloud User", "message": f"Token saved (HF returned {exc.code})"})
+            return jsonify({"ok": False, "error": "Invalid Hugging Face token. Check your token at huggingface.co/settings/tokens."}), 401
+        return jsonify({"ok": False, "error": f"Hugging Face auth check failed (HTTP {exc.code})."}), 400
     except Exception as exc:
-        cfg = _load_ai_config()
-        cfg["hf_token"] = token
-        _save_ai_config(cfg)
-        return jsonify({"ok": True, "name": "Local User", "message": "Token saved locally."})
+        return jsonify({"ok": False, "error": f"Could not reach Hugging Face ({exc}). Check your internet connection."}), 502
+
+    # Verify the token also has Inference Providers permission on router.huggingface.co
+    cfg = _load_ai_config()
+    probe_model = _normalize_hf_model(payload.get("hf_model") or cfg.get("hf_model") or _HF_DEFAULT_MODEL)
+    try:
+        probe_body = json.dumps({
+            "model": probe_model,
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_tokens": 1,
+        }).encode("utf-8")
+        probe_req = urllib.request.Request(
+            "https://router.huggingface.co/v1/chat/completions",
+            data=probe_body,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": "ClipifyAI/6.0.27",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(probe_req, timeout=15) as presp:
+            _ = presp.read()
+    except urllib.error.HTTPError as exc:
+        err_detail = ""
+        try:
+            err_detail = exc.read().decode("utf-8", errors="replace")[:180]
+        except Exception:
+            pass
+        if exc.code in (401, 403):
+            return jsonify({
+                "ok": False,
+                "error": f"Token verified for @{user_name}, but lacks 'Make calls to Inference Providers' permission. Enable that scope at huggingface.co/settings/tokens.",
+                "detail": err_detail,
+            }), 403
+        if exc.code == 404 or exc.code == 400:
+            return jsonify({
+                "ok": False,
+                "error": f"Hugging Face Router rejected model '{probe_model}' (HTTP {exc.code}). Pick another model from the dropdown.",
+                "detail": err_detail,
+            }), 400
+    except Exception:
+        # Allow save if whoami-v2 succeeded and router probe merely timed out
+        pass
+
+    cfg["hf_token"] = token
+    cfg["provider"] = "huggingface"
+    cfg["hf_model"] = probe_model
+    _save_ai_config(cfg)
+    masked = f"hf_...{token[-4:]}" if len(token) > 8 else "hf_configured"
+    return jsonify({
+        "ok": True,
+        "name": user_name,
+        "type": user_type,
+        "hf_model": probe_model,
+        "hf_token_masked": masked,
+        "message": f"Connected as @{user_name} ({probe_model})",
+    })
 
 @app.post("/api/models/ollama/download")
 def download_ollama_model():
@@ -6464,8 +6711,23 @@ def projects():
             continue
         inp = d / "input"
         out = d / "output"
+        clips_sub = d / "clips"
         videos = [x.name for x in inp.iterdir() if x.is_file() and x.suffix.lower() in {".mp4",".mov",".mkv",".webm",".avi",".m4v"}] if inp.exists() else []
-        outputs = [x.name for x in out.iterdir() if x.is_file() and x.suffix.lower() == ".mp4" and not x.name.startswith("_tmp_") and not x.stem.endswith("_clean") and not x.stem.endswith("_nocap")] if out.exists() else []
+        outputs: list[str] = []
+        seen_out: set[str] = set()
+        for scan_dir in (out, clips_sub, d):
+            if not scan_dir.exists():
+                continue
+            for x in sorted(scan_dir.iterdir(), key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True):
+                if not x.is_file() or x.suffix.lower() != ".mp4":
+                    continue
+                if x.name.startswith("_tmp_") or x.stem.endswith("_clean") or x.stem.endswith("_nocap"):
+                    continue
+                if scan_dir == d and x.name in videos:
+                    continue
+                if x.name not in seen_out:
+                    seen_out.add(x.name)
+                    outputs.append(x.name)
         job = jobs.get(d.name, {})
         meta_path = d / "project.json"
         try:
@@ -6474,9 +6736,10 @@ def projects():
             meta = {}
         output_metadata = {}
         for output in outputs:
-            metadata_path = out / f"{Path(output).stem}.json"
+            stem = Path(output).stem
+            meta_json = next((cand for cand in (out / f"{stem}.json", clips_sub / f"{stem}.json", d / f"{stem}.json") if cand.exists()), None)
             try:
-                output_metadata[output] = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else {}
+                output_metadata[output] = json.loads(meta_json.read_text(encoding="utf-8")) if meta_json else {}
             except (OSError, ValueError):
                 output_metadata[output] = {}
         items.append({"id": d.name, "name": str(meta.get("name", "")).strip(), "source": videos[0] if videos else job.get("filename"), "outputs": outputs,
@@ -8455,6 +8718,273 @@ for _sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
             pass
 
 
+# ==============================================================================
+# AUTO CLIPPING MODULE (v6.0.20)
+# ==============================================================================
+
+from auto_clipping import (
+    AutoClipConsole,
+    AutoClipEngine,
+    AutoClipStorage,
+    BetaAuthManager,
+    require_beta_unlocked,
+)
+from flask import Response, send_file
+
+_AUTOCLIP_DB_PATH = Path(ROOT) / "data" / "auto_clipping.db"
+_AUTOCLIP_OUT_ROOT = Path(ROOT) / "jobs" / "autoclip"
+_AUTOCLIP_WATERMARK_DIR = Path(ROOT) / "data" / "autoclip_branding"
+
+autoclip_storage = AutoClipStorage(_AUTOCLIP_DB_PATH)
+autoclip_beta_auth = BetaAuthManager(autoclip_storage)
+autoclip_console = AutoClipConsole(max_lines=1000)
+autoclip_engine = AutoClipEngine(
+    storage=autoclip_storage,
+    console=autoclip_console,
+    output_root=_AUTOCLIP_OUT_ROOT,
+    beta_unlocked_fn=autoclip_beta_auth.is_unlocked,
+)
+_beta_guard = require_beta_unlocked(autoclip_beta_auth)
+
+
+@app.get("/api/autoclip/beta/status")
+def autoclip_beta_status():
+    return jsonify(autoclip_beta_auth.status_payload())
+
+
+@app.post("/api/discord/open")
+def open_discord_invite():
+    """Open Discord invite directly in the installed desktop app, or return web Join URL."""
+    web_url = autoclip_beta_auth.get_discord_url()
+    if not web_url:
+        return jsonify({"ok": False, "error": "Discord invitation URL is not configured."}), 404
+    invite_code = web_url.rstrip("/").split("/")[-1]
+    deep_link = f"discord://-/invite/{invite_code}" if invite_code else "discord://"
+
+    discord_installed = False
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        if local_app and (Path(local_app) / "Discord").exists():
+            discord_installed = True
+        else:
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\discord"):
+                    discord_installed = True
+            except Exception:
+                pass
+
+    if discord_installed and os.name == "nt":
+        try:
+            os.startfile(deep_link)
+            return jsonify({
+                "ok": True,
+                "launched": "app",
+                "deep_link": deep_link,
+                "invite_url": web_url,
+            })
+        except Exception:
+            pass
+
+    return jsonify({
+        "ok": True,
+        "launched": "web",
+        "deep_link": deep_link,
+        "invite_url": web_url,
+    })
+
+
+@app.post("/api/autoclip/beta/unlock")
+def autoclip_beta_unlock():
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("code", ""))
+    res = autoclip_beta_auth.validate_and_unlock(code)
+    if not res.get("ok"):
+        return jsonify(res), 401
+    autoclip_console.info("SECURITY", "Private beta access unlocked for Auto Clipping.")
+    return jsonify(res)
+
+
+@app.post("/api/autoclip/beta/revoke")
+def autoclip_beta_revoke():
+    if autoclip_engine.is_worker_running():
+        autoclip_engine.stop()
+    res = autoclip_beta_auth.revoke()
+    autoclip_console.warn("SECURITY", "Auto Clipping private beta access revoked.")
+    return jsonify(res)
+
+
+@app.get("/api/autoclip/state")
+@_beta_guard
+def autoclip_state():
+    return jsonify(autoclip_engine.get_state())
+
+
+@app.route("/api/autoclip/config", methods=["GET", "POST"])
+@_beta_guard
+def autoclip_config():
+    if request.method == "GET":
+        return jsonify({
+            "ok": True,
+            "config": autoclip_storage.get_config(),
+            "schedule": autoclip_storage.get_schedule(),
+            "branding": autoclip_storage.get_branding(),
+        })
+    payload = request.get_json(silent=True) or {}
+    if isinstance(payload.get("config"), dict):
+        autoclip_storage.save_config(payload["config"])
+    elif any(k in payload for k in ("enabled", "mode", "categories", "custom_search", "language", "region", "min_views", "clips_per_video", "max_clips_per_session", "max_videos_per_session", "split_screen", "split_screen_layout", "review_before_publish", "publish_youtube", "publish_instagram", "publish_twitch", "discover_youtube", "discover_twitch", "privacy")):
+        autoclip_storage.save_config(payload)
+    if isinstance(payload.get("schedule"), dict):
+        autoclip_storage.save_schedule(payload["schedule"])
+        autoclip_engine._recompute_next_run()
+    if isinstance(payload.get("branding"), dict):
+        autoclip_storage.save_branding(payload["branding"])
+
+    return jsonify(autoclip_engine.get_state())
+
+
+@app.post("/api/autoclip/branding/watermark")
+@_beta_guard
+def autoclip_upload_watermark():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"ok": False, "error": "No watermark image uploaded."}), 400
+    ext = Path(f.filename).suffix.lower()
+    if ext not in (".png", ".webp", ".jpg", ".jpeg"):
+        return jsonify({"ok": False, "error": "Watermark must be PNG, WEBP, or JPG."}), 400
+    _AUTOCLIP_WATERMARK_DIR.mkdir(parents=True, exist_ok=True)
+    dest = _AUTOCLIP_WATERMARK_DIR / f"watermark{ext}"
+    f.save(str(dest))
+    branding = autoclip_storage.save_branding({"watermark_path": str(dest), "watermark_enabled": True})
+    autoclip_console.info("BRANDING", f"Updated default watermark image ({dest.name}).")
+    return jsonify({"ok": True, "branding": branding})
+
+
+@app.get("/api/autoclip/branding/watermark/file")
+@_beta_guard
+def autoclip_get_watermark_file():
+    branding = autoclip_storage.get_branding()
+    wm_path = Path(branding.get("watermark_path") or "")
+    if not wm_path.exists() or not wm_path.is_file():
+        return jsonify({"ok": False, "error": "No watermark uploaded."}), 404
+    return send_file(str(wm_path))
+
+
+@app.post("/api/autoclip/start")
+@_beta_guard
+def autoclip_start():
+    payload = request.get_json(silent=True) or {}
+    autoclip_storage.save_config({"enabled": True})
+    cats = payload.get("categories") if isinstance(payload.get("categories"), list) else None
+    res = autoclip_engine.start_manual_run(categories_override=cats)
+    status_code = 200 if res.get("ok") else 409
+    return jsonify(res), status_code
+
+
+@app.post("/api/autoclip/pause")
+@_beta_guard
+def autoclip_pause():
+    return jsonify(autoclip_engine.pause())
+
+
+@app.post("/api/autoclip/resume")
+@_beta_guard
+def autoclip_resume():
+    return jsonify(autoclip_engine.resume())
+
+
+@app.post("/api/autoclip/stop")
+@_beta_guard
+def autoclip_stop():
+    return jsonify(autoclip_engine.stop())
+
+
+@app.get("/api/autoclip/jobs")
+@_beta_guard
+def autoclip_jobs():
+    return jsonify({"ok": True, "jobs": autoclip_storage.list_jobs(limit=30)})
+
+
+@app.get("/api/autoclip/clips")
+@_beta_guard
+def autoclip_clips():
+    return jsonify({"ok": True, "clips": autoclip_storage.list_clips(limit=60)})
+
+
+@app.get("/api/autoclip/clips/<clip_id>/file")
+@_beta_guard
+def autoclip_clip_file(clip_id: str):
+    clip = autoclip_storage.get_clip(clip_id)
+    if not clip:
+        return jsonify({"ok": False, "error": "Clip not found."}), 404
+    p = Path(clip.get("file_path") or "")
+    if not p.exists():
+        return jsonify({"ok": False, "error": "Clip file missing on disk."}), 404
+    return send_file(str(p), mimetype="video/mp4")
+
+
+@app.post("/api/autoclip/clips/<clip_id>/approve")
+@_beta_guard
+def autoclip_clip_approve(clip_id: str):
+    res = autoclip_engine.approve_and_publish_clip(clip_id)
+    return jsonify(res), (200 if res.get("ok") else 404)
+
+
+@app.post("/api/autoclip/clips/<clip_id>/retry")
+@_beta_guard
+def autoclip_clip_retry(clip_id: str):
+    payload = request.get_json(silent=True) or {}
+    platform = payload.get("platform")
+    res = autoclip_engine.retry_clip_platform(clip_id, platform=platform)
+    return jsonify(res), (200 if res.get("ok") else 404)
+
+
+@app.get("/api/autoclip/sources/queue")
+@_beta_guard
+def autoclip_sources_queue():
+    return jsonify({"ok": True, "sources": autoclip_storage.list_seen_sources(limit=40)})
+
+
+@app.get("/api/autoclip/console/logs")
+@_beta_guard
+def autoclip_console_logs():
+    level = request.args.get("level", "ALL")
+    limit = int(request.args.get("limit", "300") or 300)
+    return jsonify({"ok": True, "logs": autoclip_console.get_logs(limit=limit, level=level)})
+
+
+@app.post("/api/autoclip/console/clear")
+@_beta_guard
+def autoclip_console_clear():
+    autoclip_console.clear()
+    return jsonify({"ok": True})
+
+
+@app.get("/api/autoclip/console/download")
+@_beta_guard
+def autoclip_console_download():
+    text = autoclip_console.export_text()
+    return Response(
+        text,
+        mimetype="text/plain; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=clipify_autoclip_console.log"},
+    )
+
+
+@app.get("/api/autoclip/console/stream")
+@_beta_guard
+def autoclip_console_stream():
+    return Response(
+        autoclip_console.stream(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 def _is_port_in_use(host: str, port: int) -> bool:
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -8524,6 +9054,10 @@ if __name__ == "__main__":
         pass
     if os.environ.get("CLIPPEDAI_NO_BROWSER", "").strip() not in {"1", "true", "yes"}:
         _open_app_window(_connect_host, _port)
+    try:
+        autoclip_engine.start_scheduler_loop()
+    except Exception:
+        pass
     try:
         try:
             from werkzeug.serving import ThreadedWSGIServer

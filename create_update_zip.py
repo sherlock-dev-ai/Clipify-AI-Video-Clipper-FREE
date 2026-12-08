@@ -3,7 +3,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(r"L:\ClipifyAI")
-ZIP_OUT = ROOT / "update-v6.0.17.zip"
+ZIP_OUT = ROOT / "update-v6.0.23.zip"
 
 files_to_pack = [
     "app.py",
@@ -20,6 +20,8 @@ dirs_to_pack = [
     "templates",
     "clipify",
     "live",
+    "auto_clipping",
+    "tools",
 ]
 
 if ZIP_OUT.exists():
@@ -35,7 +37,10 @@ with zipfile.ZipFile(ZIP_OUT, "w", zipfile.ZIP_DEFLATED) as zf:
     for d in dirs_to_pack:
         dp = ROOT / d
         for root, dirs, files in os.walk(dp):
+            dirs[:] = [x for x in dirs if x not in ("__pycache__", "ffmpeg")]
             for file in files:
+                if file.endswith(".pyc"):
+                    continue
                 full_path = Path(root) / file
                 rel_path = full_path.relative_to(ROOT)
                 zf.write(full_path, arcname=str(rel_path).replace("\\", "/"))

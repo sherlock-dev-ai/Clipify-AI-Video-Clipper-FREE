@@ -363,11 +363,18 @@
         return;
       }
       this.score = Math.floor(this.distance / 13);
+      let newBest = false;
       if (this.score > this.best) {
         this.best = this.score;
+        newBest = true;
         try { localStorage.setItem('clipify.runner.best', String(this.best)); } catch { /* optional storage */ }
       }
       this.syncHud();
+      if (newBest && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('clipify:runnerScore', { detail: { score: this.score, best: this.best } }));
+        } catch (_) {}
+      }
     }
 
     hasCollision() {

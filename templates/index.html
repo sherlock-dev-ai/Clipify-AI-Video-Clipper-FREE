@@ -6,14 +6,15 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clipify AI</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='icon.png', v='4.0.12') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6.0.17.2') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6.0.22') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='studio.css', v='6.0.15.5') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='model_hub.css', v='4.0.12') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='6.0.15.5') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='6.0.22') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='cache_manager.css', v='4.0.12') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='trending.css', v='5.0.2') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='caption_playground.css', v='6.0.15.4') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pro_editor.css', v='6.0.14') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='auto_clip.css', v='6.0.27') }}">
 </head>
 
 <body>
@@ -29,9 +30,9 @@
         <div class="brand-title-wrap">
           <b>Clipify AI</b>
           <span class="cool-version-badge" id="topBrandVersionBadge"
-            title="Clipify AI v6.0.15 · Click for updates & release info">
+            title="Clipify AI v6.0.23 · Click for updates & release info">
             <span class="version-dot"></span>
-            <span class="version-num">v6.0.15</span>
+            <span class="version-num">v6.0.23</span>
             <span class="version-shimmer-sweep"></span>
           </span>
         </div>
@@ -80,6 +81,30 @@
         </svg>
         <span>Narrate</span>
       </a>
+      <a href="#projects" data-nav="projects" id="navProjectsLink">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Zm2.5-.5a.5.5 0 0 0-.5.5v9c0 .28.22.5.5.5h11a.5.5 0 0 0 .5-.5v-9a.5.5 0 0 0-.5-.5h-11Zm2 2.5h7v2h-7v-2Zm0 4h7v2h-7v-2Z" />
+        </svg>
+        <span>Projects</span>
+      </a>
+      <a href="#autoclip" data-nav="autoclip" id="navAutoclipLink"
+        title="Automated trending discovery, clipping, branding & publishing (Private Beta)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 4a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H5Zm0 2h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm5 2.5v7l6-3.5-6-3.5Z" />
+        </svg>
+        <span>Auto Clipping</span> <span class="nav-beta-tag" style="background:#18181b;border:1px solid #27272a;color:#fafafa;">BETA</span>
+      </a>
+      <a href="#trending" data-nav="trending" id="navTrendingLink"
+        title="Discover live broadcasts & trending gameplay across YouTube, Twitch & Kick">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
+          <polyline points="17 6 23 6 23 12"></polyline>
+        </svg>
+        <span>Trending</span> <span class="nav-trending-pill"
+          style="margin-left:auto;background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.3);color:#ef4444;font-size:0.68rem;padding:1px 6px;border-radius:10px;font-weight:700;">LIVE</span>
+      </a>
       <a href="/live" class="live-nav" data-nav="live" id="navLiveLink">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
@@ -87,13 +112,6 @@
             d="M19.07 4.93a10 10 0 0 0-14.14 0M16.24 7.76a6 6 0 0 0-8.48 0M4.93 19.07a10 10 0 0 0 14.14 0M7.76 16.24a6 6 0 0 0 8.48 0" />
         </svg>
         <span>Live Studio</span>
-      </a>
-      <a href="#projects" data-nav="projects" id="navProjectsLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Zm2.5-.5a.5.5 0 0 0-.5.5v9c0 .28.22.5.5.5h11a.5.5 0 0 0 .5-.5v-9a.5.5 0 0 0-.5-.5h-11Zm2 2.5h7v2h-7v-2Zm0 4h7v2h-7v-2Z" />
-        </svg>
-        <span>Projects</span>
       </a>
       <a href="#editor" data-nav="editor" id="navEditorLink">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -108,16 +126,6 @@
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
         </svg>
         <span>Instant Clipping</span> <span class="nav-beta-tag">BETA</span>
-      </a>
-      <a href="#trending" data-nav="trending" id="navTrendingLink"
-        title="Discover live broadcasts & trending gameplay across YouTube, Twitch & Kick">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
-          <polyline points="17 6 23 6 23 12"></polyline>
-        </svg>
-        <span>Trending</span> <span class="nav-trending-pill"
-          style="margin-left:auto;background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.3);color:#ef4444;font-size:0.68rem;padding:1px 6px;border-radius:10px;font-weight:700;">LIVE</span>
       </a>
 
       <div class="sidebar-nav-divider"></div>
@@ -138,19 +146,11 @@
         <span>Models</span> <span class="nav-count-tag" id="navModelCount"
           style="margin-left:auto;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.3);color:#38bdf8;font-size:0.68rem;padding:1px 6px;border-radius:10px;font-weight:700;">5</span>
       </a>
-      <a href="#storage" id="navStorageLink" data-nav="storage" title="Manage Output, Ollama & Cache Storage Locations">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-        </svg>
-        <span>Storage</span>
-      </a>
       <a href="#update" id="navUpdateLink" title="Check GitHub for software updates">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
         </svg>
-        <span>Update</span> <span class="nav-ver-tag" id="navVersionTag">v6.0.13</span>
+        <span>Update</span> <span class="nav-ver-tag" id="navVersionTag">v6.0.23</span>
       </a>
       <a href="#cache" id="navClearCacheLink" title="Clear transcription cache & imported YouTube videos">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
@@ -159,13 +159,6 @@
         </svg>
         <span>Clear Cache</span>
         <span class="nav-cache-pill" style="display:none;"></span>
-      </a>
-      <a href="#guide" id="navGuideLink" title="Interactive Guided Tour of all Features">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 16h-2v-2h2v2zm1.07-7.75l-.9.92C12.45 11.9 12 12.5 12 14h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.04-.42 1.99-1.07 2.75z" />
-        </svg>
-        <span>App Guide</span>
       </a>
       <a href="#support" id="navSupportLink" class="nav-support-link"
         title="Support Clipify AI — Star & Follow on GitHub">
@@ -403,7 +396,8 @@
             rel="noopener noreferrer" aria-label="Join Clipify AI on Discord"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
             Discord</a><button class="ghost" id="openInput"
             title="Open source / raw video input folder in File Explorer">Open input</button><button class="ghost"
-            id="openOutput" title="Open rendered shorts output folder in File Explorer">Open output</button>
+            id="openOutput" title="Open rendered shorts output folder in File Explorer">Open output</button><button class="ghost"
+            id="openStorageBtn" title="Manage Output, Ollama &amp; Cache Storage Locations">Storage</button>
           <div class="status-pill" id="statusPill"><span></span> Checking local services</div>
         </div>
       </header>
@@ -508,7 +502,11 @@
             <div class="section-head">
               <div><span class="kicker">02</span>
                 <h2>AI & Generation Settings</h2>
-              </div><span class="hint">Local editorial control</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span class="hint">Auto-saved</span>
+                <button type="button" class="ghost" id="resetCreatePrefsBtn" title="Reset all Create section options back to defaults" style="padding:5px 10px;font-size:0.75rem;">↺ Reset Preferences</button>
+              </div>
             </div>
             <div class="control-grid three"><label class="model-field"><span>AI model</span>
                 <div class="model-picker"><select id="modelSelect" disabled>
@@ -567,11 +565,11 @@
                 <div class="two">
                   <label>Free Hugging Face Model
                     <select id="hfModelSelect">
-                      <option value="Qwen/Qwen2.5-7B-Instruct" selected>Qwen 2.5 7B Instruct (Recommended - Free)
-                      </option>
-                      <option value="meta-llama/Llama-3.2-3B-Instruct">Meta Llama 3.2 3B Instruct (Ultra-Fast)</option>
-                      <option value="mistralai/Mistral-7B-Instruct-v0.3">Mistral 7B Instruct v0.3</option>
-                      <option value="google/gemma-2-9b-it">Google Gemma 2 9B IT</option>
+                      <option value="Qwen/Qwen2.5-72B-Instruct" selected>Qwen 2.5 72B Instruct (Recommended - Free)</option>
+                      <option value="meta-llama/Llama-3.1-8B-Instruct">Meta Llama 3.1 8B Instruct (Fast - Free)</option>
+                      <option value="meta-llama/Llama-3.2-3B-Instruct">Meta Llama 3.2 3B Instruct (Ultra-Fast - Free)</option>
+                      <option value="google/gemma-3-12b-it">Google Gemma 3 12B IT (Free)</option>
+                      <option value="deepseek-ai/DeepSeek-V4-Flash">DeepSeek V4 Flash (Free)</option>
                     </select>
                   </label>
                   <label>Hugging Face API Token
@@ -579,21 +577,23 @@
                     <input type="text" name="fake_username_sink"
                       style="display:none!important;position:absolute!important;opacity:0!important;pointer-events:none!important;"
                       tabindex="-1" autocomplete="username">
-                    <div class="token-input-row" style="display:flex;gap:8px;">
+                    <div class="token-input-row" style="display:flex;gap:6px;align-items:center;">
                       <input type="password" id="hfTokenInput" name="hf_token_custom_secret"
                         placeholder="hf_xxxxxxxxxxxxxxxxxxxx" autocomplete="new-password" autocorrect="off"
                         autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
-                        data-form-type="other" style="flex:1;" />
+                        data-form-type="other" style="flex:1;min-width:0;height:40px;" />
+                      <button type="button" class="ghost" id="btnToggleHfTokenVis" title="Show/Hide Token"
+                        style="height:40px;padding:0 10px;font-size:0.78rem;white-space:nowrap;flex-shrink:0;">Show</button>
                       <button type="button" class="ghost" id="btnVerifyHfToken"
-                        style="padding:0 12px;font-size:0.8rem;white-space:nowrap;">Verify Token</button>
+                        style="height:40px;padding:0 14px;font-size:0.8rem;font-weight:600;white-space:nowrap;flex-shrink:0;">Connect</button>
                     </div>
                   </label>
                 </div>
                 <div class="hf-token-status"
-                  style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:0.75rem;color:rgba(255,255,255,0.5);">
-                  <span id="hfStatusMsg">Free Serverless Inference router — 0 GB local RAM required.</span>
+                  style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:0.75rem;color:rgba(255,255,255,0.58);">
+                  <span id="hfStatusMsg">Free Serverless Inference router — enable "Make calls to Inference Providers" on your token.</span>
                   <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer"
-                    style="color:#ffffff;text-decoration:underline;">Get free token ↗</a>
+                    style="color:#ffffff;text-decoration:underline;white-space:nowrap;">Get free token ↗</a>
                 </div>
               </div>
               <div class="ollama-download-row" id="ollamaDownloadRow"
@@ -2052,6 +2052,475 @@
     </section>
 
     <!-- ==========================================================================
+         AUTO CLIPPING SECTION (v6.0.20 BETA)
+         ========================================================================== -->
+    <section class="page-section" id="autoclip" style="display:none;">
+      <div class="autoclip-root is-locked" id="autoclipRoot">
+        <!-- Beta Access Lock Overlay (~20% blur over real dashboard) -->
+        <div class="autoclip-beta-overlay" id="autoclipBetaOverlay">
+          <div class="autoclip-beta-card">
+            <span class="autoclip-beta-badge">BETA ACCESS</span>
+            <h2>CLIPIFY AUTO CLIPPING</h2>
+            <p class="autoclip-beta-desc">Be among the first to experience automated content clipping and publishing.</p>
+            <p class="autoclip-beta-sub">Auto Clipping is currently in private beta. Join our Discord to receive an access code. The complete version will be released after extensive testing and debugging.</p>
+            <label class="autoclip-code-label">
+              Enter code to access beta features
+              <div class="autoclip-code-wrap">
+                <input type="password" id="acBetaCodeInput" class="autoclip-code-input" placeholder="Enter private beta access code" autocomplete="off">
+                <button type="button" id="acBetaEyeBtn" class="autoclip-eye-btn">Show</button>
+              </div>
+            </label>
+            <div class="autoclip-beta-error" id="acBetaError"></div>
+            <div class="autoclip-beta-actions">
+              <button type="button" id="acBetaUnlockBtn" class="autoclip-btn-primary">Unlock Beta</button>
+              <a id="acJoinDiscordBtn" class="autoclip-btn-secondary" target="_blank" rel="noopener noreferrer">Join Discord</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real Auto Clipping Dashboard (always rendered behind overlay) -->
+        <div class="autoclip-dashboard">
+          <header class="autoclip-header">
+            <div class="autoclip-header-left">
+              <h1>AUTO CLIPPING <span class="autoclip-beta-badge">BETA</span></h1>
+              <p>Discover trending content. Automatically create clips. Publish everywhere.</p>
+            </div>
+            <div class="autoclip-status-pills">
+              <span class="ac-pill"><span class="ac-dot" id="acWorkerDot"></span> <strong id="acWorkerStatusText">STOPPED</strong></span>
+              <span class="ac-pill">Next run: <strong id="acNextRunText">Not scheduled</strong></span>
+              <span class="ac-pill">YT: <strong id="acHeaderYtStatus">Checking...</strong></span>
+              <span class="ac-pill">IG: <strong id="acHeaderIgStatus">Checking...</strong></span>
+              <span class="ac-pill">TW: <strong id="acHeaderTwStatus">Checking...</strong></span>
+              <label class="ac-switch" title="Enable scheduled Auto Clipping">
+                <input type="checkbox" id="acMasterEnabled">
+                <span>Auto Run</span>
+              </label>
+              <button type="button" id="acRevokeBetaBtn" class="autoclip-btn-secondary" style="padding:6px 10px;font-size:0.74rem;">Lock Beta</button>
+            </div>
+          </header>
+
+          <!-- Live Pipeline Progress Strip -->
+          <div class="ac-progress-strip" id="acProgressStrip">
+            <div class="ac-prog-step" data-phase="DISCOVERING"><span class="ac-prog-num">1</span><span>Discovering</span></div>
+            <div class="ac-prog-step" data-phase="DOWNLOADING"><span class="ac-prog-num">2</span><span>Downloading</span></div>
+            <div class="ac-prog-step" data-phase="CLIPPING"><span class="ac-prog-num">3</span><span>Clipping</span></div>
+            <div class="ac-prog-step" data-phase="RENDERING"><span class="ac-prog-num">4</span><span>Rendering</span></div>
+            <div class="ac-prog-step" data-phase="PUBLISHING"><span class="ac-prog-num">5</span><span>Publishing</span></div>
+          </div>
+
+          <div class="autoclip-grid">
+            <!-- Content Source Mode + Categories -->
+            <div class="ac-card ac-span-7">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Discovery &amp; Content Monitor</h3>
+                  <span class="ac-card-sub">Select discovery mode, eligible categories, and filters</span>
+                </div>
+                <div class="ac-toolbar">
+                  <button type="button" id="acBtnStartNow" class="ac-btn-primary">Start Now</button>
+                  <button type="button" id="acBtnPause" class="ac-btn-secondary">Pause</button>
+                  <button type="button" id="acBtnResume" class="ac-btn-secondary">Resume</button>
+                  <button type="button" id="acBtnStop" class="ac-btn-secondary">Stop</button>
+                </div>
+              </div>
+
+              <div class="ac-segmented">
+                <button type="button" class="ac-seg-btn ac-mode-btn" data-mode="livestreams">
+                  <b>Mode A — Trending Live Streams</b>
+                  <small>Discovers active streams, checks eligibility &amp; ingests highlights</small>
+                </button>
+                <button type="button" class="ac-seg-btn ac-mode-btn active" data-mode="videos">
+                  <b>Mode B — Trending Videos</b>
+                  <small>Discovers fresh trending videos, clips &amp; exports with branding</small>
+                </button>
+              </div>
+
+              <div id="acObsFallbackNote" style="display:none;padding:9px 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;font-size:0.77rem;color:#a1a1aa;">
+                Note: Only public streams permitted via official/supported yt-dlp ingestion are clipped automatically. For restricted or private streams, use OBS Studio Virtual Camera / Replay Buffer in Live Studio.
+              </div>
+
+              <div class="ac-field">
+                <span>Content Categories</span>
+                <div class="ac-dropdown-wrap">
+                  <button type="button" class="ac-dropdown-trigger" id="acCatDropdownTrigger">
+                    <span id="acCatTriggerText">Choose content categories</span>
+                    <span>▾</span>
+                  </button>
+                  <div class="ac-dropdown-menu" id="acCatDropdownMenu">
+                    <input type="text" id="acCatSearchInput" class="ac-input" placeholder="Search categories (e.g. GTA 5, Podcasts, Valorant)...">
+                    <div id="acCatDropdownList"></div>
+                  </div>
+                </div>
+                <div class="ac-chip-row" id="acSelectedCatPills" style="margin-top:4px;"></div>
+              </div>
+
+              <div class="ac-field-row-2">
+                <label class="ac-field">Custom Search
+                  <input type="text" id="acCustomSearch" class="ac-input" placeholder="Optional keyword override">
+                </label>
+                <label class="ac-field">Language
+                  <select id="acLanguageSelect" class="ac-select">
+                    <option value="en">English (en)</option>
+                    <option value="es">Spanish (es)</option>
+                    <option value="hi">Hindi (hi)</option>
+                    <option value="pt">Portuguese (pt)</option>
+                    <option value="all">All Languages</option>
+                  </select>
+                </label>
+                <label class="ac-field">Region
+                  <select id="acRegionSelect" class="ac-select">
+                    <option value="US">United States (US)</option>
+                    <option value="GB">United Kingdom (GB)</option>
+                    <option value="IN">India (IN)</option>
+                    <option value="CA">Canada (CA)</option>
+                    <option value="DE">Germany (DE)</option>
+                    <option value="ALL">All Regions</option>
+                  </select>
+                </label>
+                <label class="ac-field">Minimum Popularity
+                  <select id="acMinViewsSelect" class="ac-select">
+                    <option value="0">Any Views</option>
+                    <option value="1000">1,000+ views</option>
+                    <option value="10000">10,000+ views</option>
+                    <option value="50000">50,000+ views</option>
+                    <option value="100000">100,000+ views</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <!-- Clip Counts & Layout Controls -->
+            <div class="ac-card ac-span-5">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Clip Output &amp; Split Screen</h3>
+                  <span class="ac-card-sub">Clips per video, session caps &amp; 9:16 layout</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <span>Clips per video</span>
+                <div class="ac-chip-row">
+                  <button type="button" class="ac-chip ac-clip-preset" data-count="1">1</button>
+                  <button type="button" class="ac-chip ac-clip-preset" data-count="2">2</button>
+                  <button type="button" class="ac-chip ac-clip-preset" data-count="3">3</button>
+                  <button type="button" class="ac-chip ac-clip-preset" data-count="5">5</button>
+                  <button type="button" class="ac-chip ac-clip-preset" data-count="7">7</button>
+                  <button type="button" class="ac-chip ac-clip-preset" data-count="10">10</button>
+                </div>
+              </div>
+              <div class="ac-field-row-3">
+                <label class="ac-field">Custom Clips
+                  <input type="number" id="acCustomClipCount" class="ac-input" min="1" max="15" value="3">
+                </label>
+                <label class="ac-field">Max Clips / Run
+                  <input type="number" id="acMaxClipsSession" class="ac-input" min="1" max="50" value="10">
+                </label>
+                <label class="ac-field">Max Videos / Run
+                  <input type="number" id="acMaxVideosSession" class="ac-input" min="1" max="10" value="3">
+                </label>
+              </div>
+              <label class="ac-switch">
+                <input type="checkbox" id="acSplitScreenToggle" checked>
+                <span>Enable Split Screen (9:16 Vertical)</span>
+              </label>
+              <label class="ac-field">Split-Screen Layout
+                <select id="acSplitLayoutSelect" class="ac-select">
+                  <option value="auto">Auto (Facecam / Reaction + Gameplay)</option>
+                  <option value="gaming_facecam">Gaming Facecam Top + Gameplay Bottom</option>
+                  <option value="podcast_split">Podcast Dual Speaker Stack</option>
+                  <option value="gameplay_only">Full-Height 9:16 Center Crop</option>
+                </select>
+              </label>
+            </div>
+
+            <!-- Persistent Scheduler -->
+            <div class="ac-card ac-span-12">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Schedule Auto Clipping</h3>
+                  <span class="ac-card-sub">Persists across restarts inside local SQLite store</span>
+                </div>
+              </div>
+              <div class="ac-field-row-2">
+                <label class="ac-field">Frequency Preset
+                  <select id="acSchedPreset" class="ac-select">
+                    <option value="every_hour">Every 1 hour</option>
+                    <option value="every_3_hours">Every 3 hours</option>
+                    <option value="every_6_hours">Every 6 hours</option>
+                    <option value="every_12_hours">Every 12 hours</option>
+                    <option value="daily">Daily</option>
+                    <option value="custom">Custom Window</option>
+                  </select>
+                </label>
+                <label class="ac-field">Start Date
+                  <input type="date" id="acSchedStartDate" class="ac-input">
+                </label>
+                <label class="ac-field">Start Time
+                  <input type="time" id="acSchedStartTime" class="ac-input" value="09:00">
+                </label>
+                <label class="ac-field">End Time
+                  <input type="time" id="acSchedEndTime" class="ac-input" value="23:00">
+                </label>
+              </div>
+              <div class="ac-field">
+                <span>Active Days</span>
+                <div class="ac-chip-row">
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Mon">Mon</button>
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Tue">Tue</button>
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Wed">Wed</button>
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Thu">Thu</button>
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Fri">Fri</button>
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Sat">Sat</button>
+                  <button type="button" class="ac-chip ac-day-btn" data-day="Sun">Sun</button>
+                </div>
+              </div>
+              <div id="acScheduleSummary" style="padding:10px 12px;border-radius:8px;background:#09090b;border:1px solid #27272a;font-size:0.77rem;color:#a1a1aa;line-height:1.45;"></div>
+            </div>
+
+            <!-- Connected Accounts & Independent Platform Toggles -->
+            <div class="ac-card ac-span-12">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Connected Accounts &amp; Platform Controls</h3>
+                  <span class="ac-card-sub">Toggle YouTube, Instagram &amp; Twitch independently and save your account / OAuth credentials</span>
+                </div>
+                <div class="ac-toolbar">
+                  <label class="ac-switch"><input type="checkbox" id="acReviewBeforePublishToggle"><span>Review Before Publish</span></label>
+                  <select id="acPrivacySelect" class="ac-select" style="width:140px;height:32px;">
+                    <option value="public">Public</option>
+                    <option value="unlisted">Unlisted</option>
+                    <option value="private">Private</option>
+                  </select>
+                </div>
+              </div>
+              <div class="ac-accounts-grid">
+                <!-- YouTube Account Card -->
+                <div class="ac-account-card">
+                  <div class="ac-account-top">
+                    <div class="ac-account-brand">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg>
+                      <span>YouTube Shorts</span>
+                    </div>
+                    <label class="ac-switch" title="Enable YouTube discovery &amp; auto-publishing"><input type="checkbox" id="acPublishYoutubeToggle" checked><span>Enabled</span></label>
+                  </div>
+                  <div class="ac-account-status-row">
+                    <div id="acYtAccountInfo" style="color:#a1a1aa;">Not connected</div>
+                    <button type="button" id="acBtnDisconnectYt" class="ac-inline-disconnect" style="display:none;">Disconnect</button>
+                  </div>
+                  <div class="ac-creds-drawer open" id="acYtCredsDrawer">
+                    <div class="ac-creds-callback-row">
+                      <div class="ac-creds-hint">Callback: <code id="acYtRedirectUri">http://127.0.0.1:5000/api/publish/oauth/youtube/callback</code></div>
+                      <button type="button" class="ac-creds-link-btn ac-copy-callback-btn" data-copy-target="acYtRedirectUri">Copy</button>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acYtClientId" class="ac-input" placeholder="Google OAuth Client ID">
+                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Client ID from Google Cloud Console">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="password" id="acYtClientSecret" class="ac-input" placeholder="Google OAuth Client Secret">
+                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Client Secret from Google Cloud Console">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acYtAccessToken" class="ac-input" placeholder="OAuth Access Token (optional)">
+                      <a href="https://developers.google.com/oauthplayground/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Generate Access Token via OAuth Playground">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="password" id="acYtRefreshToken" class="ac-input" placeholder="OAuth Refresh Token (optional)">
+                      <a href="https://developers.google.com/oauthplayground/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Generate Refresh Token via OAuth Playground">Get ↗</a>
+                    </div>
+                    <div id="acYtCredsMsg" style="display:none;font-size:0.74rem;"></div>
+                    <button type="button" id="acBtnSaveYtCreds" class="ac-btn-primary ac-btn-sm">Save &amp; Connect</button>
+                  </div>
+                </div>
+
+                <!-- Instagram Account Card -->
+                <div class="ac-account-card">
+                  <div class="ac-account-top">
+                    <div class="ac-account-brand">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2Zm-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6Zm9.65 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5ZM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg>
+                      <span>Instagram Reels</span>
+                    </div>
+                    <label class="ac-switch" title="Enable Instagram Reels auto-publishing"><input type="checkbox" id="acPublishInstagramToggle" checked><span>Enabled</span></label>
+                  </div>
+                  <div class="ac-account-status-row">
+                    <div id="acIgAccountInfo" style="color:#a1a1aa;">Not connected</div>
+                    <button type="button" id="acBtnDisconnectIg" class="ac-inline-disconnect" style="display:none;">Disconnect</button>
+                  </div>
+                  <div class="ac-creds-drawer open" id="acIgCredsDrawer">
+                    <div class="ac-creds-callback-row">
+                      <div class="ac-creds-hint">Callback: <code id="acIgRedirectUri">http://127.0.0.1:5000/api/publish/oauth/instagram/callback</code></div>
+                      <button type="button" class="ac-creds-link-btn ac-copy-callback-btn" data-copy-target="acIgRedirectUri">Copy</button>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acIgAppId" class="ac-input" placeholder="Meta App ID (for OAuth)">
+                      <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Meta App ID">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="password" id="acIgAppSecret" class="ac-input" placeholder="Meta App Secret (for OAuth)">
+                      <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Meta App Secret">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acIgToken" class="ac-input" placeholder="Graph API Access Token">
+                      <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Generate Graph API Access Token">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acIgUserId" class="ac-input" placeholder="Instagram Business User ID">
+                      <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Find IG Business User ID in Graph Explorer">Get ↗</a>
+                    </div>
+                    <div id="acIgCredsMsg" style="display:none;font-size:0.74rem;"></div>
+                    <button type="button" id="acBtnSaveIgCreds" class="ac-btn-primary ac-btn-sm">Save &amp; Connect</button>
+                  </div>
+                </div>
+
+                <!-- Twitch Account Card -->
+                <div class="ac-account-card">
+                  <div class="ac-account-top">
+                    <div class="ac-account-brand">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4.3 2 2 6.2V20h5.4v2h3.1l2-2h3.8L22 14.3V2H4.3Zm15.9 11.4-3.1 3.1h-4.7l-2 2v-2H6.5V4h13.7v9.4Zm-3.1-5.8v5h-2v-5h2Zm-4.9 0v5h-2v-5h2Z"/></svg>
+                      <span>Twitch</span>
+                    </div>
+                    <label class="ac-switch" title="Enable Twitch stream monitoring &amp; clipping"><input type="checkbox" id="acDiscoverTwitchToggle" checked><span>Enabled</span></label>
+                  </div>
+                  <div class="ac-account-status-row">
+                    <div id="acTwAccountInfo" style="color:#a1a1aa;">Not connected</div>
+                    <button type="button" id="acBtnDisconnectTw" class="ac-inline-disconnect" style="display:none;">Disconnect</button>
+                  </div>
+                  <div class="ac-creds-drawer open" id="acTwCredsDrawer">
+                    <div class="ac-creds-callback-row">
+                      <div class="ac-creds-hint">Callback: <code id="acTwRedirectUri">http://127.0.0.1:5000/api/publish/oauth/twitch/callback</code></div>
+                      <button type="button" class="ac-creds-link-btn ac-copy-callback-btn" data-copy-target="acTwRedirectUri">Copy</button>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acTwClientId" class="ac-input" placeholder="Twitch App Client ID">
+                      <a href="https://dev.twitch.tv/console/apps" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Twitch Client ID">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="password" id="acTwClientSecret" class="ac-input" placeholder="Twitch App Client Secret">
+                      <a href="https://dev.twitch.tv/console/apps" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Twitch Client Secret">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acTwAccessToken" class="ac-input" placeholder="Twitch User Access Token">
+                      <a href="https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get Twitch User Access Token">Get ↗</a>
+                    </div>
+                    <input type="text" id="acTwChannelName" class="ac-input" placeholder="Channel Login (optional)">
+                    <div id="acTwCredsMsg" style="display:none;font-size:0.74rem;"></div>
+                    <button type="button" id="acBtnSaveTwCreds" class="ac-btn-primary ac-btn-sm">Save &amp; Connect</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Default Clip Branding -->
+            <div class="ac-card ac-span-12">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Default Clip Branding (Image Watermark &amp; Text Overlay)</h3>
+                  <span class="ac-card-sub">Burned directly into every exported Auto Clipping MP4</span>
+                </div>
+              </div>
+              <div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start;">
+                <div class="ac-preview-stage">
+                  <img id="acPreviewWmImg" class="ac-preview-wm" alt="" style="display:none;">
+                  <div id="acPreviewTxt" class="ac-preview-txt" style="display:none;">@ClipifyAI</div>
+                </div>
+                <div style="flex:1;min-width:280px;display:flex;flex-direction:column;gap:14px;">
+                  <div class="ac-field-row">
+                    <label class="ac-switch"><input type="checkbox" id="acWmEnabled"><span>Enable Image Watermark</span></label>
+                    <label class="ac-field">Upload Watermark (PNG/WEBP)
+                      <input type="file" id="acWmFileInput" accept="image/png,image/webp,image/jpeg" class="ac-input">
+                    </label>
+                    <label class="ac-field">Position
+                      <select id="acWmPos" class="ac-select">
+                        <option value="top_right">Top Right</option>
+                        <option value="top_left">Top Left</option>
+                        <option value="bottom_right">Bottom Right</option>
+                        <option value="bottom_left">Bottom Left</option>
+                        <option value="center">Center</option>
+                      </select>
+                    </label>
+                    <label class="ac-field">Size (%)
+                      <input type="number" id="acWmSize" class="ac-input" min="5" max="40" value="14">
+                    </label>
+                    <label class="ac-field">Opacity
+                      <input type="number" id="acWmOpacity" class="ac-input" min="0.1" max="1" step="0.05" value="0.85">
+                    </label>
+                    <label class="ac-field">Margin (px)
+                      <input type="number" id="acWmMargin" class="ac-input" min="0" max="100" value="24">
+                    </label>
+                  </div>
+                  <div class="ac-field-row">
+                    <label class="ac-switch"><input type="checkbox" id="acTextEnabled"><span>Enable Text Overlay</span></label>
+                    <label class="ac-field">Overlay Text
+                      <input type="text" id="acTextContent" class="ac-input" value="@ClipifyAI" placeholder="@YourHandle">
+                    </label>
+                    <label class="ac-field">Font Size
+                      <input type="number" id="acTextSize" class="ac-input" min="14" max="80" value="34">
+                    </label>
+                    <label class="ac-field">Text Color
+                      <input type="color" id="acTextColor" class="ac-input" value="#FFFFFF" style="height:36px;padding:3px;">
+                    </label>
+                    <label class="ac-field">Text Position
+                      <select id="acTextPos" class="ac-select">
+                        <option value="bottom_center">Bottom Center</option>
+                        <option value="top_center">Top Center</option>
+                        <option value="middle_center">Middle Center</option>
+                        <option value="top_left">Top Left</option>
+                        <option value="bottom_right">Bottom Right</option>
+                      </select>
+                    </label>
+                    <label class="ac-field">Animation
+                      <select id="acTextAnim" class="ac-select">
+                        <option value="fade">Fade In</option>
+                        <option value="none">Static</option>
+                      </select>
+                    </label>
+                    <label class="ac-switch"><input type="checkbox" id="acTextBgEnabled" checked><span>Text Background</span></label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Console -->
+            <div class="ac-card ac-span-12">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Live Console</h3>
+                  <span class="ac-card-sub">Real-time worker, discovery, rendering &amp; publishing logs</span>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <select id="acConsoleFilter" class="ac-select" style="padding:5px 10px;font-size:0.78rem;">
+                    <option value="ALL">All Levels</option>
+                    <option value="INFO">INFO</option>
+                    <option value="SUCCESS">SUCCESS</option>
+                    <option value="WARN">WARN</option>
+                    <option value="ERROR">ERROR</option>
+                  </select>
+                  <button type="button" id="acConsolePauseBtn" class="autoclip-btn-secondary" style="padding:5px 10px;font-size:0.76rem;">Pause Scroll</button>
+                  <button type="button" id="acConsoleCopyBtn" class="autoclip-btn-secondary" style="padding:5px 10px;font-size:0.76rem;">Copy Logs</button>
+                  <button type="button" id="acConsoleDownloadBtn" class="autoclip-btn-secondary" style="padding:5px 10px;font-size:0.76rem;">Download</button>
+                  <button type="button" id="acConsoleClearBtn" class="autoclip-btn-secondary" style="padding:5px 10px;font-size:0.76rem;">Clear</button>
+                </div>
+              </div>
+              <div class="ac-console-box" id="acConsoleBox"></div>
+            </div>
+
+            <!-- Jobs & Generated Clips -->
+            <div class="ac-card ac-span-12">
+              <div class="ac-card-head">
+                <div>
+                  <h3>Jobs &amp; Generated Clips</h3>
+                  <span class="ac-card-sub">Persistent SQLite job history, playable previews &amp; per-platform retry</span>
+                </div>
+              </div>
+              <div id="acJobsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+              <div class="ac-clips-list" id="acClipsList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
          Trending Live Broadcasts & Gameplay Section (YouTube, Twitch, Kick)
          ========================================================================== -->
     <section class="page-section" id="trending" style="display:none;">
@@ -2109,13 +2578,24 @@
 
             <div class="trending-quick-chips">
               <button type="button" class="trending-chip-btn active" data-tag="all">All</button>
-              <button type="button" class="trending-chip-btn" data-tag="GTA">GTA VI / V</button>
+              <button type="button" class="trending-chip-btn" data-tag="GTA 5">GTA VI / V</button>
               <button type="button" class="trending-chip-btn" data-tag="Valorant">Valorant</button>
               <button type="button" class="trending-chip-btn" data-tag="Minecraft">Minecraft</button>
               <button type="button" class="trending-chip-btn" data-tag="Fortnite">Fortnite</button>
-              <button type="button" class="trending-chip-btn" data-tag="Call of Duty">Call of Duty</button>
-              <button type="button" class="trending-chip-btn" data-tag="Just Chatting">Just Chatting</button>
+              <button type="button" class="trending-chip-btn" data-tag="Podcasts">Podcasts</button>
+              <button type="button" class="trending-chip-btn" data-tag="Counter-Strike">Counter-Strike</button>
             </div>
+
+            <select id="trendingRegionSelect" aria-label="Trending region" style="background:#121215;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:7px 10px;font-size:0.78rem;cursor:pointer;">
+              <option value="US" selected>Region: US</option>
+              <option value="GB">Region: UK</option>
+              <option value="IN">Region: IN</option>
+              <option value="CA">Region: CA</option>
+              <option value="DE">Region: DE</option>
+              <option value="JP">Region: JP</option>
+              <option value="BR">Region: BR</option>
+              <option value="ALL">All Regions</option>
+            </select>
 
             <button type="button" class="trending-refresh-btn" id="trendingRefreshBtn" title="Refresh live streams">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
@@ -2123,6 +2603,10 @@
               </svg>
               <span>Refresh</span>
             </button>
+          </div>
+          <div id="trendingMetaStatusBar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;font-size:0.75rem;color:#a1a1aa;flex-wrap:wrap;">
+            <span id="trendingLastUpdated">Last updated: —</span>
+            <span id="trendingErrorBanner" style="display:none;color:#fca5a5;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);padding:3px 10px;border-radius:8px;"></span>
           </div>
         </header>
 
@@ -2177,6 +2661,12 @@
             </div>
           </div>
         </div>
+
+        <div id="trendingPaginationWrap" style="display:none;justify-content:center;margin-top:24px;">
+          <button type="button" id="trendingLoadMoreBtn" class="trending-refresh-btn" style="padding:10px 22px;font-size:0.84rem;">
+            Load More Trending Results
+          </button>
+        </div>
       </div>
     </section>
 
@@ -2213,6 +2703,14 @@
           <input type="hidden" id="publishFilename">
           <input type="hidden" id="publishPlatform" value="youtube">
 
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:0.82rem;color:var(--muted,#c9b9a4);">Clip Metadata</span>
+            <button type="button" id="btnAutoGenerateMeta"
+              style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.16);color:#fafafa;padding:5px 11px;border-radius:8px;font-size:0.78rem;cursor:pointer;">
+              Auto-Fill Metadata
+            </button>
+          </div>
+
           <label style="display:flex;flex-direction:column;gap:6px;font-size:0.88rem;color:var(--muted,#c9b9a4);">Title
             <input type="text" id="publishTitle" maxlength="100" placeholder="Catchy title for your Short" required
               style="background:rgba(255,255,255,0.04);border:1px solid var(--line,rgba(190,176,159,0.2));color:var(--text,#f3eadf);padding:10px 14px;border-radius:8px;font-size:0.95rem;">
@@ -2237,10 +2735,11 @@
             </label>
             <div
               style="flex:1;display:flex;flex-direction:column;gap:6px;font-size:0.88rem;color:var(--muted,#c9b9a4);">
-              Status
+              Account Connection
               <div id="publishAccountStatus"
-                style="padding:9px 12px;background:rgba(255,255,255,0.04);border-radius:8px;font-size:0.85rem;color:var(--muted,#c9b9a4);">
-                Ready to publish</div>
+                style="padding:9px 12px;background:rgba(255,255,255,0.04);border-radius:8px;font-size:0.83rem;color:var(--muted,#c9b9a4);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span>Checking connection...</span>
+              </div>
             </div>
           </div>
 
@@ -2282,13 +2781,365 @@
           <span id="game-best" class="sr-only" style="display:none;" aria-hidden="true">0</span>
           <span id="game-state" class="sr-only" style="display:none;" aria-hidden="true">ready</span>
         </div>
-        <div class="mini-game-footer">
+        <div class="mini-game-footer" style="flex-wrap:wrap;gap:12px;">
           <div class="mini-game-controls-hint">
             <kbd>Space</kbd> or <kbd>↑</kbd> Jump &nbsp;•&nbsp; <kbd>P</kbd> Pause &nbsp;•&nbsp; <kbd>R</kbd> Restart
             &nbsp;•&nbsp; Click / Tap screen to jump
           </div>
           <div style="display:flex;gap:8px;">
             <button type="button" class="mini-game-btn" id="btnRestartGame">Restart Run</button>
+          </div>
+        </div>
+        <style>
+          .clipify-fx-bar {
+            display: flex;
+            flex-direction: column;
+            gap: 11px;
+            padding: 13px 16px 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            background: #0a0b0d;
+            font-size: 0.78rem;
+            color: #d4d4d8;
+          }
+          .clipify-fx-badge {
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e4e4e7;
+            font-size: 0.7rem;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+          }
+          .clipify-fx-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 8px 11px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            position: relative;
+          }
+          .clipify-fx-switch {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.72rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #e4e4e7;
+            white-space: nowrap;
+            user-select: none;
+          }
+          .clipify-fx-switch input {
+            position: absolute;
+            opacity: 0;
+            width: 0;
+            height: 0;
+          }
+          .clipify-fx-track {
+            width: 32px;
+            height: 18px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            position: relative;
+            transition: background 0.18s ease, border-color 0.18s ease;
+            flex-shrink: 0;
+          }
+          .clipify-fx-track::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #a1a1aa;
+            transition: transform 0.18s ease, background 0.18s ease;
+          }
+          .clipify-fx-switch input:checked + .clipify-fx-track {
+            background: rgba(255, 255, 255, 0.92);
+            border-color: #ffffff;
+          }
+          .clipify-fx-switch input:checked + .clipify-fx-track::after {
+            transform: translateX(14px);
+            background: #09090b;
+          }
+          .clipify-fx-dropdown {
+            position: relative;
+            flex: 1;
+            min-width: 150px;
+          }
+          .clipify-fx-trigger {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: #111216;
+            color: #f4f4f5;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 8px;
+            padding: 6px 10px;
+            font-size: 0.76rem;
+            font-weight: 500;
+            cursor: pointer;
+            text-align: left;
+            transition: border-color 0.15s ease, background 0.15s ease;
+          }
+          .clipify-fx-trigger:hover {
+            border-color: rgba(255, 255, 255, 0.28);
+            background: #16181e;
+          }
+          .clipify-fx-menu {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: calc(100% + 6px);
+            max-height: 240px;
+            overflow-y: auto;
+            background: #0e1015;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 10px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.78);
+            padding: 5px;
+            z-index: 60;
+            display: none;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+          }
+          .clipify-fx-dropdown.open .clipify-fx-menu {
+            display: block;
+          }
+          .clipify-fx-item {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 9px;
+            border-radius: 7px;
+            border: none;
+            background: transparent;
+            color: #e4e4e7;
+            font-size: 0.75rem;
+            cursor: pointer;
+            text-align: left;
+            transition: background 0.12s ease;
+          }
+          .clipify-fx-item:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.08);
+          }
+          .clipify-fx-item.active {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            font-weight: 600;
+          }
+          .clipify-fx-item.locked {
+            color: #71717a;
+            cursor: not-allowed;
+          }
+          .clipify-fx-tier {
+            font-size: 0.66rem;
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #a1a1aa;
+            white-space: nowrap;
+          }
+          .clipify-fx-item.active .clipify-fx-tier {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+          }
+          .clipify-fx-lock {
+            display: inline-flex;
+            align-items: center;
+            color: #71717a;
+            flex-shrink: 0;
+          }
+          .clipify-fx-code-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding: 8px 10px;
+            border-radius: 10px;
+            background: #07080a;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+          }
+          .clipify-fx-code-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex: 1 1 240px;
+          }
+          .clipify-fx-code-input {
+            flex: 1;
+            min-width: 140px;
+            background: #0e1014;
+            color: #f4f4f5;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 7px;
+            padding: 6px 10px;
+            font-size: 0.74rem;
+            letter-spacing: 0.04em;
+            outline: none;
+            transition: border-color 0.15s ease;
+          }
+          .clipify-fx-code-input::placeholder {
+            color: #71717a;
+            letter-spacing: 0.02em;
+          }
+          .clipify-fx-code-input:focus {
+            border-color: rgba(255, 255, 255, 0.35);
+          }
+          .clipify-fx-enter-btn {
+            background: #ffffff;
+            color: #09090b;
+            border: 1px solid #ffffff;
+            border-radius: 7px;
+            padding: 6px 13px;
+            font-size: 0.73rem;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: opacity 0.15s ease, transform 0.1s ease;
+          }
+          .clipify-fx-enter-btn:hover {
+            opacity: 0.9;
+          }
+          .clipify-fx-enter-btn:active {
+            transform: scale(0.97);
+          }
+          .clipify-fx-discord-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #121318;
+            color: #f4f4f5;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 7px;
+            padding: 6px 12px;
+            font-size: 0.73rem;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            transition: background 0.15s ease, border-color 0.15s ease;
+          }
+          .clipify-fx-discord-btn:hover {
+            background: #1b1d24;
+            border-color: rgba(255, 255, 255, 0.34);
+            color: #ffffff;
+          }
+        </style>
+        <div class="mini-game-companion-bar clipify-fx-bar">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-weight:700;color:#fafafa;letter-spacing:0.04em;text-transform:uppercase;font-size:0.72rem;">Studio Rewards &amp; FX</span>
+              <span id="runnerUnlockBadge" class="clipify-fx-badge">Best: 0 pts</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:9px;min-width:180px;flex:0 1 240px;">
+              <div style="flex:1;height:5px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;">
+                <div id="runnerUnlockProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#a1a1aa,#ffffff);border-radius:999px;transition:width 0.25s ease;"></div>
+              </div>
+              <span id="runnerUnlockNextText" style="font-size:0.7rem;color:#a1a1aa;white-space:nowrap;">Next: 500 pts</span>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:10px;">
+            <div class="clipify-fx-card">
+              <label class="clipify-fx-switch">
+                <input type="checkbox" id="toggleCompanionFollow" checked>
+                <span class="clipify-fx-track"></span>
+                <span>Companion</span>
+              </label>
+              <div class="clipify-fx-dropdown" id="dropdownCompanionPet">
+                <button type="button" class="clipify-fx-trigger" id="btnCompanionPetMenu" aria-haspopup="listbox">
+                  <span class="clipify-fx-trigger-label">🐱 Cat (Default)</span>
+                  <span style="opacity:0.6;font-size:0.68rem;">▾</span>
+                </button>
+                <div class="clipify-fx-menu" id="menuCompanionPet" role="listbox"></div>
+              </div>
+              <select id="selectCompanionPet" aria-label="Choose mouse companion" style="display:none;">
+                <option value="cat" data-unlock="0" selected>🐱 Cat (Default)</option>
+                <option value="dog" data-unlock="500">🐶 Golden Dog (500 pts)</option>
+                <option value="fox" data-unlock="1000">🦊 Red Fox (1000 pts)</option>
+                <option value="horse" data-unlock="1500">🐴 Mustang Horse (1500 pts)</option>
+                <option value="spider" data-unlock="2000">🕷️ Shadow Spider (2000 pts)</option>
+                <option value="wolf" data-unlock="2500">🐺 Timber Wolf (2500 pts)</option>
+                <option value="dragon" data-unlock="3000">🐉 Emerald Dragon (3000 pts)</option>
+                <option value="rabbit" data-unlock="3500">🐰 Swift Rabbit (3500 pts)</option>
+                <option value="owl" data-unlock="4000">🦉 Night Owl (4000 pts)</option>
+                <option value="frog" data-unlock="4500">🐸 Emerald Frog (4500 pts)</option>
+                <option value="turtle" data-unlock="5000">🐢 Crystal Turtle (5000 pts)</option>
+                <option value="penguin" data-unlock="5500">🐧 Emperor Penguin (5500 pts)</option>
+                <option value="panda" data-unlock="6000">🐼 Giant Panda (6000 pts)</option>
+                <option value="deer" data-unlock="6500">🦌 Stag Deer (6500 pts)</option>
+                <option value="shark" data-unlock="7000">🦈 Cyber Shark (7000 pts)</option>
+                <option value="butterfly" data-unlock="7500">🦋 Monarch Butterfly (7500 pts)</option>
+                <option value="octopus" data-unlock="8000">🐙 Kraken Octopus (8000 pts)</option>
+                <option value="eagle" data-unlock="8500">🦅 Golden Eagle (8500 pts)</option>
+                <option value="tiger" data-unlock="9000">🐯 Bengal Tiger (9000 pts)</option>
+                <option value="kitsune" data-unlock="9500">🦊 Spirit Kitsune (9500 pts)</option>
+                <option value="phoenix" data-unlock="10000">🔥 Celestial Phoenix (10000 pts)</option>
+              </select>
+            </div>
+            <div class="clipify-fx-card">
+              <label class="clipify-fx-switch">
+                <input type="checkbox" id="togglePointerDesign" checked>
+                <span class="clipify-fx-track"></span>
+                <span>Pointer FX</span>
+              </label>
+              <div class="clipify-fx-dropdown" id="dropdownPointerDesign">
+                <button type="button" class="clipify-fx-trigger" id="btnPointerDesignMenu" aria-haspopup="listbox">
+                  <span class="clipify-fx-trigger-label">💧 Liquid Drop (Default)</span>
+                  <span style="opacity:0.6;font-size:0.68rem;">▾</span>
+                </button>
+                <div class="clipify-fx-menu" id="menuPointerDesign" role="listbox"></div>
+              </div>
+              <select id="selectPointerDesign" aria-label="Choose mouse pointer design" style="display:none;">
+                <option value="liquid" data-unlock="0" selected>💧 Liquid Drop (Default)</option>
+                <option value="dot" data-unlock="0">⚪ Minimal Dot</option>
+                <option value="neon" data-unlock="500">⭕ Neon Pulse Ring (500 pts)</option>
+                <option value="starlight" data-unlock="1000">✨ Starlight Comet (1000 pts)</option>
+                <option value="reticle" data-unlock="1500">🎯 Cyber Reticle (1500 pts)</option>
+                <option value="plasma" data-unlock="2000">🔮 Plasma Vortex (2000 pts)</option>
+                <option value="ember" data-unlock="2500">🔥 Ember Flame (2500 pts)</option>
+                <option value="galaxy" data-unlock="3000">🌌 Galaxy Portal (3000 pts)</option>
+                <option value="prism" data-unlock="3500">💎 Prism Crystal (3500 pts)</option>
+                <option value="lightning" data-unlock="4000">⚡ Tesla Arc (4000 pts)</option>
+                <option value="aurora" data-unlock="4500">🌊 Aurora Ribbon (4500 pts)</option>
+                <option value="sakura" data-unlock="5000">🌸 Sakura Blossom (5000 pts)</option>
+                <option value="dna" data-unlock="5500">🧬 Cyber Helix (5500 pts)</option>
+                <option value="radar" data-unlock="6000">📡 Sonar Sweep (6000 pts)</option>
+                <option value="snow" data-unlock="6500">❄️ Frost Crystal (6500 pts)</option>
+                <option value="holo" data-unlock="7000">🛸 Holo Gyro (7000 pts)</option>
+                <option value="matrix" data-unlock="7500">💚 Matrix Glyph (7500 pts)</option>
+                <option value="rainbow" data-unlock="8000">🌈 Chroma Orbit (8000 pts)</option>
+                <option value="void" data-unlock="8500">🕳️ Event Horizon (8500 pts)</option>
+                <option value="crown" data-unlock="9000">👑 Solar Crown (9000 pts)</option>
+                <option value="quantum" data-unlock="9500">⚛️ Quantum Atom (9500 pts)</option>
+                <option value="supernova" data-unlock="10000">🌟 Supernova Ascendant (10000 pts)</option>
+              </select>
+            </div>
+          </div>
+          <div class="clipify-fx-code-bar">
+            <div class="clipify-fx-code-group">
+              <input type="text" id="fxUnlockCodeInput" class="clipify-fx-code-input" placeholder="Enter unlock code..." autocomplete="off" spellcheck="false" />
+              <button type="button" id="btnFxUnlockCode" class="clipify-fx-enter-btn">Enter</button>
+            </div>
+            <a href="https://discord.gg/5ZBsasgryX" target="_blank" rel="noopener noreferrer" class="clipify-fx-discord-btn" title="Get community codes on Discord">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+              <span>Discord</span>
+            </a>
           </div>
         </div>
       </div>
@@ -2408,9 +3259,9 @@
             </div>
 
             <div class="model-hub-hf-cards">
-              <div class="model-hf-card" data-hf-model="Qwen/Qwen2.5-7B-Instruct">
+              <div class="model-hf-card" data-hf-model="Qwen/Qwen2.5-72B-Instruct">
                 <div class="model-hf-card-top">
-                  <span class="model-hf-card-name">Qwen 2.5 7B Instruct</span>
+                  <span class="model-hf-card-name">Qwen 2.5 72B Instruct</span>
                   <span class="model-hf-card-arrow">⚡ Connect</span>
                 </div>
                 <p class="model-hf-card-desc">Top free cloud model for fast narrative parsing and highlight
@@ -2426,9 +3277,9 @@
                   extraction.</p>
               </div>
 
-              <div class="model-hf-card" data-hf-model="mistralai/Mistral-7B-Instruct-v0.3">
+              <div class="model-hf-card" data-hf-model="meta-llama/Llama-3.1-8B-Instruct">
                 <div class="model-hf-card-top">
-                  <span class="model-hf-card-name">Mistral 7B Instruct v0.3</span>
+                  <span class="model-hf-card-name">Meta Llama 3.1 8B Instruct</span>
                   <span class="model-hf-card-arrow">⚡ Connect</span>
                 </div>
                 <p class="model-hf-card-desc">Solid instruction-tuned cloud fallback with wide context support.</p>
@@ -2541,17 +3392,18 @@
   </main>
   <script src="{{ url_for('static', filename='pipeline_status.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='review_player.js', v='4.0.12') }}"></script>
-  <script src="{{ url_for('static', filename='forest_game.js', v='4.0.12') }}"></script>
+  <script src="{{ url_for('static', filename='forest_game.js', v='6.0.17.3') }}"></script>
   <script src="{{ url_for('static', filename='updater.js', v='6.0.15.2') }}"></script>
-  <script src="{{ url_for('static', filename='model_hub.js', v='4.0.12') }}"></script>
+  <script src="{{ url_for('static', filename='model_hub.js', v='6.0.17.3') }}"></script>
   <script src="{{ url_for('static', filename='android_bridge.js', v='6.0.15.2') }}"></script>
-  <script src="{{ url_for('static', filename='app.js', v='6.0.15.10') }}"></script>
+  <script src="{{ url_for('static', filename='app.js', v='6.0.23') }}"></script>
   <script src="{{ url_for('static', filename='beta_matrix.js', v='4.0.12.3') }}"></script>
-  <script src="{{ url_for('static', filename='tour.js', v='6.0.15.5') }}"></script>
-  <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.15.9') }}"></script>
+  <script src="{{ url_for('static', filename='tour.js', v='6.0.22') }}"></script>
+  <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.21') }}"></script>
   <script src="{{ url_for('static', filename='cache_manager.js', v='4.0.12') }}"></script>
-  <script src="{{ url_for('static', filename='clippy.js', v='6.0.15.2') }}"></script>
-  <script src="{{ url_for('static', filename='trending.js', v='5.0.4') }}"></script>
+  <script src="{{ url_for('static', filename='clippy.js', v='6.0.22') }}"></script>
+  <script src="{{ url_for('static', filename='trending.js', v='6.0.20') }}"></script>
+  <script src="{{ url_for('static', filename='auto_clip.js', v='6.0.27') }}"></script>
   <script src="{{ url_for('static', filename='caption_playground.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='gpu_selector.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='pro_editor.js', v='6.0.15.2') }}"></script>

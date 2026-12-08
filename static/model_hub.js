@@ -509,6 +509,7 @@
       if (data.ok) {
         defaultModel = modelId;
         updateUI();
+        if (window.loadHealth) window.loadHealth();
         if (window.showToast) {
           window.showToast(`Selected ${modelId} as active AI model`);
         }
@@ -721,6 +722,7 @@
         });
         const mainHfSelect = document.getElementById('hfModelSelect');
         if (mainHfSelect) mainHfSelect.value = hfModel;
+        if (window.loadHealth) window.loadHealth();
         alert(`Connected to Hugging Face Cloud model:\n${hfModel}`);
       } catch (err) {
         console.warn('Failed to switch to HF model:', err);

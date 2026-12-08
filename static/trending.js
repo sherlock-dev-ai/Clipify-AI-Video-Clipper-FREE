@@ -8,6 +8,11 @@
 
   let currentPlatform = 'youtube';
   let currentQuery = '';
+  let currentRegion = 'US';
+  let currentPage = 1;
+  let accumulatedYtLive = [];
+  let accumulatedYtVideos = [];
+  let accumulatedGeneric = [];
   let searchDebounceTimer = null;
   let isLoading = false;
 
@@ -15,6 +20,11 @@
   let platformBtns = null;
   let searchInput = null;
   let refreshBtn = null;
+  let regionSelect = null;
+  let lastUpdatedEl = null;
+  let errorBannerEl = null;
+  let paginationWrap = null;
+  let loadMoreBtn = null;
   let chipBtns = null;
   let ytLiveContainer = null;
   let ytVideosContainer = null;
@@ -27,6 +37,11 @@
     platformBtns = document.querySelectorAll('.trending-tab-btn');
     searchInput = document.getElementById('trendingSearchInput');
     refreshBtn = document.getElementById('trendingRefreshBtn');
+    regionSelect = document.getElementById('trendingRegionSelect');
+    lastUpdatedEl = document.getElementById('trendingLastUpdated');
+    errorBannerEl = document.getElementById('trendingErrorBanner');
+    paginationWrap = document.getElementById('trendingPaginationWrap');
+    loadMoreBtn = document.getElementById('trendingLoadMoreBtn');
     chipBtns = document.querySelectorAll('.trending-chip-btn');
     ytLiveContainer = document.getElementById('trendingYtLiveGrid');
     ytVideosContainer = document.getElementById('trendingYtVideosGrid');
@@ -34,6 +49,9 @@
     ytViewBlock = document.getElementById('trendingYtView');
     genericViewBlock = document.getElementById('trendingGenericView');
     genericSectionTitle = document.getElementById('trendingGenericTitle');
+    if (regionSelect && regionSelect.value) {
+      currentRegion = regionSelect.value;
+    }
 
     setupEventListeners();
   }
@@ -54,7 +72,8 @@
         currentQuery = (e.target.value || '').trim();
         clearTimeout(searchDebounceTimer);
         searchDebounceTimer = setTimeout(() => {
-          fetchTrendingData();
+          currentPage = 1;
+          fetchTrendingData(false, false);
         }, 400);
       });
 
@@ -63,7 +82,8 @@
           e.preventDefault();
           clearTimeout(searchDebounceTimer);
           currentQuery = (searchInput.value || '').trim();
-          fetchTrendingData();
+          currentPage = 1;
+          fetchTrendingData(false, false);
         }
       });
     }
@@ -76,14 +96,34 @@
         const tag = chip.dataset.tag || '';
         currentQuery = tag === 'all' ? '' : tag;
         if (searchInput) searchInput.value = currentQuery;
-        fetchTrendingData();
+        currentPage = 1;
+        fetchTrendingData(false, false);
       });
     });
 
-    // 4. Refresh button
+    // 4. Region selector
+    if (regionSelect) {
+      regionSelect.addEventListener('change', () => {
+        currentRegion = regionSelect.value || 'US';
+        currentPage = 1;
+        fetchTrendingData(true, false);
+      });
+    }
+
+    // 5. Refresh button
     if (refreshBtn) {
       refreshBtn.addEventListener('click', () => {
-        fetchTrendingData(true);
+        currentPage = 1;
+        fetchTrendingData(true, false);
+      });
+    }
+
+    // 6. Load More pagination button
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener('click', () => {
+        if (isLoading) return;
+        currentPage += 1;
+        fetchTrendingData(false, true);
       });
     }
   }
@@ -110,40 +150,113 @@
       }
     }
 
-    fetchTrendingData();
+    currentPage = 1;
+    fetchTrendingData(false, false);
   }
 
-  async function fetchTrendingData(forceSpin = false) {
+  function mergeUniqueByUrl(existing, incoming) {
+    const out = Array.isArray(existing) ? [...existing] : [];
+    const seen = new Set(out.map(item => (item && (item.url || item.id)) || ''));
+    for (const item of (incoming || [])) {
+      const key = (item && (item.url || item.id)) || '';
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function updateMetaStatus(data) {
+    if (lastUpdatedEl) {
+      let timeStr = 'Just now';
+      if (data && data.last_updated) {
+        const dt = new Date(data.last_updated);
+        if (!Number.isNaN(dt.getTime())) {
+          timeStr = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+      }
+      const modeLabel = data && data.cached ? 'Cached' : 'Live';
+      const regionLabel = (data && data.region) ? ` • ${data.region}` : '';
+      lastUpdatedEl.textContent = `Last updated: ${timeStr} (${modeLabel}${regionLabel})`;
+    }
+    if (errorBannerEl) {
+      if (data && data.error) {
+        errorBannerEl.textContent = data.error;
+        errorBannerEl.style.display = 'inline-block';
+      } else {
+        errorBannerEl.textContent = '';
+        errorBannerEl.style.display = 'none';
+      }
+    }
+    if (paginationWrap) {
+      const hasNext = Boolean(data && data.next_page);
+      paginationWrap.style.display = hasNext ? 'flex' : 'none';
+    }
+  }
+
+  async function fetchTrendingData(forceSpin = false, appendMode = false) {
     if (isLoading) return;
     isLoading = true;
 
     if (refreshBtn) refreshBtn.classList.add('spinning');
-    renderSkeletons();
+    if (loadMoreBtn && appendMode) {
+      loadMoreBtn.disabled = true;
+      loadMoreBtn.textContent = 'Loading more...';
+    } else if (!appendMode) {
+      accumulatedYtLive = [];
+      accumulatedYtVideos = [];
+      accumulatedGeneric = [];
+      renderSkeletons();
+    }
 
     try {
       const refreshParam = forceSpin ? `&refresh=1&_t=${Date.now()}` : '';
-      const url = `/api/trending/${currentPlatform}?q=${encodeURIComponent(currentQuery)}${refreshParam}`;
+      const url = `/api/trending/${currentPlatform}?q=${encodeURIComponent(currentQuery)}&region=${encodeURIComponent(currentRegion)}&page=${currentPage}${refreshParam}`;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
+      const timer = setTimeout(() => controller.abort(), 15000);
       const resp = await fetch(url, { signal: controller.signal }).catch(() => null);
       clearTimeout(timer);
 
       if (resp && resp.ok) {
         const data = await resp.json();
+        updateMetaStatus(data);
         if (currentPlatform === 'youtube') {
-          renderYouTubeData(data);
+          if (appendMode) {
+            accumulatedYtLive = mergeUniqueByUrl(accumulatedYtLive, data.live_streams);
+            accumulatedYtVideos = mergeUniqueByUrl(accumulatedYtVideos, data.gameplay_videos);
+            renderYouTubeData({ live_streams: accumulatedYtLive, gameplay_videos: accumulatedYtVideos });
+          } else {
+            accumulatedYtLive = data.live_streams || [];
+            accumulatedYtVideos = data.gameplay_videos || [];
+            renderYouTubeData(data);
+          }
         } else {
-          renderGenericData(data);
+          if (appendMode) {
+            accumulatedGeneric = mergeUniqueByUrl(accumulatedGeneric, data.live_streams);
+            renderGenericData({ live_streams: accumulatedGeneric });
+          } else {
+            accumulatedGeneric = data.live_streams || [];
+            renderGenericData(data);
+          }
         }
       } else {
-        // Resilient fallback: load curated items if offline or network slow
-        renderOfflineFallback();
+        const errMsg = resp ? `HTTP ${resp.status} while fetching live ${currentPlatform} discovery.` : `Network timeout or server unreachable for ${currentPlatform}.`;
+        updateMetaStatus({ error: errMsg, cached: false, region: currentRegion, next_page: null });
+        if (!appendMode) renderErrorState(errMsg);
       }
     } catch (err) {
       console.warn('Could not load trending data:', err);
-      renderOfflineFallback();
+      const msg = err && err.name === 'AbortError'
+        ? `Live ${currentPlatform} discovery timed out. Try refreshing.`
+        : (err && err.message) || 'Could not load trending data.';
+      updateMetaStatus({ error: msg, cached: false, region: currentRegion, next_page: null });
+      if (!appendMode) renderErrorState(msg);
     } finally {
       isLoading = false;
+      if (loadMoreBtn) {
+        loadMoreBtn.disabled = false;
+        loadMoreBtn.textContent = 'Load More Trending Results';
+      }
       if (refreshBtn) {
         setTimeout(() => refreshBtn.classList.remove('spinning'), 300);
       }
@@ -209,10 +322,33 @@
   let activeHoverTimer = null;
   let activeHoverPlayer = null;
 
+  function formatPublishedTime(raw) {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{8}$/.test(str)) {
+      return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)}`;
+    }
+    const dt = new Date(str);
+    if (Number.isNaN(dt.getTime())) return str;
+    const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+    if (diffSec >= 0 && diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m ago`;
+    if (diffSec >= 0 && diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    if (diffSec >= 0 && diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+    return dt.toLocaleDateString();
+  }
+
   function renderStreamCard(stream, platform) {
     const badgeClass = platform === 'twitch' ? 'trending-badge-live-twitch' : (platform === 'kick' ? 'trending-badge-live-kick' : '');
     const pulseDotColor = platform === 'twitch' ? '#9146FF' : (platform === 'kick' ? '#22C55E' : '#ef4444');
     const vidId = stream.id || extractVideoId(stream.url);
+    const viewersBadge = stream.viewers
+      ? `<span class="trending-badge-viewers">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            ${escapeHtml(stream.viewers)}
+          </span>`
+      : '';
+    const pubLabel = formatPublishedTime(stream.published_at);
+    const subTag = [stream.game || 'Live Stream', pubLabel].filter(Boolean).join(' • ');
 
     return `
       <div class="trending-card" data-url="${escapeHtml(stream.url)}" data-is-live="true" data-platform="${escapeHtml(platform)}" data-stream-id="${escapeHtml(vidId)}" data-channel="${escapeHtml(stream.channel || '')}">
@@ -222,10 +358,7 @@
           <span class="trending-badge-live ${badgeClass}">
             <span class="trending-live-dot" style="background:${pulseDotColor};box-shadow:0 0 6px ${pulseDotColor};"></span> LIVE
           </span>
-          <span class="trending-badge-viewers">
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            ${escapeHtml(stream.viewers)}
-          </span>
+          ${viewersBadge}
         </div>
         <div class="trending-card-body">
           <h4 class="trending-card-title" title="${escapeHtml(stream.title)}">${escapeHtml(stream.title)}</h4>
@@ -233,7 +366,7 @@
             <img class="trending-creator-avatar" src="${escapeHtml(stream.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&q=80')}" alt="" onerror="this.src='https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&q=80'">
             <div class="trending-creator-info">
               <span class="trending-creator-name">${escapeHtml(stream.channel)}</span>
-              <span class="trending-game-tag">${escapeHtml(stream.game || 'Live Stream')}</span>
+              <span class="trending-game-tag">${escapeHtml(subTag)}</span>
             </div>
           </div>
           <div class="trending-card-actions">
@@ -252,23 +385,28 @@
 
   function renderVideoCard(video) {
     const vidId = video.id || extractVideoId(video.url);
+    const durationBadge = video.duration
+      ? `<span class="trending-badge-duration">${escapeHtml(video.duration)}</span>`
+      : '';
+    const viewsBadge = video.views
+      ? `<span class="trending-badge-viewers"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> ${escapeHtml(video.views)}</span>`
+      : '';
+    const pubLabel = formatPublishedTime(video.published_at);
+    const subTag = [video.game || 'Video', pubLabel].filter(Boolean).join(' • ');
     return `
       <div class="trending-card" data-url="${escapeHtml(video.url)}" data-is-live="false" data-platform="youtube" data-video-id="${escapeHtml(vidId)}" data-channel="${escapeHtml(video.channel || '')}">
         <div class="trending-thumb-wrap">
           <img class="trending-thumb-img" src="${escapeHtml(video.thumbnail)}" alt="" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=640&q=80'">
           <div class="trending-thumb-gradient"></div>
-          <span class="trending-badge-duration">${escapeHtml(video.duration || '12:00')}</span>
-          <span class="trending-badge-viewers">
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            ${escapeHtml(video.views || '1.2M')}
-          </span>
+          ${durationBadge}
+          
         </div>
         <div class="trending-card-body">
           <h4 class="trending-card-title" title="${escapeHtml(video.title)}">${escapeHtml(video.title)}</h4>
           <div class="trending-creator-row">
             <div class="trending-creator-info">
               <span class="trending-creator-name">${escapeHtml(video.channel)}</span>
-              <span class="trending-game-tag">${escapeHtml(video.game || 'Gameplay')}</span>
+              <span class="trending-game-tag">${escapeHtml(subTag)}</span>
             </div>
           </div>
           <div class="trending-card-actions">
@@ -398,166 +536,12 @@
     }
   }
 
-  const CURATED_FALLBACK_YT = {
-    live_streams: [
-      {
-        id: "yt_live_01",
-        title: "🔴 GTA 6 / Vice City Next-Gen Graphics Free Roam [Live Stream]",
-        channel: "Rockstar Gaming Live",
-        viewers: "48.2K",
-        thumbnail: "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=live_gta6_demo",
-        is_live: true,
-        game: "Grand Theft Auto VI"
-      },
-      {
-        id: "yt_live_02",
-        title: "VALORANT Champions Tour 2026 - Grand Finals Live",
-        channel: "VALORANT Champions",
-        viewers: "125.4K",
-        thumbnail: "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=live_val_finals",
-        is_live: true,
-        game: "VALORANT"
-      },
-      {
-        id: "yt_live_03",
-        title: "🔴 MINECRAFT HARDCORE 1000 DAYS LIVE STREAM",
-        channel: "Luke TheNotable Live",
-        viewers: "34.1K",
-        thumbnail: "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=live_mc_hardcore",
-        is_live: true,
-        game: "Minecraft"
-      },
-      {
-        id: "yt_live_04",
-        title: "FORTNITE CHAPTER 6 LIVE EVENT & BATTLE PASS GRIND",
-        channel: "Ninja",
-        viewers: "29.8K",
-        thumbnail: "https://images.unsplash.com/photo-1579373903781-fd5c0c30c4cd?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=live_fn_ninja",
-        is_live: true,
-        game: "Fortnite"
-      }
-    ],
-    gameplay_videos: [
-      {
-        id: "yt_vid_01",
-        title: "Unreal Engine 5.5 - Hyper-Realistic Cyberpunk City 60FPS Gameplay",
-        channel: "Digital Dreams",
-        duration: "14:28",
-        views: "2.4M",
-        thumbnail: "https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=cyberpunk_ue5_4k",
-        is_live: false,
-        game: "Cyberpunk 2077"
-      },
-      {
-        id: "yt_vid_02",
-        title: "I Survived 100 Days in The Most Dangerous GTA V Mod",
-        channel: "MrBeast Gaming",
-        duration: "18:45",
-        views: "11.2M",
-        thumbnail: "https://images.unsplash.com/photo-1538481199705-c710c4e965fc?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=gta5_100days",
-        is_live: false,
-        game: "GTA V"
-      },
-      {
-        id: "yt_vid_03",
-        title: "WORLD RECORD Speedrun in Elden Ring Shadow of the Erdtree",
-        channel: "Distortion2",
-        duration: "22:10",
-        views: "890K",
-        thumbnail: "https://images.unsplash.com/photo-1580234811497-9df7fd2f357e?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=elden_ring_record",
-        is_live: false,
-        game: "Elden Ring"
-      },
-      {
-        id: "yt_vid_04",
-        title: "CS2 - Best Impossible Clutch Moments of 2026",
-        channel: "ESL Counter-Strike",
-        duration: "11:04",
-        views: "1.7M",
-        thumbnail: "https://images.unsplash.com/photo-1560253023-3ec5d502959f?w=640&q=80",
-        url: "https://www.youtube.com/watch?v=cs2_pro_clutches",
-        is_live: false,
-        game: "Counter-Strike 2"
-      }
-    ]
-  };
-
-  const CURATED_FALLBACK_TWITCH = {
-    live_streams: [
-      {
-        id: "tw_01",
-        title: "🔴 RANK 1 RADIANT GRIND | NO LOSSES ALLOWED",
-        channel: "Tarik",
-        game: "VALORANT",
-        viewers: "42,300",
-        thumbnail: "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=640&q=80",
-        avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&q=80",
-        url: "https://twitch.tv/tarik",
-        is_live: true
-      },
-      {
-        id: "tw_02",
-        title: "JYNXZI 1V1 CHAMPION TOURNAMENT LIVE $50,000",
-        channel: "Jynxzi",
-        game: "Rainbow Six Siege",
-        viewers: "68,100",
-        thumbnail: "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=640&q=80",
-        avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&q=80",
-        url: "https://twitch.tv/jynxzi",
-        is_live: true
-      }
-    ]
-  };
-
-  const CURATED_FALLBACK_KICK = {
-    live_streams: [
-      {
-        id: "kick_01",
-        title: "DROPS | GTA VI NEXT GEN 60FPS FREE ROAM",
-        channel: "garydavid",
-        game: "Grand Theft Auto VI",
-        viewers: "14,800",
-        thumbnail: "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=640&q=80",
-        avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&q=80",
-        url: "https://kick.com/garydavid",
-        is_live: true
-      },
-      {
-        id: "kick_02",
-        title: "🔴 WARZONE HIGH ROLLER SQUAD WIPES $20K WAGER",
-        channel: "AdinRoss",
-        game: "Call of Duty: Warzone",
-        viewers: "72,400",
-        thumbnail: "https://images.unsplash.com/photo-1538481199705-c710c4e965fc?w=640&q=80",
-        avatar: "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&q=80",
-        url: "https://kick.com/adinross",
-        is_live: true
-      }
-    ]
-  };
-
-  function renderOfflineFallback() {
-    if (currentPlatform === 'youtube') {
-      renderYouTubeData(CURATED_FALLBACK_YT);
-    } else if (currentPlatform === 'twitch') {
-      renderGenericData(CURATED_FALLBACK_TWITCH);
-    } else {
-      renderGenericData(CURATED_FALLBACK_KICK);
-    }
-  }
-
-  function renderErrorState() {
+  function renderErrorState(message) {
+    const safeMsg = escapeHtml(message || 'Check your internet connection or try refreshing.');
     const errorHtml = `
       <div class="trending-empty-state" style="grid-column: 1/-1;">
-        <p style="margin-bottom:8px;color:#ffffff;font-weight:600;">Could not refresh streams right now</p>
-        <small style="color:rgba(255,255,255,0.45);">Check your internet connection or try searching again.</small>
+        <p style="margin-bottom:8px;color:#ffffff;font-weight:600;">Could not load live trending streams</p>
+        <small style="color:rgba(255,255,255,0.55);">${safeMsg}</small>
       </div>
     `;
     if (currentPlatform === 'youtube') {

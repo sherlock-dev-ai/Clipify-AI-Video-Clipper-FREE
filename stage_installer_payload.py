@@ -23,6 +23,8 @@ dirs_to_sync = [
     "templates",
     "clipify",
     "live",
+    "auto_clipping",
+    "tools",
 ]
 
 for t in targets:

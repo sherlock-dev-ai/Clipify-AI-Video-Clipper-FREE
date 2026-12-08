@@ -1353,23 +1353,29 @@ def call_huggingface_router(
     max_retries: int = 1,
 ) -> Optional[str]:
     """Call Hugging Face Free Serverless Router API."""
+    legacy_map = {
+        "Qwen/Qwen2.5-7B-Instruct": "Qwen/Qwen2.5-72B-Instruct",
+        "mistralai/Mistral-7B-Instruct-v0.3": "meta-llama/Llama-3.1-8B-Instruct",
+        "google/gemma-2-9b-it": "google/gemma-3-12b-it",
+    }
     token = os.getenv("HF_TOKEN", "").strip()
-    model = os.getenv("CLIPPEDAI_HF_MODEL", "Qwen/Qwen2.5-7B-Instruct").strip()
-    if not token:
-        try:
-            cfg_path = os.path.join(ROOT, "settings", "ai_model_config.json")
-            if os.path.exists(cfg_path):
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
+    model = os.getenv("CLIPPEDAI_HF_MODEL", "").strip()
+    try:
+        cfg_path = os.path.join(ROOT, "settings", "ai_model_config.json")
+        if os.path.exists(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+                if not token:
                     token = cfg.get("hf_token", "").strip()
-                    if cfg.get("hf_model"):
-                        model = cfg.get("hf_model").strip()
-        except Exception:
-            pass
+                if not model and cfg.get("hf_model"):
+                    model = cfg.get("hf_model").strip()
+    except Exception:
+        pass
+    model = legacy_map.get(model, model or "Qwen/Qwen2.5-72B-Instruct")
     if not token:
         return None
 
-    url = "https://router.huggingface.co/hf-inference/v1/chat/completions"
+    url = "https://router.huggingface.co/v1/chat/completions"
     payload = {
         "model": model,
         "messages": messages,
@@ -1433,9 +1439,7 @@ def call_ollama(
             ai_provider = "ollama"
 
     if ai_provider == "huggingface":
-        hf_res = call_huggingface_router(messages, task_name=task_name, timeout=timeout, max_retries=max_retries)
-        if hf_res:
-            return hf_res
+        return call_huggingface_router(messages, task_name=task_name, timeout=timeout, max_retries=max_retries)
 
     global OLLAMA_MODEL
     if not OLLAMA_MODEL or str(OLLAMA_MODEL).lower() in ("none", "null", "heuristic", "builtin"):

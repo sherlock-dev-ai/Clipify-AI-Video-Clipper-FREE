@@ -818,6 +818,7 @@
   <div class="pointer-glow" id="pointerGlow" aria-hidden="true"></div>
 
   <header class="topbar">
+    <div id="scrollProgressBar" style="position:fixed;top:0;left:0;height:2px;width:0%;background:linear-gradient(90deg,#ffffff,#a1a1aa);z-index:200;transition:width 0.08s linear;"></div>
     <nav class="nav shell">
       <a class="brand" href="#home">
         <img src="assets/icon.png" alt="Clipify AI">
@@ -826,9 +827,11 @@
       </a>
       <div class="nav-links">
         <a href="#why-clipify">Why Clipify</a>
+        <a href="#sludge-studio">Sludge Clips</a>
         <a href="#features">Features</a>
         <a href="#screenshots">Screenshots</a>
         <a href="#download">Download</a>
+        <a href="#app-preview">App Preview</a>
         <a href="#privacy">Privacy</a>
         <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE" target="_blank" rel="noopener">GitHub
           ↗</a>
@@ -1034,6 +1037,124 @@
       </div>
     </section>
 
+    <section class="section shell" id="sludge-studio">
+      <div class="section-head reveal">
+        <div>
+          <div class="eyebrow">NEW IN v6.0.30 · SPLIT-SCREEN ENGINE</div>
+          <h2>Sludge Clips 9:16 Studio.</h2>
+        </div>
+        <p>Pair any video or YouTube link with 1-hour background gameplay, AI-picked best moments, live-dragged captions, and custom text banners — rendered 100% locally.</p>
+      </div>
+      <div class="reveal" style="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(260px,340px);gap:24px;align-items:center;">
+        <div class="card" style="padding:26px;display:flex;flex-direction:column;gap:18px;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:0.72rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #27272a;background:#121216;">01 · Upload or Import YT</span>
+            <span style="font-size:0.72rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #27272a;background:#121216;">02 · 1-Hr Gameplay + AI / Trim</span>
+            <span style="font-size:0.72rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #27272a;background:#121216;">03 · Multi-Color Captions &amp; Banner</span>
+            <span style="font-size:0.72rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #27272a;background:#121216;">04 · Export 9:16 Locally</span>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <label for="siteSludgeSplit" style="font-size:0.78rem;font-weight:700;letter-spacing:0.06em;color:#a1a1aa;">SCREEN SPLIT RATIO (MAIN / GAMEPLAY)</label>
+              <span id="siteSludgeSplitVal" style="font-size:0.82rem;font-weight:800;color:#fafafa;">50% / 50%</span>
+            </div>
+            <input id="siteSludgeSplit" type="range" min="30" max="70" value="50" style="width:100%;accent-color:#ffffff;cursor:pointer;">
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="siteSludgeSwap" style="width:16px;height:16px;accent-color:#ffffff;">
+              Swap Top &amp; Bottom (Gameplay on Top)
+            </label>
+            <button type="button" id="siteSludgePlayBtn" class="btn btn-light" style="height:34px;padding:0 14px;font-size:0.78rem;">▶ Play Example Clip</button>
+          </div>
+          <div>
+            <div style="font-size:0.75rem;font-weight:700;letter-spacing:0.06em;color:#a1a1aa;margin-bottom:8px;">CAPTION DESIGN PRESET</div>
+            <div id="siteSludgeCaps" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+              <button type="button" class="btn site-cap-btn active" data-style="multicolor" style="justify-content:center;height:38px;border-color:#ffffff;background:#18181b;">Dynamic Multi-Color</button>
+              <button type="button" class="btn site-cap-btn" data-style="yellow" style="justify-content:center;height:38px;">Viral Yellow Punch</button>
+              <button type="button" class="btn site-cap-btn" data-style="lime" style="justify-content:center;height:38px;">Cyber Lime Green</button>
+              <button type="button" class="btn site-cap-btn" data-style="white" style="justify-content:center;height:38px;">Hormozi Bold White</button>
+            </div>
+          </div>
+          <div>
+            <label for="siteSludgeBannerInput" style="display:block;font-size:0.75rem;font-weight:700;letter-spacing:0.06em;color:#a1a1aa;margin-bottom:6px;">CUSTOM TEXT OVERLAY BANNER</label>
+            <input id="siteSludgeBannerInput" type="text" value="WAIT FOR THE ENDING 😭" maxlength="44" style="width:100%;height:38px;padding:0 12px;border-radius:10px;border:1px solid #27272a;background:#09090b;color:#fafafa;font-size:0.86rem;">
+          </div>
+        </div>
+
+        <div style="max-width:300px;width:100%;margin:0 auto;padding:10px;border-radius:26px;border:1px solid #2e2e36;background:linear-gradient(180deg,#18181d,#0c0c0f);box-shadow:0 24px 60px rgba(0,0,0,0.7);">
+          <div id="siteSludgePhone" style="position:relative;width:100%;aspect-ratio:9/16;border-radius:18px;overflow:hidden;background:#09090b;border:1px solid #27272a;display:flex;flex-direction:column;">
+            <video id="siteSludgeVideo" src="assets/sludge_examples/example_clip.mp4" poster="assets/sludge_examples/example_clip_poster.jpg" muted loop playsinline preload="metadata" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.9;"></video>
+            <div id="siteSludgeTopPane" style="position:relative;z-index:2;height:50%;display:flex;align-items:flex-start;justify-content:center;padding:14px 10px;border-bottom:2px dashed rgba(255,255,255,0.45);background:linear-gradient(180deg,rgba(0,0,0,0.55),transparent);transition:height 0.12s ease;">
+              <span id="siteSludgeTopTag" style="font-size:0.65rem;font-weight:800;letter-spacing:0.08em;padding:3px 8px;border-radius:999px;background:rgba(9,9,11,0.75);border:1px solid rgba(255,255,255,0.2);color:#fafafa;">MAIN CLIP · 50%</span>
+            </div>
+            <div id="siteSludgeBotPane" style="position:relative;z-index:2;height:50%;display:flex;align-items:flex-end;justify-content:center;padding:12px 10px;background:linear-gradient(0deg,rgba(0,0,0,0.6),transparent);transition:height 0.12s ease;">
+              <span id="siteSludgeBotTag" style="font-size:0.65rem;font-weight:800;letter-spacing:0.08em;padding:3px 8px;border-radius:999px;background:rgba(9,9,11,0.75);border:1px solid rgba(255,255,255,0.2);color:#a1a1aa;">1-HR GAMEPLAY · 50%</span>
+            </div>
+            <div id="siteSludgeBannerPreview" style="position:absolute;top:52px;left:12px;right:12px;z-index:4;text-align:center;background:#ffffff;color:#09090b;font-weight:800;font-size:0.78rem;padding:6px 10px;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,0.45);">WAIT FOR THE ENDING 😭</div>
+            <div id="siteSludgeCapPreview" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:5;font-weight:900;font-size:1.12rem;letter-spacing:0.02em;text-shadow:0 2px 10px #000,0 0 2px #000;white-space:nowrap;pointer-events:none;">
+              <span style="color:#4ade80;">HERE</span><span style="color:#ffffff;">GIVE</span><span style="color:#facc15;">IT</span><span style="color:#f472b6;">NOW</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <script>
+        (function(){
+          const slider = document.getElementById('siteSludgeSplit');
+          const valEl = document.getElementById('siteSludgeSplitVal');
+          const swapEl = document.getElementById('siteSludgeSwap');
+          const topPane = document.getElementById('siteSludgeTopPane');
+          const botPane = document.getElementById('siteSludgeBotPane');
+          const topTag = document.getElementById('siteSludgeTopTag');
+          const botTag = document.getElementById('siteSludgeBotTag');
+          const bannerInput = document.getElementById('siteSludgeBannerInput');
+          const bannerPrev = document.getElementById('siteSludgeBannerPreview');
+          const capPrev = document.getElementById('siteSludgeCapPreview');
+          const vid = document.getElementById('siteSludgeVideo');
+          const playBtn = document.getElementById('siteSludgePlayBtn');
+          function updateSplit(){
+            const v = Number(slider.value || 50);
+            const swapped = !!swapEl.checked;
+            topPane.style.height = v + '%';
+            botPane.style.height = (100 - v) + '%';
+            valEl.textContent = v + '% / ' + (100 - v) + '%';
+            topTag.textContent = (swapped ? '1-HR GAMEPLAY · ' : 'MAIN CLIP · ') + v + '%';
+            botTag.textContent = (swapped ? 'MAIN CLIP · ' : '1-HR GAMEPLAY · ') + (100 - v) + '%';
+          }
+          if (slider && swapEl) {
+            slider.addEventListener('input', updateSplit);
+            swapEl.addEventListener('change', updateSplit);
+          }
+          if (bannerInput && bannerPrev) {
+            bannerInput.addEventListener('input', () => {
+              const t = bannerInput.value.trim();
+              bannerPrev.style.display = t ? 'block' : 'none';
+              bannerPrev.textContent = t;
+            });
+          }
+          const styles = {
+            multicolor: '<span style="color:#4ade80;">HERE</span><span style="color:#ffffff;">GIVE</span><span style="color:#facc15;">IT</span><span style="color:#f472b6;">NOW</span>',
+            yellow: '<span style="color:#ffffff;">MAKE IT </span><span style="color:#facc15;">VIRAL</span><span style="color:#ffffff;"> TODAY</span>',
+            lime: '<span style="color:#4ade80;">100% LOCAL</span> <span style="color:#ffffff;">AI</span>',
+            white: '<span style="color:#ffffff;">CLIPPED IN </span><span style="color:#e4e4e7;text-decoration:underline;">SECONDS</span>'
+          };
+          document.querySelectorAll('.site-cap-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+              document.querySelectorAll('.site-cap-btn').forEach(b => { b.style.borderColor = '#27272a'; b.style.background = 'transparent'; });
+              btn.style.borderColor = '#ffffff'; btn.style.background = '#18181b';
+              if (capPrev) capPrev.innerHTML = styles[btn.dataset.style] || styles.multicolor;
+            });
+          });
+          if (playBtn && vid) {
+            playBtn.addEventListener('click', () => {
+              if (vid.paused) { vid.play().catch(()=>{}); playBtn.textContent = '⏸ Pause Example'; }
+              else { vid.pause(); playBtn.textContent = '▶ Play Example Clip'; }
+            });
+          }
+        })();
+      </script>
+    </section>
+
     <section class="section shell" id="screenshots">
       <div class="section-head reveal">
         <div>
@@ -1177,7 +1298,7 @@
               </div>
             </div>
             <div id="appPreviewFrameWrap" style="position:relative;width:100%;height:488px;overflow:hidden;background:#09090b;">
-              <iframe id="appPreviewIframe" src="assets/preview.html" title="Clipify AI Interactive App Preview" style="width:1360px;height:740px;border:0;display:block;background:#09090b;transform-origin:top left;" loading="lazy"></iframe>
+              <iframe id="appPreviewIframe" src="assets/preview.html" title="Clipify AI Interactive App Preview" style="width:1360px;height:740px;border:0;display:block;background:#09090b;transform-origin:top left;"></iframe>
             </div>
           </div>
           <div style="display:flex;justify-content:center;padding-top:8px;">
@@ -1251,6 +1372,49 @@
       <button type="button" class="btn btn-light" id="soonOkBtn">Got it</button>
     </div>
   </div>
+
+  <!-- Screenshot Lightbox -->
+  <div class="modal-backdrop" id="shotLightbox" role="dialog" aria-modal="true" style="z-index:120;">
+    <div class="modal-box" style="max-width:960px;width:94vw;padding:16px;">
+      <div class="modal-head" style="margin-bottom:10px;">
+        <span class="card-kicker" id="shotLightboxTitle">SCREENSHOT</span>
+        <button type="button" class="modal-close" id="shotLightboxClose">✕</button>
+      </div>
+      <img id="shotLightboxImg" src="" alt="" style="width:100%;max-height:76vh;object-fit:contain;border-radius:10px;border:1px solid #27272a;background:#09090b;">
+    </div>
+  </div>
+  <script>
+    (function(){
+      // Scroll progress bar
+      const bar = document.getElementById('scrollProgressBar');
+      window.addEventListener('scroll', () => {
+        if (!bar) return;
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        bar.style.width = max > 0 ? Math.min(100, (window.scrollY / max) * 100).toFixed(1) + '%' : '0%';
+      }, { passive: true });
+      // Screenshot lightbox
+      const lb = document.getElementById('shotLightbox');
+      const lbImg = document.getElementById('shotLightboxImg');
+      const lbTitle = document.getElementById('shotLightboxTitle');
+      const lbClose = document.getElementById('shotLightboxClose');
+      document.querySelectorAll('.shot-card').forEach(card => {
+        card.style.cursor = 'zoom-in';
+        card.addEventListener('click', () => {
+          const img = card.querySelector('img');
+          const h3 = card.querySelector('h3');
+          if (img && lb && lbImg) {
+            lbImg.src = img.src;
+            lbTitle.textContent = h3 ? h3.textContent : 'Clipify AI v6.0.30';
+            lb.classList.add('open');
+          }
+        });
+      });
+      if (lbClose && lb) {
+        lbClose.addEventListener('click', () => lb.classList.remove('open'));
+        lb.addEventListener('click', (e) => { if (e.target === lb) lb.classList.remove('open'); });
+      }
+    })();
+  </script>
 
   <script>
     (function () {

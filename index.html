@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#08080a">
+  <meta name="cb9be5af93d9a262010e2637bdee53bcfc182488" content="cb9be5af93d9a262010e2637bdee53bcfc182488" />
+  <meta name="description"
+    content="Clipify AI v6.0.30 — 100% Free Local AI Short-Form Video Studio for Windows & Android. Auto Clipping, Whole Gameplay Split-Screen, 38+ Languages, Meme SFX & Kokoro Narration.">
+  <title>Clipify AI v6.0.30 — Make more. Scroll less.</title>
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <style>
+    :root {
+      --bg: #08080a;
+      --surface: #121215;
+      --card: #18181b;
+      --border: #27272a;
+      --border-hi: #3f3f46;
+      --text: #fafafa;
+      --muted: #a1a1aa;
+      --green: #4ade80;
+      --red: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    /* Full-width layout with zero wasted side gutters */
+    .shell {
+      width: 100%;
+      padding: 0 clamp(18px, 3vw, 48px);
+      margin: 0 auto;
+    }
+
+    /* Interactive ambient background */
+    #bgDotCanvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.55;
+    }
+
+    .pointer-glow {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background: radial-gradient(620px circle at var(--px, 50%) var(--py, 20%), rgba(255, 255, 255, 0.055), transparent 55%);
+    }
+
+    header,
+    main,
+    footer {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(8, 8, 10, 0.84);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      height: 68px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 850;
+      font-size: 1.08rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      object-fit: cover;
+      border: 1px solid var(--border-hi);
+    }
+
+    .ver-pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border-hi);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .nav-links a {
+      transition: color 0.16s;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      background: var(--card);
+      color: var(--text);
+    }
+
+    .btn:hover {
+      border-color: var(--border-hi);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .btn-light {
+      background: #fafafa;
+      color: #09090b;
+      border-color: #fafafa;
+    }
+
+    .btn-light:hover {
+      background: #e4e4e7;
+      border-color: #e4e4e7;
+    }
+
+    .btn-lg {
+      height: 48px;
+      padding: 0 24px;
+      font-size: 0.94rem;
+      border-radius: 12px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 56px 0 54px;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: clamp(24px, 4vw, 56px);
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+
+    @keyframes pulseDot {
+
+      0%,
+      100% {
+        box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6);
+      }
+
+      50% {
+        box-shadow: 0 0 0 7px rgba(74, 222, 128, 0);
+      }
+    }
+
+    .hero h1 {
+      font-size: clamp(2.5rem, 5vw, 4.2rem);
+      font-weight: 900;
+      line-height: 1.03;
+      letter-spacing: -0.035em;
+      margin-bottom: 16px;
+      min-height: 2.15em;
+    }
+
+    .hero h1 .muted {
+      color: var(--muted);
+    }
+
+    .cursor-bar {
+      display: inline-block;
+      width: 3px;
+      height: 0.88em;
+      background: #fafafa;
+      vertical-align: -0.08em;
+      margin-left: 4px;
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      50% {
+        opacity: 0;
+      }
+    }
+
+    .hero-lede {
+      color: var(--muted);
+      font-size: 1.06rem;
+      max-width: 60ch;
+      margin-bottom: 24px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .platform-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .plat-pill {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .plat-pill strong {
+      color: var(--text);
+    }
+
+    .hero-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+      transition: transform 0.35s ease, border-color 0.25s ease;
+    }
+
+    .hero-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-hi);
+    }
+
+    .hero-card img {
+      width: 100%;
+      border-radius: 12px;
+      display: block;
+      border: 1px solid var(--border);
+    }
+
+    .hero-card-cap {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+
+    /* Marquee */
+    .marquee {
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 13px 0;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .marquee-track {
+      display: inline-flex;
+      gap: 24px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      animation: marquee 26s linear infinite;
+    }
+
+    @keyframes marquee {
+      0% {
+        transform: translateX(0);
+      }
+
+      100% {
+        transform: translateX(-50%);
+      }
+    }
+
+    /* Sections & Reveal Animations */
+    .section {
+      padding: 68px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-head {
+      margin-bottom: 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .section-head h2 {
+      font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+      font-weight: 850;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+    }
+
+    .section-head p {
+      color: var(--muted);
+      max-width: 56ch;
+      font-size: 0.96rem;
+    }
+
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .reveal.in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Grids & Cards */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.2s, transform 0.22s, box-shadow 0.22s;
+    }
+
+    .card:hover {
+      border-color: var(--border-hi);
+      transform: translateY(-3px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .card-kicker {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .beta-tag {
+      font-size: 0.65rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #27272a;
+      color: #fafafa;
+      border: 1px solid #3f3f46;
+    }
+
+    .card h3 {
+      font-size: 1.08rem;
+      font-weight: 750;
+    }
+
+    .card p {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    /* Why Clipify Is The Best Comparison Table */
+    .compare-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      margin-top: 22px;
+    }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      text-align: left;
+    }
+
+    .compare-table th,
+    .compare-table td {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .compare-table th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .compare-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .yes {
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .no {
+      color: var(--muted);
+    }
+
+    /* Screenshots */
+    .shot-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      transition: border-color 0.2s, transform 0.22s;
+    }
+
+    .shot-card:hover {
+      border-color: var(--border-hi);
+      transform: translateY(-3px);
+    }
+
+    .shot-media {
+      background: #09090b;
+      height: 240px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .shot-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top;
+      display: block;
+      transition: transform 0.35s ease;
+    }
+
+    .shot-media.portrait img {
+      object-fit: contain;
+      padding: 8px;
+    }
+
+    .shot-card:hover .shot-media img {
+      transform: scale(1.03);
+    }
+
+    .shot-body {
+      padding: 14px 16px;
+    }
+
+    .shot-body h3 {
+      font-size: 0.96rem;
+      font-weight: 750;
+      margin-bottom: 4px;
+    }
+
+    .shot-body p {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    /* Download Grid */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .dl-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+
+    .dl-card:hover {
+      border-color: var(--border-hi);
+      transform: translateY(-2px);
+    }
+
+    .dl-card.soon {
+      opacity: 0.84;
+    }
+
+    .dl-card h3 {
+      font-size: 1.05rem;
+      font-weight: 800;
+    }
+
+    .dl-card p {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(12px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+      animation: fadeIn 0.18s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 470px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .modal-close {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 1rem;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      height: 34px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: #fafafa;
+      color: #09090b;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .input {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 0.86rem;
+      outline: none;
+      width: 100%;
+    }
+
+    .input:focus {
+      border-color: #fafafa;
+    }
+
+    .warn-box {
+      background: rgba(250, 204, 21, 0.08);
+      border: 1px solid rgba(250, 204, 21, 0.28);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.78rem;
+      color: #fde68a;
+      line-height: 1.45;
+    }
+
+    .suggest-box {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--border-hi);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+    }
+
+    .suggest-box.show {
+      display: flex;
+    }
+
+    .suggest-box code {
+      color: var(--green);
+      font-weight: 700;
+      word-break: break-all;
+    }
+
+    .rules {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .rule.ok {
+      color: var(--green);
+    }
+
+    .rule.bad {
+      color: var(--red);
+    }
+
+    .msg {
+      font-size: 0.8rem;
+      min-height: 18px;
+    }
+
+    .acct-badge-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    footer {
+      padding: 36px 0;
+      color: var(--muted);
+      font-size: 0.82rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    @media (max-width: 1050px) {
+      .hero {
+        grid-template-columns: 1fr;
+      }
+
+      .grid-3,
+      .grid-4,
+      .shot-grid,
+      .dl-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 680px) {
+
+      .grid-3,
+      .grid-4,
+      .shot-grid,
+      .dl-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="bgDotCanvas" aria-hidden="true"></canvas>
+  <div class="pointer-glow" id="pointerGlow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <nav class="nav shell">
+      <a class="brand" href="#home">
+        <img src="assets/icon.png" alt="Clipify AI">
+        <span>Clipify AI</span>
+        <span class="ver-pill">v6.0.30</span>
+      </a>
+      <div class="nav-links">
+        <a href="#why-clipify">Why Clipify</a>
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#download">Download</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE" target="_blank" rel="noopener">GitHub
+          ↗</a>
+        <a href="https://discord.gg/rtzXTuC42R" target="_blank" rel="noopener">Discord ↗</a>
+      </div>
+      <div class="nav-actions" style="display:flex;align-items:center;gap:8px;">
+        <button type="button" class="btn" data-clipify-tokens-btn style="height:36px;padding:0 12px;gap:7px;">
+          <img src="assets/token.jpg" alt="Token" width="16" height="16" style="border-radius:50%;object-fit:cover;">
+          <span data-clipify-token-label>Tokens</span>
+        </button>
+        <button type="button" class="btn btn-light" id="navLoginBtn">Sign In</button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero shell" id="home">
+      <div>
+        <div class="eyebrow"><span class="live-dot"></span> LOCAL AI SHORT-FORM STUDIO · v6.0.30</div>
+        <h1>Your ideas.<br><span id="heroTypePhrase">Cut to the good part.</span><span class="cursor-bar"></span></h1>
+        <p class="hero-lede">
+          Discover trending streams &amp; videos, extract viral moments with WhisperX + Qwen/HuggingFace, render
+          whole-gameplay split-screens, add captions in 38+ languages &amp; meme SFX, and auto-publish to YouTube,
+          Instagram, Twitch &amp; TikTok.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-light btn-lg" href="#download">Download v6.0.30 ↓</a>
+          <a class="btn btn-lg" href="#why-clipify">Why Clipify AI? ↘</a>
+          <a class="btn btn-lg" href="https://discord.gg/rtzXTuC42R" target="_blank" rel="noopener">Join Discord ↗</a>
+        </div>
+        <div class="platform-badges">
+          <span class="plat-pill"><strong>Windows 10/11</strong> · Setup 6.0.30</span>
+          <span class="plat-pill"><strong>Android</strong> · APK v6.0.30</span>
+          <span class="plat-pill">macOS · Coming Soon</span>
+          <span class="plat-pill">iOS · Coming Soon</span>
+        </div>
+      </div>
+      <div class="hero-card">
+        <img src="assets/v623_create_studio.jpg" alt="Clipify AI v6.0.30 Create Studio">
+        <div class="hero-card-cap">
+          <span>Clipify AI v6.0.30 · Create Studio</span>
+          <span>100% Free · Zero Watermarks</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <span>100% FREE FOREVER</span><span>•</span><span>AUTO CLIPPING BETA</span><span>•</span><span>YOUTUBE ·
+          INSTAGRAM · TWITCH · TIKTOK</span><span>•</span>
+        <span>WHOLE GAMEPLAY NO-CROP</span><span>•</span><span>38+ SPEECH LANGUAGES</span><span>•</span><span>MEME SFX
+          TIMELINE</span><span>•</span><span>ANDROID MEDIA3 APP</span><span>•</span>
+        <span>100% FREE FOREVER</span><span>•</span><span>AUTO CLIPPING BETA</span><span>•</span><span>YOUTUBE ·
+          INSTAGRAM · TWITCH · TIKTOK</span><span>•</span>
+        <span>WHOLE GAMEPLAY NO-CROP</span><span>•</span><span>38+ SPEECH LANGUAGES</span><span>•</span><span>MEME SFX
+          TIMELINE</span><span>•</span><span>ANDROID MEDIA3 APP</span><span>•</span>
+      </div>
+    </div>
+
+    <!-- WHY CLIPIFY IS THE BEST -->
+    <section class="section shell" id="why-clipify">
+      <div class="section-head reveal">
+        <div>
+          <div class="eyebrow">WHY CLIPIFY AI IS THE BEST</div>
+          <h2>Built for creators. Zero paywalls. Full control.</h2>
+        </div>
+        <p>Everything cloud clipping tools lock behind $29–$99/month subscriptions runs locally on your own Windows PC
+          or Android phone for free.</p>
+      </div>
+
+      <div class="grid-4">
+        <article class="card reveal">
+          <div class="card-kicker">01 / COST</div>
+          <h3>100% Free Forever</h3>
+          <p>No monthly credits, no export caps, no forced Clipify watermark, and unlimited 1080p &amp; 4K renders.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">02 / PRIVACY</div>
+          <h3>Local AI + Cloud Option</h3>
+          <p>Run WhisperX + ClipsAI + Ollama/Qwen offline on your GPU, or use Hugging Face cloud inference without
+            needing a GPU.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">03 / AUTOMATION</div>
+          <h3>4-Platform Auto Clipping</h3>
+          <p>Monitors trending videos &amp; livestreams, cuts clips, applies branding, and publishes to YouTube,
+            Instagram, Twitch &amp; TikTok.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">04 / QUALITY</div>
+          <h3>Zero Camera Flicker</h3>
+          <p>EMA + deadzone tracking keeps facecams rock-steady, with Whole Gameplay (No Crop) and Top/Bottom panel
+            swap.</p>
+        </article>
+      </div>
+
+      <div class="compare-wrap reveal">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>Clipify AI v6.0.30</th>
+              <th>Typical Cloud Clippers</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Price &amp; Monthly Credit Limits</td>
+              <td class="yes">✓ 100% Free · Unlimited Clips</td>
+              <td class="no">$19–$99/mo · Minute Caps</td>
+            </tr>
+            <tr>
+              <td>Forced Watermark on Free Tier</td>
+              <td class="yes">✓ Zero Forced Watermark</td>
+              <td class="no">Watermark Locked</td>
+            </tr>
+            <tr>
+              <td>Offline Local AI (WhisperX + Ollama/Qwen)</td>
+              <td class="yes">✓ Full Local Execution</td>
+              <td class="no">Cloud Upload Required</td>
+            </tr>
+            <tr>
+              <td>Whole Gameplay (No Crop) + Top/Bottom Swap</td>
+              <td class="yes">✓ Windows &amp; Android</td>
+              <td class="no">Fixed Center Crop</td>
+            </tr>
+            <tr>
+              <td>38+ Searchable Languages + Caption Preference</td>
+              <td class="yes">✓ Separate Speech &amp; Caption Output</td>
+              <td class="no">Limited Presets</td>
+            </tr>
+            <tr>
+              <td>Meme SFX Timeline + Drag-and-Drop Editor</td>
+              <td class="yes">✓ Built-In &amp; Custom Audio</td>
+              <td class="no">Basic Trim Only</td>
+            </tr>
+            <tr>
+              <td>Auto Clipping BETA (YT, IG, Twitch, TikTok)</td>
+              <td class="yes">✓ Scheduled + Live Console</td>
+              <td class="no">Manual Export Only</td>
+            </tr>
+            <tr>
+              <td>Native Android Media3 App + PC Bridge</td>
+              <td class="yes">✓ Included Free (.APK)</td>
+              <td class="no">Web Only / Extra Cost</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section shell" id="features">
+      <div class="section-head reveal">
+        <div>
+          <div class="eyebrow">COMPLETE FEATURE SUITE · v6.0.30</div>
+          <h2>Every workflow in one workspace.</h2>
+        </div>
+        <p>From automated trending discovery to frame-accurate pro editing and AI narration.</p>
+      </div>
+      <div class="grid-3">
+        <article class="card reveal" id="sludgeclips">
+          <div class="card-kicker">00 / NEW IN v6.0.30</div>
+          <h3>Sludge Clips 9:16 Studio</h3>
+          <p>Pair your best moments or YouTube imports with 1-hour background gameplay, visual Start/End frame trimming,
+            8 caption designs, drag-to-resize preview, custom text banners, and project re-editing.</p>
+        </article>
+        <article class="card reveal" id="autoclipping">
+          <div class="card-kicker">01 / AUTOMATION <span class="beta-tag">BETA</span></div>
+          <h3>Auto Clipping &amp; Multi-Publish</h3>
+          <p>Discovers trending videos &amp; livestreams, cuts peak moments, burns watermarks &amp; split-screen, and
+            auto-publishes to YouTube Shorts, Instagram Reels, Twitch &amp; TikTok on schedule.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">02 / FRAMING</div>
+          <h3>Whole Gameplay + Camera Stability</h3>
+          <p>Toggle Show Whole Gameplay (No Crop) to preserve 16:9 HUDs, swap Streamer/Gameplay panels top-or-bottom,
+            and keep webcam framing smooth with EMA + deadzone tracking.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">03 / LANGUAGES</div>
+          <h3>38+ Speech &amp; Caption Preferences</h3>
+          <p>Searchable Speech Detection (Dutch, German, Hindi/Hinglish, Spanish, French, Japanese, Arabic &amp; 31+
+            more) paired with Caption Output Language defaulting to English.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">04 / PRO EDITOR</div>
+          <h3>Meme SFX &amp; Drag-and-Drop Overlays</h3>
+          <p>Preview, upload, and mix built-in meme sound effects at exact playhead timestamps alongside live caption
+            editing, color grading, watermarks, and fast MP4 export.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">05 / COMMUNITY <span class="beta-tag">BETA</span></div>
+          <h3>Promote Clips &amp; Forest Runner</h3>
+          <p>Share YouTube Shorts, Reels, TikToks, and Twitch clips with beta testers (like, comment, 60s auto-refresh)
+            and keep Forest Runner scores &amp; 21 companions saved across updates.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-kicker">06 / ANDROID</div>
+          <h3>On-Device Mobile Studio</h3>
+          <p>Native Media3 9:16 &amp; split-screen rendering on Android, Auto Clip &amp; Promote BETA tabs, plus
+            optional USB/LAN connection to your PC's Ollama AI &amp; GPU.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section shell" id="screenshots">
+      <div class="section-head reveal">
+        <div>
+          <div class="eyebrow">REAL SCREENSHOTS · v6.0.30</div>
+          <h2>Inside Windows &amp; Android.</h2>
+        </div>
+        <p>Actual captures from Clipify AI v6.0.30 across Windows Desktop and the Android Mobile App.</p>
+      </div>
+      <div class="shot-grid">
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v630_sludge_studio.png" alt="Sludge Clips Studio"></div>
+          <div class="shot-body">
+            <h3>Sludge Clips Studio (v6.0.30)</h3>
+            <p>1-hour gameplay trimmer, YouTube &amp; previously imported video picker, 8 caption styles, and live 9:16 drag preview.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v630_editor_pro.png" alt="Pro Video Editor"></div>
+          <div class="shot-body">
+            <h3>Unified Pro &amp; Review Editor</h3>
+            <p>Visual screen cropper, timeline trimming, meme SFX, Export to Create &amp; Export to Sludge, and caption editing.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v623_auto_clipping.jpg" alt="Auto Clipping BETA"></div>
+          <div class="shot-body">
+            <h3>Auto Clipping BETA</h3>
+            <p>Category discovery, custom schedule, live SSE console, and YouTube / Instagram / Twitch / TikTok
+              publishing.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v6_pro_editor.jpg" alt="Pro Video Editor"></div>
+          <div class="shot-body">
+            <h3>Pro Editor &amp; Meme SFX</h3>
+            <p>Interactive caption &amp; watermark placement, color grading, and timestamped meme sound effects.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v6_trending.jpg" alt="Trending Live Discovery"></div>
+          <div class="shot-body">
+            <h3>Live Trending Discovery</h3>
+            <p>Real-time YouTube, Twitch &amp; Kick streams and trending gameplay with one-click clip import.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v6_narrate.jpg" alt="Narrate Studio"></div>
+          <div class="shot-body">
+            <h3>AI Narration Studio</h3>
+            <p>Generate scripts, synthesize Kokoro neural voices, and compose 9:16 captioned shorts.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media portrait"><img src="assets/mobile_app_v623.png" alt="Clipify AI Android App"></div>
+          <div class="shot-body">
+            <h3>Android Mobile App (v6.0.30)</h3>
+            <p>On-device Media3 rendering, Auto Clip &amp; Promote BETA tabs, and PC Ollama bridge.</p>
+          </div>
+        </article>
+        <article class="shot-card reveal">
+          <div class="shot-media"><img src="assets/v623_forest_runner.jpg" alt="Forest Runner & Companions"></div>
+          <div class="shot-body">
+            <h3>Forest Runner &amp; Companions</h3>
+            <p>Unlock 21 pixel companions &amp; 22 pointer FX with persistent score saving across updates.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section shell" id="download">
+      <div class="section-head reveal">
+        <div>
+          <div class="eyebrow">GET CLIPIFY AI v6.0.30</div>
+          <h2>Download for your platform.</h2>
+        </div>
+        <p>100% free, no subscriptions, no watermarks.</p>
+      </div>
+      <div class="dl-grid">
+        <div class="dl-card reveal">
+          <div>
+            <div class="card-kicker">WINDOWS 10 / 11</div>
+            <h3>Windows Installer</h3>
+            <p>Full desktop studio with WhisperX, Ollama / Hugging Face, Auto Clipping BETA &amp; in-place updater.</p>
+          </div>
+          <a class="btn btn-light"
+            href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.30/Clipify.AI.Setup.6.0.30.exe"
+            target="_blank" rel="noopener">Download .EXE ↓</a>
+        </div>
+        <div class="dl-card reveal">
+          <div>
+            <div class="card-kicker">ANDROID 8.0+</div>
+            <h3>Android APK</h3>
+            <p>On-device Media3 clipping, Gaming split-screen, Auto Clip BETA, Promote BETA &amp; PC bridge.</p>
+          </div>
+          <a class="btn btn-light"
+            href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.30/Clipify.AI.v6.0.30.apk"
+            target="_blank" rel="noopener">Download .APK ↓</a>
+        </div>
+        <div class="dl-card reveal">
+          <div>
+            <div class="card-kicker">APPLE SILICON / INTEL · MAC BETA 0.01</div>
+            <h3>macOS (.DMG)</h3>
+            <p>Universal macOS build with full v6.0.30 desktop studio, Sludge Clips, Pro Editor &amp; local AI.</p>
+          </div>
+          <a class="btn btn-light"
+            href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v6.0.30/Clipify.AI.mac.beta.0.01.dmg"
+            target="_blank" rel="noopener">Download .DMG ↓</a>
+        </div>
+        <div class="dl-card soon reveal">
+          <div>
+            <div class="card-kicker">IPHONE &amp; IPAD</div>
+            <h3>iOS</h3>
+            <p>Native iOS companion &amp; mobile clipper is currently in development.</p>
+          </div>
+          <button type="button" class="btn soon-btn" data-platform="iOS">Coming Soon</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell section reveal" id="app-preview">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">LIVE INTERACTIVE UI</span>
+          <h2>App Preview</h2>
+        </div>
+        <p class="section-sub">Explore the actual Clipify AI v6.0.30 interface right in your browser — switch tabs, test toggles, and watch the desktop animal companion follow your cursor.</p>
+      </div>
+      <div style="border:1px solid #27272a;border-radius:18px;overflow:hidden;background:#09090b;box-shadow:0 24px 70px rgba(0,0,0,0.65);">
+        <div style="height:38px;padding:0 14px;background:#121215;border-bottom:1px solid #27272a;display:flex;align-items:center;justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:7px;">
+            <span style="width:11px;height:11px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
+            <span style="width:11px;height:11px;border-radius:50%;background:#facc15;display:inline-block;"></span>
+            <span style="width:11px;height:11px;border-radius:50%;background:#4ade80;display:inline-block;"></span>
+            <span style="margin-left:8px;font-size:0.75rem;font-weight:700;color:#a1a1aa;">Clipify AI v6.0.30 — Interactive App Preview</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" id="previewScrollModeBtn" style="font-size:0.68rem;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid #27272a;background:#18181b;color:#fafafa;cursor:pointer;" title="Toggle between scrolling the page or interacting inside the preview">Lock Preview Scroll: OFF</button>
+            <button type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="font-size:0.68rem;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid #3f3f46;background:#ffffff;color:#09090b;cursor:pointer;">↑ Back to Top</button>
+          </div>
+        </div>
+        <div id="appPreviewFrameWrap" style="position:relative;">
+          <iframe id="appPreviewIframe" src="assets/preview.html" title="Clipify AI Interactive App Preview" style="width:100%;height:clamp(500px,68vh,700px);border:0;display:block;background:#09090b;" loading="lazy"></iframe>
+        </div>
+      </div>
+      <script>
+        (function(){
+          const btn = document.getElementById('previewScrollModeBtn');
+          const ifr = document.getElementById('appPreviewIframe');
+          if (!btn || !ifr) return;
+          let locked = false;
+          btn.addEventListener('click', () => {
+            locked = !locked;
+            ifr.style.pointerEvents = locked ? 'none' : 'auto';
+            btn.textContent = locked ? 'Page Scroll Mode: ON (Click to Interact)' : 'Lock Preview Scroll: OFF';
+            btn.style.background = locked ? '#ffffff' : '#18181b';
+            btn.style.color = locked ? '#09090b' : '#fafafa';
+          });
+        })();
+      </script>
+    </section>
+
+    <section class="section shell" id="privacy" style="padding:56px 0;border-bottom:1px solid var(--border);position:relative;z-index:1;">
+      <div class="card reveal" style="display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:24px 28px;">
+        <div style="flex:1;min-width:260px;">
+          <div class="card-kicker">PRIVACY &amp; TRANSPARENCY</div>
+          <h3 style="margin:6px 0 6px;">Privacy Policy — Clipify AI: Free Clipping Tool</h3>
+          <p style="margin:0;">Videos, audio, and 9:16 renders are processed locally on your device. Read or download our full privacy policy covering permissions, optional account sync, and sponsored ads.</p>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a class="btn btn-light" href="privacy-policy.html" target="_blank" rel="noopener">Read Privacy Policy ↗</a>
+          <a class="btn" href="privacy-policy.html" download="privacy-policy.html">Download HTML ↓</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="shell">
+    <span>Clipify AI v6.0.30 · Free &amp; Local AI Short-Form Video Studio</span>
+    <span><a href="privacy-policy.html">Privacy Policy</a> · <a href="privacy-policy.html" download="privacy-policy.html">Download Privacy</a> · <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE" target="_blank"
+        rel="noopener">GitHub</a> · <a href="https://discord.gg/rtzXTuC42R" target="_blank"
+        rel="noopener">Discord</a></span>
+  </footer>
+
+  <!-- Auth / Account Modal is injected by assets/account_tokens.js -->
+
+  <!-- Coming Soon Dialog -->
+  <div class="modal-backdrop" id="soonModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:380px;text-align:center;">
+      <div class="modal-head">
+        <span class="card-kicker" id="soonKicker">PLATFORM</span>
+        <button type="button" class="modal-close" id="soonCloseBtn">✕</button>
+      </div>
+      <h3 id="soonTitle">Coming Soon</h3>
+      <p style="font-size:0.86rem;color:var(--muted);" id="soonDesc">This release is currently in development.</p>
+      <button type="button" class="btn btn-light" id="soonOkBtn">Got it</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Interactive ambient dot-grid canvas + pointer glow
+      const canvas = document.getElementById('bgDotCanvas');
+      const glow = document.getElementById('pointerGlow');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        let w = 0, h = 0, mx = -999, my = -999;
+        const resize = () => {
+          w = canvas.width = window.innerWidth;
+          h = canvas.height = window.innerHeight;
+        };
+        resize();
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', (e) => {
+          mx = e.clientX; my = e.clientY;
+          if (glow) {
+            glow.style.setProperty('--px', mx + 'px');
+            glow.style.setProperty('--py', my + 'px');
+          }
+        });
+        function drawDots() {
+          ctx.clearRect(0, 0, w, h);
+          const gap = 34;
+          for (let x = gap / 2; x < w; x += gap) {
+            for (let y = gap / 2; y < h; y += gap) {
+              const d = Math.hypot(x - mx, y - my);
+              const boost = d < 140 ? (1 - d / 140) * 0.45 : 0;
+              ctx.fillStyle = `rgba(255,255,255,${0.08 + boost})`;
+              ctx.fillRect(x, y, 1.5, 1.5);
+            }
+          }
+          requestAnimationFrame(drawDots);
+        }
+        drawDots();
+      }
+
+      // Typewriter cycling hero headline
+      const phrases = ['Cut to the good part.', 'Clip while you sleep.', 'Publish everywhere.'];
+      const typeEl = document.getElementById('heroTypePhrase');
+      if (typeEl) {
+        let pIdx = 0, cIdx = phrases[0].length, deleting = true;
+        setTimeout(() => {
+          setInterval(() => {
+            const cur = phrases[pIdx];
+            if (deleting) {
+              cIdx--;
+              typeEl.textContent = cur.slice(0, Math.max(0, cIdx));
+              if (cIdx <= 0) { deleting = false; pIdx = (pIdx + 1) % phrases.length; }
+            } else {
+              cIdx++;
+              typeEl.textContent = phrases[pIdx].slice(0, cIdx);
+              if (cIdx >= phrases[pIdx].length) { deleting = true; }
+            }
+          }, 75);
+        }, 1600);
+      }
+
+      // Scroll reveal observer
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((en, idx) => {
+          if (en.isIntersecting) {
+            setTimeout(() => en.target.classList.add('in'), Math.min(idx, 5) * 45);
+            io.unobserve(en.target);
+          }
+        });
+      }, { threshold: 0.08 });
+      document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+
+      // Coming Soon Modal
+      const $ = (id) => document.getElementById(id);
+      const soonModal = $('soonModal');
+      document.querySelectorAll('.soon-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const plat = btn.dataset.platform || 'Platform';
+          $('soonKicker').textContent = `${plat.toUpperCase()} EDITION`;
+          $('soonTitle').textContent = `${plat} — Coming Soon`;
+          $('soonDesc').textContent = `Clipify AI for ${plat} is currently under active development. Windows & Android v6.0.30 are available now.`;
+          soonModal.classList.add('open');
+        });
+      });
+      $('soonCloseBtn').addEventListener('click', () => soonModal.classList.remove('open'));
+      $('soonOkBtn').addEventListener('click', () => soonModal.classList.remove('open'));
+    })();
+  </script>
+  <script src="assets/account_tokens.js"></script>
+</body>
+
+</html>

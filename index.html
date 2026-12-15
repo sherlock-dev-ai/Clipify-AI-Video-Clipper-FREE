@@ -1153,44 +1153,64 @@
       </div>
     </section>
 
-    <section class="shell section reveal" id="app-preview">
-      <div class="section-head">
+    <section class="shell section reveal" id="app-preview" style="padding:48px 0;">
+      <div class="section-head" style="margin-bottom:22px;">
         <div>
           <span class="eyebrow">LIVE INTERACTIVE UI</span>
           <h2>App Preview</h2>
         </div>
-        <p class="section-sub">Explore the actual Clipify AI v6.0.30 interface right in your browser — switch tabs, test toggles, and watch the desktop animal companion follow your cursor.</p>
+        <p class="section-sub">Try the interactive Clipify AI v6.0.30 desktop studio right inside this PC window — switch tabs, test toggles, and watch the companion follow your cursor.</p>
       </div>
-      <div style="border:1px solid #27272a;border-radius:18px;overflow:hidden;background:#09090b;box-shadow:0 24px 70px rgba(0,0,0,0.65);">
-        <div style="height:38px;padding:0 14px;background:#121215;border-bottom:1px solid #27272a;display:flex;align-items:center;justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:7px;">
-            <span style="width:11px;height:11px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
-            <span style="width:11px;height:11px;border-radius:50%;background:#facc15;display:inline-block;"></span>
-            <span style="width:11px;height:11px;border-radius:50%;background:#4ade80;display:inline-block;"></span>
-            <span style="margin-left:8px;font-size:0.75rem;font-weight:700;color:#a1a1aa;">Clipify AI v6.0.30 — Interactive App Preview</span>
+      <div style="max-width:920px;margin:0 auto;">
+        <div style="padding:10px 10px 12px;border-radius:18px;border:1px solid #2e2e36;background:linear-gradient(180deg,#1a1a20 0%,#0d0d10 100%);box-shadow:0 28px 80px rgba(0,0,0,0.72);">
+          <div style="border:1px solid #27272a;border-radius:10px;overflow:hidden;background:#09090b;">
+            <div style="height:34px;padding:0 12px;background:#121216;border-bottom:1px solid #27272a;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="width:10px;height:10px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
+                <span style="width:10px;height:10px;border-radius:50%;background:#facc15;display:inline-block;"></span>
+                <span style="width:10px;height:10px;border-radius:50%;background:#4ade80;display:inline-block;"></span>
+                <span style="margin-left:6px;font-size:0.72rem;font-weight:700;color:#a1a1aa;white-space:nowrap;">Clipify AI v6.0.30 — PC Studio</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" id="previewScrollModeBtn" style="font-size:0.65rem;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid #27272a;background:#18181b;color:#fafafa;cursor:pointer;" title="Toggle between scrolling the page or interacting inside the preview">Scroll Page: OFF</button>
+                <button type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="font-size:0.65rem;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid #3f3f46;background:#ffffff;color:#09090b;cursor:pointer;">↑ Top</button>
+              </div>
+            </div>
+            <div id="appPreviewFrameWrap" style="position:relative;width:100%;height:488px;overflow:hidden;background:#09090b;">
+              <iframe id="appPreviewIframe" src="assets/preview.html" title="Clipify AI Interactive App Preview" style="width:1360px;height:740px;border:0;display:block;background:#09090b;transform-origin:top left;" loading="lazy"></iframe>
+            </div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <button type="button" id="previewScrollModeBtn" style="font-size:0.68rem;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid #27272a;background:#18181b;color:#fafafa;cursor:pointer;" title="Toggle between scrolling the page or interacting inside the preview">Lock Preview Scroll: OFF</button>
-            <button type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="font-size:0.68rem;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid #3f3f46;background:#ffffff;color:#09090b;cursor:pointer;">↑ Back to Top</button>
+          <div style="display:flex;justify-content:center;padding-top:8px;">
+            <span style="width:6px;height:6px;border-radius:50%;background:#27272a;display:inline-block;"></span>
           </div>
         </div>
-        <div id="appPreviewFrameWrap" style="position:relative;">
-          <iframe id="appPreviewIframe" src="assets/preview.html" title="Clipify AI Interactive App Preview" style="width:100%;height:clamp(500px,68vh,700px);border:0;display:block;background:#09090b;" loading="lazy"></iframe>
-        </div>
+        <div style="width:110px;height:18px;margin:0 auto;background:linear-gradient(180deg,#232329 0%,#121216 100%);border-left:1px solid #2e2e36;border-right:1px solid #2e2e36;"></div>
+        <div style="width:210px;height:7px;margin:0 auto;background:#1d1d22;border:1px solid #2e2e36;border-radius:999px;box-shadow:0 8px 20px rgba(0,0,0,0.5);"></div>
       </div>
       <script>
         (function(){
           const btn = document.getElementById('previewScrollModeBtn');
+          const wrap = document.getElementById('appPreviewFrameWrap');
           const ifr = document.getElementById('appPreviewIframe');
-          if (!btn || !ifr) return;
-          let locked = false;
-          btn.addEventListener('click', () => {
-            locked = !locked;
-            ifr.style.pointerEvents = locked ? 'none' : 'auto';
-            btn.textContent = locked ? 'Page Scroll Mode: ON (Click to Interact)' : 'Lock Preview Scroll: OFF';
-            btn.style.background = locked ? '#ffffff' : '#18181b';
-            btn.style.color = locked ? '#09090b' : '#fafafa';
-          });
+          if (!wrap || !ifr) return;
+          function fitPreview(){
+            const w = wrap.clientWidth || 898;
+            const scale = Math.min(1, w / 1360);
+            ifr.style.transform = 'scale(' + scale.toFixed(4) + ')';
+            wrap.style.height = Math.round(740 * scale) + 'px';
+          }
+          fitPreview();
+          window.addEventListener('resize', fitPreview);
+          if (btn) {
+            let locked = false;
+            btn.addEventListener('click', () => {
+              locked = !locked;
+              ifr.style.pointerEvents = locked ? 'none' : 'auto';
+              btn.textContent = locked ? 'Scroll Page: ON' : 'Scroll Page: OFF';
+              btn.style.background = locked ? '#ffffff' : '#18181b';
+              btn.style.color = locked ? '#09090b' : '#fafafa';
+            });
+          }
         })();
       </script>
     </section>

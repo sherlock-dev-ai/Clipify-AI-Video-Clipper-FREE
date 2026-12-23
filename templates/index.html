@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Clipify AI</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='icon.png', v='4.0.12') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6.0.22') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6.0.52') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='studio.css', v='6.0.15.5') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='model_hub.css', v='4.0.12') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='6.0.22') }}">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='caption_playground.css', v='6.0.15.4') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='pro_editor.css', v='6.0.14') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='auto_clip.css', v='6.0.27') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='sludge.css', v='6.0.23.8') }}">
 </head>
 
 <body>
@@ -42,7 +43,7 @@
     <div class="sidebar-social-row">
       <a class="sidebar-github" href="https://github.com/sherlock-dev-ai" target="_blank"
         rel="noopener noreferrer"><span>↗</span> GitHub</a>
-      <a class="sidebar-discord" href="https://discord.gg/5ZBsasgryX" target="_blank"
+      <a class="sidebar-discord" href="https://discord.gg/rtzXTuC42R" target="_blank"
         rel="noopener noreferrer" title="Join Clipify AI Discord Server">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
         Discord
@@ -67,131 +68,7 @@
         </div>
       </div>
     </div>
-    <nav>
-      <a class="active" href="#create" data-nav="create" id="navCreateLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3.75 18.25 12 12 20.25 5.75 12 12 3.75Zm0 3.5L8.25 12 12 15.75 15.75 12 12 7.25Z" />
-        </svg>
-        <span>Create</span>
-      </a>
-      <a href="/narrate" class="narrate-nav" data-nav="narrate" id="navNarrateLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 3a5 5 0 0 0-5 5v4a5 5 0 0 0 10 0V8a5 5 0 0 0-5-5Zm-2.5 5a2.5 2.5 0 0 1 5 0v4a2.5 2.5 0 0 1-5 0V8ZM4 11h2a6 6 0 0 0 12 0h2a8 8 0 0 1-7 7.94V21h-2v-2.06A8 8 0 0 1 4 11Z" />
-        </svg>
-        <span>Narrate</span>
-      </a>
-      <a href="#projects" data-nav="projects" id="navProjectsLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Zm2.5-.5a.5.5 0 0 0-.5.5v9c0 .28.22.5.5.5h11a.5.5 0 0 0 .5-.5v-9a.5.5 0 0 0-.5-.5h-11Zm2 2.5h7v2h-7v-2Zm0 4h7v2h-7v-2Z" />
-        </svg>
-        <span>Projects</span>
-      </a>
-      <a href="#autoclip" data-nav="autoclip" id="navAutoclipLink"
-        title="Automated trending discovery, clipping, branding & publishing (Private Beta)">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 4a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H5Zm0 2h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm5 2.5v7l6-3.5-6-3.5Z" />
-        </svg>
-        <span>Auto Clipping</span> <span class="nav-beta-tag" style="background:#18181b;border:1px solid #27272a;color:#fafafa;">BETA</span>
-      </a>
-      <a href="#trending" data-nav="trending" id="navTrendingLink"
-        title="Discover live broadcasts & trending gameplay across YouTube, Twitch & Kick">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
-          <polyline points="17 6 23 6 23 12"></polyline>
-        </svg>
-        <span>Trending</span> <span class="nav-trending-pill"
-          style="margin-left:auto;background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.3);color:#ef4444;font-size:0.68rem;padding:1px 6px;border-radius:10px;font-weight:700;">LIVE</span>
-      </a>
-      <a href="/live" class="live-nav" data-nav="live" id="navLiveLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="3" />
-          <path
-            d="M19.07 4.93a10 10 0 0 0-14.14 0M16.24 7.76a6 6 0 0 0-8.48 0M4.93 19.07a10 10 0 0 0 14.14 0M7.76 16.24a6 6 0 0 0 8.48 0" />
-        </svg>
-        <span>Live Studio</span>
-      </a>
-      <a href="#editor" data-nav="editor" id="navEditorLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M6 16.5 14.5 8l2.5 2.5L8.5 19H6v-2.5Zm9.7-10.8 2.1 2.1a1 1 0 0 1 0 1.4l-1.1 1.1-3.5-3.5 1.1-1.1a1 1 0 0 1 1.4 0Z" />
-        </svg>
-        <span>Editor</span>
-      </a>
-      <a href="#instant" data-nav="instant" id="navInstantLink">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-        </svg>
-        <span>Instant Clipping</span> <span class="nav-beta-tag">BETA</span>
-      </a>
-
-      <div class="sidebar-nav-divider"></div>
-
-      <a href="#beta" data-nav="beta" id="navBetaLink">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z" />
-        </svg>
-        <span>Beta Features</span> <span class="nav-beta-tag">BETA</span>
-      </a>
-      <a href="#models" id="navModelsLink" data-nav="models" class="models-nav-link"
-        title="Open AI Models & Engine Hub">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A2.5 2.5 0 0 0 5 15.5 2.5 2.5 0 0 0 7.5 18a2.5 2.5 0 0 0 2.5-2.5A2.5 2.5 0 0 0 7.5 13m9 0a2.5 2.5 0 0 0-2.5 2.5 2.5 2.5 0 0 0 2.5 2.5 2.5 2.5 0 0 0 2.5-2.5 2.5 2.5 0 0 0-2.5-2.5Z" />
-        </svg>
-        <span>Models</span> <span class="nav-count-tag" id="navModelCount"
-          style="margin-left:auto;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.3);color:#38bdf8;font-size:0.68rem;padding:1px 6px;border-radius:10px;font-weight:700;">5</span>
-      </a>
-      <a href="#update" id="navUpdateLink" title="Check GitHub for software updates">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-        </svg>
-        <span>Update</span> <span class="nav-ver-tag" id="navVersionTag">v6.0.23</span>
-      </a>
-      <a href="#cache" id="navClearCacheLink" title="Clear transcription cache & imported YouTube videos">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <path
-            d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" />
-        </svg>
-        <span>Clear Cache</span>
-        <span class="nav-cache-pill" style="display:none;"></span>
-      </a>
-      <a href="#support" id="navSupportLink" class="nav-support-link"
-        title="Support Clipify AI — Star & Follow on GitHub">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-          <path
-            d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-        </svg>
-        <span>Support Us</span>
-        <span class="nav-star-pill">★ Star</span>
-      </a>
-      <a href="#promoters" id="navPromotersLink" class="nav-promoters-link"
-        title="Promoters Highlighted — Creator Spotlight">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polygon
-            points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2">
-          </polygon>
-        </svg>
-        <span>Promoters</span>
-        <span class="nav-promoter-pill">Spotlight</span>
-      </a>
-      <a href="#campaigns" id="navCampaignsLink" class="nav-campaigns-link"
-        title="Clipper Monetization & Bounties — Campaigns">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 11v3a1 1 0 0 0 1 1h2l4 4V5L6 9H4a1 1 0 0 0-1 1z"></path>
-          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-        </svg>
-        <span>Campaigns</span>
-        <span class="nav-campaigns-pill">Bounties</span>
-      </a>
-    </nav>
+    {% with active_nav='create', nav_prefix='' %}{% include '_sidebar_nav.html' %}{% endwith %}
     <div class="side-spacer"></div>
     <div class="sidebar-creature-card" id="sidebarCreatureCard" role="button" tabindex="0"
       title="Click to play Forest Runner!">
@@ -357,47 +234,18 @@
           <p>Turn long-form footage into polished vertical edits with local AI, smart transcription, and gaming-aware
             composition.</p>
         </div>
-        <div class="top-actions">
-          <div class="gpu-dropdown-wrapper" id="gpuDropdownWrapper">
-            <button type="button" class="gpu-dropdown-btn" id="gpuDropdownBtn"
-              title="Switch active GPU / Hardware Accelerator">
-              <span class="gpu-indicator-dot nvidia"></span>
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="4" y="4" width="16" height="16" rx="2" />
-                <rect x="9" y="9" width="6" height="6" />
-                <line x1="9" y1="1" x2="9" y2="4" />
-                <line x1="15" y1="1" x2="15" y2="4" />
-                <line x1="9" y1="20" x2="9" y2="23" />
-                <line x1="15" y1="20" x2="15" y2="23" />
-                <line x1="20" y1="9" x2="23" y2="9" />
-                <line x1="20" y1="15" x2="23" y2="15" />
-                <line x1="1" y1="9" x2="4" y2="9" />
-                <line x1="1" y1="15" x2="4" y2="15" />
-              </svg>
-              <span class="gpu-current-label" id="gpuCurrentLabel">GPU: Detecting…</span>
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"
-                class="gpu-chevron">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </button>
-            <div class="gpu-dropdown-menu" id="gpuDropdownMenu">
-              <div class="gpu-menu-header">
-                <span>Hardware Accelerator</span>
-                <span class="gpu-menu-subtitle">Active Engine GPU</span>
-              </div>
-              <div class="gpu-menu-list" id="gpuMenuList">
-                <!-- Dynamically populated -->
-              </div>
-            </div>
-          </div>
-          <a class="github-watermark" href="https://github.com/sherlock-dev-ai" target="_blank"
-            rel="noopener noreferrer" aria-label="Open Sherlock Dev AI on GitHub"><span aria-hidden="true">↗</span>
-            GitHub</a><a class="discord-watermark" href="https://discord.gg/5ZBsasgryX" target="_blank"
-            rel="noopener noreferrer" aria-label="Join Clipify AI on Discord"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
-            Discord</a><button class="ghost" id="openInput"
-            title="Open source / raw video input folder in File Explorer">Open input</button><button class="ghost"
-            id="openOutput" title="Open rendered shorts output folder in File Explorer">Open output</button><button class="ghost"
-            id="openStorageBtn" title="Manage Output, Ollama &amp; Cache Storage Locations">Storage</button>
+        <div class="top-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <a href="https://ai.projectclipzy.workers.dev/" target="_blank" rel="noopener noreferrer" id="navOpenWebsiteBtn" title="Open Clipify AI Website"
+            style="height:36px;padding:0 12px;border-radius:10px;border:1px solid #27272a;background:#121215;color:#fafafa;font-size:0.78rem;font-weight:700;display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap;">Open Website ↗</a>
+          <a href="#tokens" id="navTokensBtn" data-clipify-tokens-btn title="View Clipify Tokens, watch ads &amp; redeem promo codes"
+            style="height:36px;padding:0 12px;border-radius:10px;border:1px solid #27272a;background:#121215;color:#fafafa;font-size:0.78rem;font-weight:700;display:inline-flex;align-items:center;gap:8px;text-decoration:none;white-space:nowrap;transition:border-color 0.16s,background 0.16s;">
+            <img src="{{ url_for('static', filename='token.jpg') }}" alt="Clipify Token" width="18" height="18" style="border-radius:50%;object-fit:cover;flex-shrink:0;border:1px solid #3f3f46;" />
+            <span data-clipify-token-label>Tokens</span>
+          </a>
+          <button type="button" id="navSignInBtn" data-clipify-signin-btn title="Sign in or create Clipify account"
+            style="height:36px;padding:0 12px;border-radius:10px;border:1px solid #27272a;background:#fafafa;color:#09090b;font-size:0.78rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;white-space:nowrap;">Sign In</button>
+          <button type="button" data-clipify-signout-btn title="Sign out of Clipify account"
+            style="display:none;height:36px;padding:0 11px;border-radius:10px;border:1px solid #27272a;background:#121215;color:#a1a1aa;font-size:0.76rem;font-weight:700;cursor:pointer;align-items:center;white-space:nowrap;">Sign Out</button>
           <div class="status-pill" id="statusPill"><span></span> Checking local services</div>
         </div>
       </header>
@@ -482,8 +330,8 @@
                     autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
                     data-form-type="other"><select id="youtubeQuality" class="youtube-quality-select"
                     aria-label="Import Video Quality">
-                    <option value="4320" selected>Best Available (4K / 1080p)</option>
-                    <option value="1080">1080p Full HD</option>
+                    <option value="1080" selected>1080p Full HD</option>
+                    <option value="4320">Best Available (4K / 8K)</option>
                     <option value="720">720p HD</option>
                     <option value="480">480p / 360p Fast</option>
                   </select><button class="ghost" type="button" id="youtubeImport">Import video</button>
@@ -657,12 +505,20 @@
               <small>Creates a cinematic two-frame composition before render.</small>
             </div>
             <div class="split-toggle-row gaming-split-card" id="gamingSplitRow">
-              <label class="toggle-row"><input type="checkbox" id="gamingSplitToggle" checked><span
+              <label class="toggle-row"><input type="checkbox" id="gamingSplitToggle"><span
                   class="switch"></span><b>🎮 Gaming Split-Screen Layout</b></label>
               <small>
-                <b>ENABLED:</b> Whole gameplay on top + Streamer webcam on bottom.<br>
+                <b>ENABLED:</b> Gameplay + Streamer webcam split.<br>
                 <b>DISABLED:</b> 2-person conversation split (1 user on top + other user on bottom).
               </small>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:6px;">
+                <label class="toggle-row"><input type="checkbox" id="wholeGameplayToggle"><span
+                    class="switch"></span><b>🖥 Show Whole Gameplay (No Crop)</b></label>
+                <small>Shows the entire 16:9 gameplay frame without cropping left/right edges.</small>
+                <label class="toggle-row" style="margin-top:2px;"><input type="checkbox" id="createSwapSplitToggle"><span
+                    class="switch"></span><b>⇅ Swap Panels (Streamer on Top)</b></label>
+                <small>OFF: Gameplay on top + Streamer on bottom. ON: Streamer on top + Gameplay on bottom.</small>
+              </div>
             </div>
             <div class="split-toggle-row" style="margin-top: 10px;">
               <label class="toggle-row"><input type="checkbox" id="fastWhisperToggle" checked><span
@@ -815,26 +671,98 @@
             </div>
           </section>
           <div class="panel" style="padding:14px 18px;margin-bottom:12px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
               <div>
-                <span class="kicker">CAPTION LANGUAGE</span>
-                <div style="font-size:0.86rem;font-weight:700;color:#fff;">Speech &amp; Caption Language</div>
-                <small style="color:rgba(255,255,255,0.6);">Hindi speech is automatically written in English (Hinglish)
-                  captions.</small>
+                <span class="kicker">SPEECH DETECTION</span>
+                <div style="font-size:0.86rem;font-weight:700;color:#fff;">Spoken Audio Language</div>
+                <small style="color:rgba(255,255,255,0.6);">Language spoken in the source video (Auto-Detect or custom).</small>
               </div>
-              <select id="createLanguageSelect"
-                style="min-width:230px;height:38px;padding:0 12px;border-radius:8px;background:#0d1117;border:1px solid rgba(255,255,255,0.18);color:#fff;font-size:0.84rem;">
+              <div style="display:flex;flex-direction:column;gap:6px;min-width:250px;">
+                <input type="search" id="createLanguageSearch" placeholder="Search 38+ languages (e.g. Dutch, German)…" style="height:32px;padding:0 10px;border-radius:8px;background:#09090b;border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:0.78rem;">
+                <select id="createLanguageSelect"
+                  style="min-width:250px;height:38px;padding:0 12px;border-radius:8px;background:#0d1117;border:1px solid rgba(255,255,255,0.18);color:#fff;font-size:0.84rem;">
                 <option value="auto" selected>Auto-Detect Speech</option>
                 <option value="en">English</option>
+                <option value="nl">Dutch (Nederlands)</option>
+                <option value="de">German (Deutsch)</option>
+                <option value="es">Spanish (Español)</option>
+                <option value="pt">Portuguese (Português)</option>
+                <option value="fr">French (Français)</option>
+                <option value="it">Italian (Italiano)</option>
                 <option value="hinglish">Hindi (Written in English / Hinglish)</option>
-                <option value="es">Spanish</option>
-                <option value="pt">Portuguese</option>
-                <option value="fr">French</option>
-                <option value="de">German</option>
-                <option value="ja">Japanese</option>
-                <option value="ko">Korean</option>
-                <option value="ar">Arabic</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="ja">Japanese (日本語)</option>
+                <option value="ko">Korean (한국어)</option>
+                <option value="zh">Chinese (中文)</option>
+                <option value="ar">Arabic (العربية)</option>
+                <option value="ru">Russian (Русский)</option>
+                <option value="tr">Turkish (Türkçe)</option>
+                <option value="pl">Polish (Polski)</option>
+                <option value="sv">Swedish (Svenska)</option>
+                <option value="no">Norwegian (Norsk)</option>
+                <option value="da">Danish (Dansk)</option>
+                <option value="fi">Finnish (Suomi)</option>
+                <option value="cs">Czech (Čeština)</option>
+                <option value="el">Greek (Ελληνικά)</option>
+                <option value="ro">Romanian (Română)</option>
+                <option value="hu">Hungarian (Magyar)</option>
+                <option value="uk">Ukrainian (Українська)</option>
+                <option value="id">Indonesian (Bahasa Indonesia)</option>
+                <option value="ms">Malay (Bahasa Melayu)</option>
+                <option value="vi">Vietnamese (Tiếng Việt)</option>
+                <option value="th">Thai (ไทย)</option>
+                <option value="tl">Filipino / Tagalog</option>
+                <option value="he">Hebrew (עברית)</option>
+                <option value="fa">Persian (فارسی)</option>
+                <option value="bn">Bengali (বাংলা)</option>
+                <option value="ta">Tamil (தமிழ்)</option>
+                <option value="te">Telugu (తెలుగు)</option>
+                <option value="mr">Marathi (मराठी)</option>
+                <option value="ur">Urdu (اردو)</option>
               </select>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);">
+              <div>
+                <span class="kicker">CAPTION PREFERENCE</span>
+                <div style="font-size:0.86rem;font-weight:700;color:#fff;">Caption Output Language</div>
+                <small style="color:rgba(255,255,255,0.6);">Language shown in rendered captions (default: English).</small>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px;min-width:250px;">
+                <input type="search" id="createCaptionLanguageSearch" placeholder="Search caption language…" style="height:32px;padding:0 10px;border-radius:8px;background:#09090b;border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:0.78rem;">
+                <select id="createCaptionLanguageSelect"
+                  style="min-width:250px;height:38px;padding:0 12px;border-radius:8px;background:#0d1117;border:1px solid rgba(255,255,255,0.18);color:#fff;font-size:0.84rem;">
+                <option value="en" selected>English (Default)</option>
+                <option value="same">Same as Spoken Language</option>
+                <option value="hinglish">Hinglish (Hindi in English script)</option>
+                <option value="nl">Dutch (Nederlands)</option>
+                <option value="de">German (Deutsch)</option>
+                <option value="es">Spanish (Español)</option>
+                <option value="pt">Portuguese (Português)</option>
+                <option value="fr">French (Français)</option>
+                <option value="it">Italian (Italiano)</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="ja">Japanese (日本語)</option>
+                <option value="ko">Korean (한국어)</option>
+                <option value="zh">Chinese (中文)</option>
+                <option value="ar">Arabic (العربية)</option>
+                <option value="ru">Russian (Русский)</option>
+                <option value="tr">Turkish (Türkçe)</option>
+                <option value="pl">Polish (Polski)</option>
+                <option value="sv">Swedish (Svenska)</option>
+                <option value="no">Norwegian (Norsk)</option>
+                <option value="da">Danish (Dansk)</option>
+                <option value="fi">Finnish (Suomi)</option>
+                <option value="uk">Ukrainian (Українська)</option>
+                <option value="id">Indonesian (Bahasa Indonesia)</option>
+                <option value="vi">Vietnamese (Tiếng Việt)</option>
+                <option value="th">Thai (ไทย)</option>
+                <option value="tl">Filipino / Tagalog</option>
+                <option value="bn">Bengali (বাংলা)</option>
+                <option value="ta">Tamil (தமிழ்)</option>
+                <option value="ur">Urdu (اردو)</option>
+              </select>
+              </div>
             </div>
           </div>
           <button class="primary big" id="createBtn" disabled><span>Generate Shorts</span><b>→</b></button>
@@ -1201,15 +1129,325 @@
       </section>
     </section>
 
+    <section id="sludge" class="page-section secondary-section" style="display:none;">
+      <header class="sludge-hero-open">
+        <div class="sludge-hero-top">
+          <div>
+            <span class="eyebrow">SPLIT-SCREEN ENGINE · 9:16</span>
+            <h1 class="living-title" style="margin:6px 0 8px;">SLUDGE CLIPS</h1>
+            <p class="sludge-kinetic-line">
+              Pair any video with <span id="sludgeTypewriterFocus" class="sludge-kinetic-word">1-hour gameplay.</span><i class="typewriter-cursor" aria-hidden="true"></i>
+            </p>
+          </div>
+          <div class="sludge-split-badge" aria-hidden="true">
+            <div class="sludge-split-mini-top">MAIN</div>
+            <div class="sludge-split-mini-bar"></div>
+            <div class="sludge-split-mini-bot">GAMEPLAY</div>
+          </div>
+        </div>
+      </header>
+      <div class="sludge-marquee" aria-hidden="true">
+        <div class="sludge-marquee-track">
+          <span><b>AUTO MOMENTS</b> · 1-HOUR GAMEPLAY · <b>DRAG TO SPLIT</b> · LIVE CAPTION RESIZE · <b>CUSTOM TEXT BANNERS</b> · 9:16 STUDIO RENDER ·</span>
+          <span><b>AUTO MOMENTS</b> · 1-HOUR GAMEPLAY · <b>DRAG TO SPLIT</b> · LIVE CAPTION RESIZE · <b>CUSTOM TEXT BANNERS</b> · 9:16 STUDIO RENDER ·</span>
+        </div>
+      </div>
+      <div class="sludge-layout">
+        <div class="sludge-controls-col">
+          <div class="sludge-media-pair">
+            <div class="sludge-import-well" id="sludgeMainDrop">
+              <input type="file" id="sludgeMainInput" accept="video/*" hidden>
+              <div class="sludge-import-top">
+                <div class="sludge-upload-glyph">↑</div>
+                <div class="sludge-import-meta">
+                  <strong>Drop source video</strong>
+                  <span id="sludgeMainName">MP4, MOV, MKV · AI picks best moments</span>
+                </div>
+                <button type="button" id="sludgeMainBrowseBtn" class="sludge-btn" style="height:30px;padding:0 11px;font-size:0.74rem;">Browse</button>
+              </div>
+              <div class="sludge-yt-row">
+                <input type="url" id="sludgeMainYtInput" class="sludge-input" placeholder="Or paste YouTube video URL…">
+                <button type="button" id="sludgeMainYtBtn" class="sludge-btn" style="height:32px;padding:0 11px;font-size:0.74rem;">Import YT</button>
+              </div>
+              <div id="sludgeMainYtStatus" style="font-size:0.72rem;color:#a1a1aa;min-height:14px;"></div>
+              <select id="sludgeImportedSelect" class="sludge-select" style="height:32px;font-size:0.76rem;"><option value="">Or pick a previously imported video…</option></select>
+            </div>
+
+            <div class="sludge-bg-well">
+              <div style="font-size:0.78rem;font-weight:700;color:#d4d4d8;">Download required additional files needed for sludge</div>
+              <button type="button" id="sludgeDownloadDefaultBtn" class="sludge-dl-rect">Download</button>
+              <div id="sludgeBgDlBarWrap" hidden>
+                <div class="sludge-dl-bar"><div id="sludgeBgDlBarFill" class="sludge-dl-bar-fill"></div></div>
+              </div>
+              <div id="sludgeDefaultBgStatus" style="font-size:0.74rem;color:#a1a1aa;line-height:1.35;">Checking 1-hour gameplay cache…</div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="sludgeBgSelect" class="sludge-select" style="height:32px;font-size:0.76rem;flex:1;">
+                  <option value="">Default 1-Hour Gameplay</option>
+                </select>
+                <input type="file" id="sludgeBgUploadInput" accept="video/*" hidden>
+                <button type="button" id="sludgeBgUploadBtn" class="sludge-btn" style="height:32px;padding:0 10px;font-size:0.74rem;">＋ Upload</button>
+              </div>
+              <div class="sludge-yt-row">
+                <input type="url" id="sludgeBgYtInput" class="sludge-input" placeholder="Or paste gameplay YouTube URL…">
+                <button type="button" id="sludgeBgYtBtn" class="sludge-btn" style="height:32px;padding:0 10px;font-size:0.74rem;">Import</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sludge-section">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+              <h3 class="sludge-section-title" style="margin:0;">Gameplay Timing</h3>
+              <div class="sludge-pills">
+                <button type="button" class="sludge-pill active" data-sludge-timing="random">🎲 AI Random Timing</button>
+                <button type="button" class="sludge-pill" data-sludge-timing="manual">✂ Trim Start &amp; End</button>
+              </div>
+            </div>
+            <div id="sludgeManualTimingBox" class="sludge-trim-box" style="display:none;">
+              <video id="sludgeBgTrimmerVideo" class="sludge-trim-video" controls muted playsinline></video>
+              <div id="sludgeBgTrimEmpty" style="font-size:0.76rem;color:#a1a1aa;text-align:center;padding:8px 0;">Download the 1-hour video or upload a custom video above to scrub frames visually.</div>
+              <div style="display:flex;justify-content:space-between;font-size:0.76rem;color:#a1a1aa;margin-bottom:4px;">
+                <span>Start: <b id="sludgeTimingStartLabel" style="color:#fafafa;">00:00</b></span>
+                <span>End: <b id="sludgeTimingEndLabel" style="color:#fafafa;">00:45</b></span>
+                <span>Selected: <b id="sludgeTimingDurLabel" style="color:#fafafa;">45s</b></span>
+              </div>
+              <div class="sludge-trim-bar"><div class="sludge-trim-fill" id="sludgeTrimFill" style="left:0%;width:10%;"></div></div>
+              <div class="sludge-row" style="margin-bottom:8px;">
+                <div class="sludge-field">
+                  <label>Trim Start (s)</label>
+                  <input type="range" id="sludgeBgStartSlider" min="0" max="3555" value="0">
+                  <input type="number" id="sludgeBgStartInput" class="sludge-input" min="0" max="3600" value="0">
+                </div>
+                <div class="sludge-field">
+                  <label>Trim End (s)</label>
+                  <input type="range" id="sludgeBgEndSlider" min="5" max="3600" value="45">
+                  <input type="number" id="sludgeBgEndInput" class="sludge-input" min="5" max="3600" value="45">
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div class="sludge-pills">
+                  <button type="button" class="sludge-pill" data-sludge-jump="0">00:00</button>
+                  <button type="button" class="sludge-pill" data-sludge-jump="600">10:00</button>
+                  <button type="button" class="sludge-pill" data-sludge-jump="1800">30:00</button>
+                  <button type="button" class="sludge-pill" data-sludge-jump="3000">50:00</button>
+                  <button type="button" class="sludge-pill" data-sludge-jump="rand">🎲 Random</button>
+                </div>
+                <button type="button" id="sludgePreviewTrimBtn" class="sludge-btn">▶ Preview Trim</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sludge-section">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h3 class="sludge-section-title" style="margin:0;">Split Ratio &amp; Clip Length</h3>
+              <span id="sludgeSplitRatioLabel" style="font-size:0.78rem;font-weight:700;color:#fafafa;">50% / 50%</span>
+            </div>
+            <div class="sludge-field" style="margin-bottom:10px;">
+              <label>Screen Split Size (or drag divider on preview)</label>
+              <input type="range" id="sludgeSplitSlider" min="25" max="75" value="50" style="width:100%;">
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;font-weight:600;margin-bottom:12px;cursor:pointer;">
+              <input type="checkbox" id="sludgeSwapCheck"> Swap Top &amp; Bottom (Gameplay Top / Main Video Bottom)
+            </label>
+            <div class="sludge-row" style="margin-bottom:0;">
+              <div class="sludge-field"><label>Clips Count</label><input type="number" id="sludgeClipCount" class="sludge-input" min="1" max="10" value="3"></div>
+              <div class="sludge-field"><label>Min Sec</label><input type="number" id="sludgeMinDur" class="sludge-input" min="10" max="60" value="20"></div>
+              <div class="sludge-field"><label>Max Sec</label><input type="number" id="sludgeMaxDur" class="sludge-input" min="10" max="60" value="45"></div>
+            </div>
+          </div>
+
+          <div class="sludge-section">
+            <h3 class="sludge-section-title">Captions &amp; Text Overlay</h3>
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;font-weight:600;margin-bottom:10px;cursor:pointer;">
+              <input type="checkbox" id="sludgeCaptionToggle" checked> Enable Styled Captions
+            </label>
+            <div class="sludge-field" style="margin-bottom:10px;">
+              <label>Choose Caption Design (Live Preview)</label>
+              <div class="sludge-cap-grid" id="sludgeCaptionGrid"></div>
+            </div>
+            <div class="sludge-row" style="margin-bottom:12px;">
+              <div class="sludge-field">
+                <label>Caption Y Position (or drag on preview)</label>
+                <input type="range" id="sludgeCaptionYSlider" min="10" max="90" value="52">
+              </div>
+              <div class="sludge-field">
+                <label>Caption Size (<span id="sludgeCaptionSizeLabel">76px</span>)</label>
+                <input type="range" id="sludgeCaptionSizeSlider" min="32" max="140" value="76">
+              </div>
+            </div>
+
+            <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;margin-top:4px;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;font-weight:700;margin-bottom:10px;cursor:pointer;color:#fafafa;text-transform:none;letter-spacing:0;">
+                <input type="checkbox" id="sludgeOverlayToggle"> Add Text Overlay to Video
+              </label>
+              <div id="sludgeOverlayControls" hidden>
+                <div class="sludge-field" style="margin-bottom:10px;">
+                  <label>Text Overlay (drag on preview to position)</label>
+                  <input type="text" id="sludgeOverlayText" class="sludge-input" placeholder="e.g. Wait till the end...">
+                </div>
+                <div class="sludge-row" style="margin-bottom:10px;">
+                  <div class="sludge-field">
+                    <label>Banner Background</label>
+                    <select id="sludgeOverlayBg" class="sludge-select">
+                      <option value="#ffffff">White Pill</option>
+                      <option value="#09090b">Black Pill</option>
+                      <option value="#ef4444">Red Accent</option>
+                      <option value="#fde047">Yellow Highlight</option>
+                      <option value="transparent">Transparent (No Box)</option>
+                      <option value="custom">Custom Color…</option>
+                    </select>
+                  </div>
+                  <div class="sludge-field" id="sludgeOverlayBgCustomWrap" hidden>
+                    <label>Background Color</label>
+                    <input type="color" id="sludgeOverlayBgColor" value="#2563eb" style="height:36px;width:100%;background:#09090b;border:1px solid #27272a;border-radius:9px;">
+                  </div>
+                  <div class="sludge-field">
+                    <label>Text Color</label>
+                    <input type="color" id="sludgeOverlayColor" value="#09090b" style="height:36px;width:100%;background:#09090b;border:1px solid #27272a;border-radius:9px;">
+                  </div>
+                </div>
+                <div class="sludge-row" style="margin-bottom:0;">
+                  <div class="sludge-field">
+                    <label>Text Size (<span id="sludgeOverlaySizeLabel">42px</span>)</label>
+                    <input type="range" id="sludgeOverlaySizeSlider" min="24" max="80" value="42">
+                  </div>
+                  <div class="sludge-field">
+                    <label>Text Y Position (%)</label>
+                    <input type="range" id="sludgeOverlayYSlider" min="10" max="90" value="45">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" id="sludgeGenerateBtn" class="sludge-btn primary" disabled style="width:100%;height:44px;font-size:0.92rem;border-color:#fafafa;">Generate Sludge Clips →</button>
+
+          <div id="sludgeProgressPanel" class="sludge-card" hidden style="margin-top:14px;">
+            <div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:700;margin-bottom:8px;">
+              <span id="sludgeProgressStage">Preparing…</span>
+            </div>
+            <div style="height:6px;background:#27272a;border-radius:999px;overflow:hidden;">
+              <div id="sludgeProgressBar" style="height:100%;width:0%;background:#fafafa;transition:width 0.25s;"></div>
+            </div>
+            <div id="sludgeLog" class="sludge-console"></div>
+          </div>
+        </div>
+
+        <div class="sludge-preview-col">
+          <div class="sludge-card" style="padding:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <span class="sludge-kicker">LIVE 9:16 PREVIEW · DRAG DIVIDER &amp; CAPTIONS</span>
+            </div>
+            <div class="sludge-phone-stage" id="sludgePhoneStage">
+              <div class="sludge-panel" id="sludgeTopPanel" style="height:50%;">
+                <video id="sludgePreviewMain" muted loop playsinline hidden></video>
+                <div id="sludgeMainPh" class="sludge-panel-placeholder">Main Video Panel</div>
+              </div>
+              <div class="sludge-divider" id="sludgeDivider" title="Drag up/down to resize split screen"></div>
+              <div class="sludge-panel" id="sludgeBotPanel" style="height:50%;">
+                <video id="sludgePreviewBg" muted loop playsinline hidden></video>
+                <div id="sludgeBgPh" class="sludge-panel-placeholder">1-Hour Gameplay (AI Random Timing)</div>
+              </div>
+              <div id="sludgePreviewOverlay" class="sludge-drag-overlay" style="display:none;top:45%;"></div>
+              <div id="sludgePreviewCaption" class="sludge-drag-caption" style="top:52%;color:#fde047;">
+                <span id="sludgePreviewCapText">HERE <span style="color:#4ade80;">GIVE</span> IT NOW</span>
+                <span id="sludgeCapResizeHandle" class="sludge-cap-resize-handle" title="Drag to resize caption">⤢</span>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:0.74rem;color:#a1a1aa;">
+              <span>Drag caption to move · Drag ⤢ corner to resize</span>
+              <span id="sludgeCapSizeBadge" style="color:#fafafa;font-weight:700;">Size: 76px</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="sludgeGeneratedWrap" style="margin-top:26px;padding-top:22px;border-top:1px solid rgba(255,255,255,0.08);" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
+          <div>
+            <span class="sludge-kicker">GENERATED OUTPUTS</span>
+            <h2 style="margin:3px 0 0;font-size:1.15rem;">Your Generated Sludge Clips</h2>
+          </div>
+          <button type="button" id="sludgeRefreshGeneratedBtn" class="sludge-btn" style="height:32px;">↻ Refresh</button>
+        </div>
+        <div id="sludgeGeneratedList" class="sludge-projects-grid"></div>
+      </div>
+
+      <div class="sludge-bottom-showcase">
+        <div class="sludge-showcase-grid">
+          <div>
+            <div style="margin-bottom:10px;">
+              <span class="sludge-kicker">EXAMPLE OUTPUT</span>
+              <h2 style="margin:3px 0 0;font-size:1.05rem;">Example Sludge Clip</h2>
+            </div>
+            <div class="sludge-example-card">
+              <video src="{{ url_for('static', filename='sludge_examples/example_clip.mp4') }}" poster="{{ url_for('static', filename='sludge_examples/example_clip_poster.jpg') }}" controls muted loop playsinline preload="auto"></video>
+              <div style="padding:11px 13px;font-size:0.78rem;color:#a1a1aa;">
+                <b style="color:#fafafa;">9:16 Split-Screen + Captions &amp; Banner</b><br>
+                Main clip paired with gameplay background
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <span class="sludge-kicker">HOW SLUDGE CLIPS WORK</span>
+            <h2 style="margin:4px 0 6px;font-size:1.3rem;">Viral Split-Screen Clips in 3 Simple Steps</h2>
+            <p style="margin:0;font-size:0.84rem;color:#a1a1aa;line-height:1.5;">
+              Combine high-retention moments from any video with satisfying 1-hour background gameplay, styled captions, and custom text banners — all rendered locally in 9:16.
+            </p>
+            <div class="sludge-how-steps">
+              <div class="sludge-how-step">
+                <div class="sludge-how-num">01</div>
+                <div>
+                  <h3 style="margin:0 0 3px;font-size:0.95rem;color:#fafafa;">Upload Your Main Video</h3>
+                  <p style="margin:0;font-size:0.8rem;color:#a1a1aa;line-height:1.45;">Drop any podcast, stream, or reaction video. Clipify AI transcribes and finds the best moments automatically.</p>
+                </div>
+              </div>
+              <div class="sludge-how-step">
+                <div class="sludge-how-num">02</div>
+                <div>
+                  <h3 style="margin:0 0 3px;font-size:0.95rem;color:#fafafa;">Pick or Randomize 1-Hour Gameplay</h3>
+                  <p style="margin:0;font-size:0.8rem;color:#a1a1aa;line-height:1.45;">Download the built-in 1-hour gameplay or upload your own. Visually scrub &amp; trim exact Start/End frames or let AI pick randomly.</p>
+                </div>
+              </div>
+              <div class="sludge-how-step">
+                <div class="sludge-how-num">03</div>
+                <div>
+                  <h3 style="margin:0 0 3px;font-size:0.95rem;color:#fafafa;">Style Captions, Text Overlay &amp; Split Ratio</h3>
+                  <p style="margin:0;font-size:0.8rem;color:#a1a1aa;line-height:1.45;">Drag the split divider, move &amp; resize captions right on the 9:16 preview, add a custom text banner, and swap gameplay anytime in Projects → Sludge Clips.</p>
+                </div>
+              </div>
+            </div>
+            <div class="sludge-feature-chips">
+              <span class="sludge-feature-chip">9:16 Live Drag Preview</span>
+              <span class="sludge-feature-chip">8 Caption Styles</span>
+              <span class="sludge-feature-chip">Custom Text Banners</span>
+              <span class="sludge-feature-chip">Swap BG Anytime in Projects</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="projects" class="page-section secondary-section">
       <header class="section-page-head">
         <div><span class="eyebrow">WORKSPACE</span>
-          <h1>Projects</h1>
+          <h1>Projects &amp; Editor</h1>
           <p>Local projects survive browser refreshes because they are read from the jobs folder.</p>
         </div><button class="ghost" id="refreshProjects">↻ Refresh</button>
       </header>
-      <div class="project-grid" id="projectList">
-        <div class="empty-state">Loading projects…</div>
+      <div class="projects-subtabs">
+        <button type="button" class="projects-subtab active" data-proj-subtab="standard">All Clips</button>
+        <button type="button" class="projects-subtab" data-proj-subtab="sludge">Sludge Clips</button>
+      </div>
+      <div id="projectsStandardWrap">
+        <div class="project-grid" id="projectList">
+          <div class="empty-state">Loading projects…</div>
+        </div>
+      </div>
+      <div id="projectsSludgeWrap" style="display:none;">
+        <div class="sludge-projects-grid" id="sludgeProjectList">
+          <div class="empty-state">Loading Sludge Clips…</div>
+        </div>
       </div>
       <section class="restore-section">
         <div class="section-page-head compact-head">
@@ -1221,8 +1459,300 @@
           <div class="empty-state">No deleted projects.</div>
         </div>
       </section>
-    </section>
-    <section id="editor" class="page-section secondary-section">
+      <div id="editor" class="editor-embedded-wrap" style="margin-top:34px;padding-top:26px;border-top:1px solid #262626;">
+<header class="section-page-head" style="position:relative;z-index:2;">
+        <div>
+          <span class="eyebrow" style="color:var(--accent);display:flex;align-items:center;gap:6px;"><span
+              class="nav-beta-tag" style="font-size:0.68rem;padding:2px 6px;">BETA</span> PRO VIDEO STUDIO</span>
+          <h1>Pro Video Editor &amp; Visual Cropper</h1>
+          <p>Trim, Split, Delete Left/Right, Visual Screen Crop, Speed, Audio, Filters &amp; Multi-Color Kinetic Captions — built in Clipify AI monochrome.</p>
+        </div>
+      </header>
+
+      <div id="proEditorShell" class="pro-editor-shell">
+        <div class="pro-topbar">
+          <div class="pro-source-controls">
+            <input type="file" id="proFileInput" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" hidden>
+            <button type="button" class="pro-btn" id="proUploadBtn">📁 Upload Video</button>
+            <select id="proProjectSelect" class="pro-select" style="max-width:220px;">
+              <option value="">Load from Projects...</option>
+            </select>
+            <input type="url" id="proYtUrlInput" class="pro-url-input" placeholder="Paste YouTube link..." autocomplete="off">
+            <select id="proYtQualitySelect" class="pro-select">
+              <option value="1080" selected>1080p</option>
+              <option value="4320">4K</option>
+              <option value="720">720p</option>
+            </select>
+            <button type="button" class="pro-btn" id="proYtFetchBtn">Fetch</button>
+          </div>
+
+          <div class="pro-transport-group">
+            <button type="button" class="pro-btn" id="proUndoBtn" disabled title="Undo">↺ Undo</button>
+            <button type="button" class="pro-btn" id="proRedoBtn" disabled title="Redo">↻ Redo</button>
+            <button type="button" class="pro-btn" id="proResetAllBtn" title="Reset All Edits">⟲ Reset</button>
+            <a id="proDownloadExportBtn" class="pro-btn" href="#" download style="display:none;border-color:#ffffff;color:#ffffff;">⬇ Download Export</a>
+            <button type="button" class="pro-btn" id="proExportToCreateBtn" disabled title="Export edited video into Create Studio">📤 Export to Create</button>
+            <button type="button" class="pro-btn" id="proExportToSludgeBtn" disabled title="Export edited video into Sludge Clips">📤 Export to Sludge</button>
+            <button type="button" class="pro-btn-primary" id="proExportBtn" disabled>✨ Export Video</button>
+          </div>
+        </div>
+
+        <div id="proExportStatusBox" style="display:none;padding:10px 14px;background:#0a0a0c;border:1px solid rgba(255,255,255,0.12);border-radius:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:#fff;margin-bottom:6px;">
+            <span id="proExportStatusText">Ready</span>
+          </div>
+          <div style="height:5px;background:rgba(255,255,255,0.1);border-radius:3px;overflow:hidden;">
+            <div id="proExportProgressFill" style="height:100%;width:0%;background:#ffffff;transition:width 0.2s;"></div>
+          </div>
+        </div>
+
+        <div class="pro-workspace-grid">
+          <div class="pro-canvas-card">
+            <div class="pro-stage-wrap" id="proStageWrap">
+              <div id="proEmptyStage" class="pro-empty-stage">
+                <div style="font-size:2.2rem;margin-bottom:8px;">🎬</div>
+                <b>Load a Video to Start Editing</b>
+                <small>Upload a file, load a Project clip, or paste a YouTube link above</small>
+              </div>
+              <div class="pro-video-box" id="proVideoBox">
+                <video id="proEditorVideo" playsinline style="display:none;"></video>
+                <div id="proTextPreviewPill" class="pro-text-preview-pill" style="display:none;pointer-events:auto;">
+                  <span id="proTextPreviewLabel">EPIC MOMENT</span>
+                  <button type="button" id="proTextInlineEditBtn" title="Edit text" style="margin-left:6px;background:rgba(255,255,255,0.18);border:none;color:#fff;border-radius:4px;padding:1px 5px;font-size:11px;cursor:pointer;">✎</button>
+                  <button type="button" id="proTextInlineDelBtn" title="Delete text" style="margin-left:2px;background:rgba(239,68,68,0.35);border:none;color:#fca5a5;border-radius:4px;padding:1px 5px;font-size:11px;cursor:pointer;">✕</button>
+                </div>
+                <div id="proCropOverlay" class="pro-crop-overlay" style="display:none;">
+                  <div id="proCropBox" class="pro-crop-box">
+                    <div class="pro-crop-grid-h"></div>
+                    <div class="pro-crop-grid-v"></div>
+                    <div class="pro-crop-handle nw" data-handle="nw"></div>
+                    <div class="pro-crop-handle n" data-handle="n"></div>
+                    <div class="pro-crop-handle ne" data-handle="ne"></div>
+                    <div class="pro-crop-handle e" data-handle="e"></div>
+                    <div class="pro-crop-handle se" data-handle="se"></div>
+                    <div class="pro-crop-handle s" data-handle="s"></div>
+                    <div class="pro-crop-handle sw" data-handle="sw"></div>
+                    <div class="pro-crop-handle w" data-handle="w"></div>
+                  </div>
+                  <div id="proCropBadge" class="pro-crop-badge">Crop: Full</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="pro-transport">
+              <div class="pro-transport-group">
+                <button type="button" class="pro-btn" id="proFrameBackBtn" title="-1 Frame">◀|</button>
+                <button type="button" class="pro-btn" id="proStepBackBtn" title="-1s">-1s</button>
+                <button type="button" class="pro-btn-primary" id="proPlayPauseBtn">▶ Play</button>
+                <button type="button" class="pro-btn" id="proStepFwdBtn" title="+1s">+1s</button>
+                <button type="button" class="pro-btn" id="proFrameFwdBtn" title="+1 Frame">|▶</button>
+              </div>
+              <span id="proTimecode" class="pro-timecode">00:00.00 / 00:00.00</span>
+            </div>
+          </div>
+
+          <div class="pro-inspector-card">
+            <div class="pro-tabs">
+              <button type="button" class="pro-tab-btn active" data-tab="crop">Crop</button>
+              <button type="button" class="pro-tab-btn" data-tab="adjust">Adjust</button>
+              <button type="button" class="pro-tab-btn" data-tab="effects">Effects</button>
+              <button type="button" class="pro-tab-btn" data-tab="audio">Audio/Music</button>
+              <button type="button" class="pro-tab-btn" data-tab="text">Text/CC</button>
+            </div>
+
+            <div class="pro-tab-pane active" id="proTab-crop">
+              <div>
+                <div class="pro-field-label"><span>Interactive Screen Crop Ratio</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="free">Free Select</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="9:16">9:16 Short</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="16:9">16:9 Wide</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="1:1">1:1 Square</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="4:5">4:5 Portrait</button>
+                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="reset">Reset Crop</button>
+                </div>
+                <small style="display:block;margin-top:6px;font-size:0.72rem;color:rgba(255,255,255,0.5);">Click any ratio or toggle Crop on the timeline, then drag the box directly on the video.</small>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Output Frame Size (Screen Ratio)</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-canvas-pill active" data-canvas="original">Original</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="9:16">9:16 Short</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="16:9">16:9 Wide</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="1:1">1:1 Square</button>
+                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="4:5">4:5 Social</button>
+                </div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Video Zoom Inside Frame</span><span id="proVideoZoomOut">100%</span></div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="pro-btn" id="proZoomOutBtn" style="padding:0 10px;">−</button>
+                  <input type="range" class="pro-range" id="proVideoZoomRange" min="50" max="300" value="100">
+                  <button type="button" class="pro-btn" id="proZoomInBtn" style="padding:0 10px;">+</button>
+                  <button type="button" class="pro-btn" id="proZoomResetBtn" style="padding:0 10px;">Fit</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+                  <div>
+                    <div class="pro-field-label"><span>Pan X</span><span id="proPanXOut">0%</span></div>
+                    <input type="range" class="pro-range" id="proPanXRange" min="-50" max="50" value="0">
+                  </div>
+                  <div>
+                    <div class="pro-field-label"><span>Pan Y</span><span id="proPanYOut">0%</span></div>
+                    <input type="range" class="pro-range" id="proPanYRange" min="-50" max="50" value="0">
+                  </div>
+                </div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Rotate &amp; Flip</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-btn" id="proRotLeftBtn">↺ -90°</button>
+                  <button type="button" class="pro-btn" id="proRotRightBtn">↻ +90°</button>
+                  <button type="button" class="pro-btn" id="proFlipHBtn">⇄ Flip H</button>
+                  <button type="button" class="pro-btn" id="proFlipVBtn">⇅ Flip V</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-adjust">
+              <div>
+                <div class="pro-field-label"><span>Filter Presets</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-filter-pill active" data-filter="original">Original</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="bw_noir">B&amp;W Noir</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="high_contrast">High Contrast</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="vivid">Vivid</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="warm">Warm</button>
+                  <button type="button" class="pro-pill pro-filter-pill" data-filter="cool">Cool</button>
+                </div>
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Brightness</span><span id="proBrightnessOut">100%</span></div>
+                <input type="range" class="pro-range" id="proBrightnessRange" min="50" max="150" value="100">
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Contrast</span><span id="proContrastOut">100%</span></div>
+                <input type="range" class="pro-range" id="proContrastRange" min="50" max="160" value="100">
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Saturation</span><span id="proSaturationOut">100%</span></div>
+                <input type="range" class="pro-range" id="proSaturationRange" min="0" max="200" value="100">
+              </div>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-effects">
+              <div>
+                <div class="pro-field-label"><span>Video Effects (CapCut Style)</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-effect-pill active" data-effect="none">None</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="vignette">Vignette</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="sharpen">Crisp Sharpen</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="vhs">Retro VHS</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="glitch">Glitch RGB</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="glow">Dreamy Glow</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="zoom_pulse">Zoom Pulse</button>
+                  <button type="button" class="pro-pill pro-effect-pill" data-effect="fade_io">Fade In/Out</button>
+                </div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                <label class="toggle-row compact"><input type="checkbox" id="proBlurBgToggle"><span class="switch"></span><b>Blurred Video Background Fill (9:16 / Framed)</b></label>
+                <label class="toggle-row compact"><input type="checkbox" id="proReverseToggle"><span class="switch"></span><b>Reverse Video Playback</b></label>
+              </div>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-audio">
+              <div>
+                <div class="pro-field-label"><span>Playback Speed</span></div>
+                <div class="pro-pill-grid">
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="0.5">0.5x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="0.75">0.75x</button>
+                  <button type="button" class="pro-pill pro-speed-pill active" data-speed="1">1.0x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="1.25">1.25x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="1.5">1.5x</button>
+                  <button type="button" class="pro-pill pro-speed-pill" data-speed="2">2.0x</button>
+                </div>
+              </div>
+              <div>
+                <div class="pro-field-label"><span>Original Video Volume</span><span id="proVolumeOut">100%</span></div>
+                <input type="range" class="pro-range" id="proVolumeRange" min="0" max="200" value="100">
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <div class="pro-field-label"><span>Background Music &amp; 10 Built-in Sounds</span></div>
+                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+                  <select id="proMusicSelect" class="pro-select" style="flex:1;min-width:0;">
+                    <option value="">None (No Music)</option>
+                    <option value="lofi_chill">🎵 Lo-Fi Chill Beat</option>
+                    <option value="phonk_drift">🔥 Phonk Drift Bass</option>
+                    <option value="calm_rain">🌧 Calm Rain &amp; Ambient</option>
+                    <option value="cinematic_tension">🎬 Cinematic Tension</option>
+                    <option value="upbeat_pop">⚡ Upbeat Viral Pop</option>
+                    <option value="deep_focus">🎧 Deep Focus Synth</option>
+                    <option value="acoustic_warm">🎸 Acoustic Warmth</option>
+                    <option value="horror_drone">👻 Horror Suspense Drone</option>
+                    <option value="epic_rise">🎻 Epic Orchestral Rise</option>
+                    <option value="soft_piano">🎹 Soft Piano Story</option>
+                  </select>
+                  <button type="button" class="pro-btn" id="proMusicPreviewBtn" title="Preview Music">▶</button>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+                  <input type="file" id="proMusicFileInput" accept="audio/*,.mp3,.wav,.m4a" hidden>
+                  <button type="button" class="pro-btn" id="proImportMusicBtn" style="flex:1;">＋ Import MP3 / Audio</button>
+                  <span id="proMusicFileName" style="font-size:0.72rem;color:rgba(255,255,255,0.55);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="pro-field-label"><span>Music Volume</span><span id="proMusicVolumeOut">40%</span></div>
+                <input type="range" class="pro-range" id="proMusicVolumeRange" min="0" max="150" value="40">
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <label class="toggle-row compact"><input type="checkbox" id="proMuteToggle"><span class="switch"></span><b>Mute Audio</b></label>
+                <label class="toggle-row compact"><input type="checkbox" id="proFadeInToggle"><span class="switch"></span><b>Audio Fade In (0.6s)</b></label>
+                <label class="toggle-row compact"><input type="checkbox" id="proFadeOutToggle"><span class="switch"></span><b>Audio Fade Out (0.6s)</b></label>
+              </div>
+            </div>
+
+            <div class="pro-tab-pane" id="proTab-text">
+              <label class="toggle-row compact"><input type="checkbox" id="proTextEnabled"><span class="switch"></span><b>Enable Text Overlay</b></label>
+              <input type="text" id="proTextInput" class="pro-url-input" value="EPIC MOMENT" placeholder="Enter overlay text...">
+              <div style="display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center;">
+                <div>
+                  <div class="pro-field-label"><span>Font Size</span></div>
+                  <input type="range" class="pro-range" id="proTextSize" min="20" max="84" value="42">
+                </div>
+                <input type="color" id="proTextColor" value="#ffffff" style="width:100%;height:34px;border:none;background:transparent;cursor:pointer;">
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
+                <label class="toggle-row compact"><input type="checkbox" id="proCaptionsEnabled"><span class="switch"></span><b>Auto Multi-Color Kinetic Captions</b></label>
+                <small style="display:block;margin-top:4px;font-size:0.72rem;color:rgba(255,255,255,0.5);">Highlights each spoken word with dynamic color &amp; scale pop on export.</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pro-timeline-card">
+          <div class="pro-timeline-toolbar">
+            <div class="pro-transport-group" style="flex-wrap:wrap;">
+              <button type="button" class="pro-btn" id="proSplitBtn">✂️ Split</button>
+              <button type="button" class="pro-btn" id="proDeleteLeftBtn">⇤ Delete Left</button>
+              <button type="button" class="pro-btn" id="proDeleteRightBtn">Delete Right ⇥</button>
+              <button type="button" class="pro-btn" id="proDupSegBtn">⧉ Duplicate</button>
+              <button type="button" class="pro-btn pro-btn-danger" id="proDeleteSegBtn">🗑 Delete Clip</button>
+              <button type="button" class="pro-btn" id="proToggleCropBtn">⊡ Visual Crop</button>
+            </div>
+            <div class="pro-transport-group">
+              <span style="font-size:0.74rem;color:rgba(255,255,255,0.6);">Zoom</span>
+              <input type="range" id="proZoomRange" class="pro-range" min="1" max="5" step="0.2" value="1" style="width:110px;">
+            </div>
+          </div>
+
+          <div class="pro-timeline-scroll">
+            <div class="pro-timeline-inner" id="proTimelineInner">
+              <div class="pro-ruler" id="proRuler" title="Click or drag to scrub"></div>
+              <div class="pro-track-row" id="proVideoTrack"></div>
+              <div class="pro-overlay-track" id="proOverlayTrack"></div>
+              <div class="pro-playhead" id="proPlayhead" style="left:0%;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style="margin:28px 0 22px;border-top:1px solid rgba(255,255,255,0.1);"></div>
       <header class="section-page-head">
         <div><span class="eyebrow">REVIEW & EDITOR</span>
           <h1>Editor</h1>
@@ -1483,6 +2013,36 @@
         </div>
       </div>
 
+      <!-- MEME & SOUND EFFECTS TIMELINE PANEL -->
+      <div style="background:#121215;border:1px solid #27272a;border-radius:14px;padding:16px;margin-bottom:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;font-size:0.98rem;font-weight:700;color:#fafafa;">Meme &amp; Sound Effects</h3>
+            <small style="color:#a1a1aa;font-size:0.78rem;">Drop meme sounds at exact timestamps on the loaded clip.</small>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#fafafa;font-size:0.78rem;font-weight:600;cursor:pointer;">
+            + Upload Sound
+            <input type="file" id="editorSfxUploadInput" accept="audio/*,.mp3,.wav,.ogg,.m4a" style="display:none;">
+          </label>
+        </div>
+        <div style="display:grid;grid-template-columns:2fr auto 1fr auto 1fr auto;gap:8px;align-items:center;">
+          <select id="editorSfxSelect" style="height:36px;padding:0 10px;border-radius:8px;background:#09090b;border:1px solid #27272a;color:#fafafa;font-size:0.82rem;"></select>
+          <button type="button" id="editorSfxPreviewBtn" style="height:36px;padding:0 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#fafafa;font-size:0.8rem;font-weight:600;cursor:pointer;">▶ Preview</button>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <input type="number" id="editorSfxTime" min="0" step="0.1" value="0.0" placeholder="Sec" style="width:74px;height:36px;padding:0 8px;border-radius:8px;background:#09090b;border:1px solid #27272a;color:#fafafa;font-size:0.82rem;">
+            <button type="button" id="editorSfxUseTimeBtn" title="Use current video playhead" style="height:36px;padding:0 9px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#a1a1aa;font-size:0.75rem;cursor:pointer;">Playhead</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;padding:0 6px;">
+            <input type="range" id="editorSfxVol" min="10" max="150" value="100" style="width:76px;accent-color:#fafafa;">
+            <span id="editorSfxVolOut" style="font-size:0.76rem;color:#a1a1aa;min-width:34px;">100%</span>
+          </div>
+          <button type="button" id="editorSfxAddBtn" style="height:36px;padding:0 12px;border-radius:8px;background:#27272a;border:none;color:#fafafa;font-size:0.8rem;font-weight:600;cursor:pointer;">+ Queue</button>
+          <button type="button" id="editorApplySfxBtn" style="height:36px;padding:0 14px;border-radius:8px;background:#fafafa;border:none;color:#09090b;font-size:0.8rem;font-weight:700;cursor:pointer;">Apply Sounds to Clip</button>
+        </div>
+        <div id="editorSfxQueue" style="display:flex;flex-direction:column;gap:6px;margin-top:10px;"></div>
+        <div id="editorSfxStatus" style="margin-top:6px;font-size:0.78rem;color:#a1a1aa;"></div>
+      </div>
+
       <!-- CLIPPED SHORTS GALLERY / FILMSTRIP TRAY -->
       <div id="editorShortsTrayContainer" class="editor-shorts-tray-container">
         <div class="editor-shorts-tray-header">
@@ -1503,7 +2063,9 @@
           </div>
         </div>
       </div>
+      </div>
     </section>
+
 
     <!-- ================================================================= -->
     <!-- INSTANT CLIPPING LAB (ISOLATED ULTRA-FAST 9:16 PIPELINE)          -->
@@ -1726,302 +2288,415 @@
       </div>
     </section>
 
-    <section id="beta" class="page-section secondary-section" style="position:relative;overflow:hidden;">
-      <canvas id="betaMatrixCanvas" class="beta-matrix-canvas"></canvas>
-      <header class="section-page-head" style="position:relative;z-index:2;">
-        <div>
-          <span class="eyebrow" style="color:var(--accent);display:flex;align-items:center;gap:6px;"><span
-              class="nav-beta-tag" style="font-size:0.68rem;padding:2px 6px;">BETA</span> PRO VIDEO STUDIO</span>
-          <h1>Pro Video Editor &amp; Visual Cropper</h1>
-          <p>Trim, Split, Delete Left/Right, Visual Screen Crop, Speed, Audio, Filters &amp; Multi-Color Kinetic Captions — built in Clipify AI monochrome.</p>
-        </div>
-      </header>
-
-      <div id="proEditorShell" class="pro-editor-shell">
-        <div class="pro-topbar">
-          <div class="pro-source-controls">
-            <input type="file" id="proFileInput" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" hidden>
-            <button type="button" class="pro-btn" id="proUploadBtn">📁 Upload Video</button>
-            <select id="proProjectSelect" class="pro-select" style="max-width:220px;">
-              <option value="">Load from Projects...</option>
-            </select>
-            <input type="url" id="proYtUrlInput" class="pro-url-input" placeholder="Paste YouTube link..." autocomplete="off">
-            <select id="proYtQualitySelect" class="pro-select">
-              <option value="1080" selected>1080p</option>
-              <option value="4320">4K</option>
-              <option value="720">720p</option>
-            </select>
-            <button type="button" class="pro-btn" id="proYtFetchBtn">Fetch</button>
+    <!-- ==========================================================================
+         Animated Stories (Black & White Aesthetic)
+         ========================================================================== -->
+    <section class="page-section" id="stories" style="display:none;">
+      <style>
+        @font-face {
+          font-family: 'Creepster';
+          src: url('/static/fonts/Creepster-Regular.ttf') format('truetype');
+          font-weight: 400;
+          font-style: normal;
+          font-display: swap;
+        }
+        @font-face {
+          font-family: 'Montserrat Extra Bold';
+          src: url('/static/fonts/Montserrat-ExtraBold.otf') format('opentype');
+          font-weight: 800;
+          font-style: normal;
+          font-display: swap;
+        }
+        #stories .stories-shell {
+          width: 100%;
+          max-width: 100%;
+          margin: 0;
+          padding: 20px 28px 36px;
+          box-sizing: border-box;
+        }
+        #stories .stories-grid {
+          display: grid;
+          grid-template-columns: minmax(420px, 1.35fr) minmax(320px, 1fr);
+          gap: 22px;
+          align-items: start;
+        }
+        @media (max-width: 920px) {
+          #stories .stories-shell { padding: 16px 14px 28px; }
+          #stories .stories-grid { grid-template-columns: 1fr; }
+        }
+        #stories .story-font-picker { position: relative; width: 100%; }
+        #stories .story-font-trigger {
+          width: 100%; height: 36px; background: #09090b; color: #fafafa;
+          border: 1px solid #27272a; border-radius: 8px; padding: 0 10px;
+          display: flex; align-items: center; justify-content: space-between;
+          gap: 8px; cursor: pointer; text-align: left; font-size: 0.92rem;
+        }
+        #stories .story-font-trigger:hover { border-color: #52525b; }
+        #stories .story-font-menu {
+          position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 40;
+          background: #09090b; border: 1px solid #3f3f46; border-radius: 10px;
+          padding: 4px; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.72);
+          display: flex; flex-direction: column; gap: 2px;
+        }
+        #stories .story-font-menu[hidden] { display: none; }
+        #stories .story-font-option {
+          width: 100%; background: transparent; color: #e4e4e7; border: none; border-radius: 7px;
+          padding: 7px 10px; display: flex; align-items: center; justify-content: space-between;
+          gap: 8px; cursor: pointer; text-align: left; font-size: 0.95rem;
+        }
+        #stories .story-font-option:hover, #stories .story-font-option.active { background: #18181b; color: #fafafa; }
+        #stories input[type="checkbox"],
+        #stories input[type="radio"] {
+          width: 15px !important;
+          height: 15px !important;
+          min-width: 15px !important;
+          min-height: 15px !important;
+          max-width: 15px !important;
+          max-height: 15px !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          flex: 0 0 15px !important;
+          accent-color: #fafafa;
+          vertical-align: middle;
+        }
+        #stories input[type="radio"] { border-radius: 50%; }
+      </style>
+      <div class="stories-shell">
+        <header style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid #27272a;">
+          <div>
+            <span class="kicker">9:16 STORY STUDIO · KOKORO VOICE + LIVE WORD CAPTIONS</span>
+            <h2 style="margin:6px 0 4px;font-size:1.7rem;font-weight:700;color:#fafafa;letter-spacing:-0.02em;">Animated Stories</h2>
+            <p style="margin:0;color:#a1a1aa;font-size:0.88rem;">Write scenes with AI, pick voice, font, caption position, live spoken-word highlight color, and visual atmosphere.</p>
           </div>
-
-          <div class="pro-transport-group">
-            <button type="button" class="pro-btn" id="proUndoBtn" disabled title="Undo">↺ Undo</button>
-            <button type="button" class="pro-btn" id="proRedoBtn" disabled title="Redo">↻ Redo</button>
-            <button type="button" class="pro-btn" id="proResetAllBtn" title="Reset All Edits">⟲ Reset</button>
-            <a id="proDownloadExportBtn" class="pro-btn" href="#" download style="display:none;border-color:#ffffff;color:#ffffff;">⬇ Download Export</a>
-            <button type="button" class="pro-btn" id="proExportToCreateBtn" disabled title="Export edited video into Create Studio">📤 Export to Create</button>
-            <button type="button" class="pro-btn-primary" id="proExportBtn" disabled>✨ Export Video</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="format-pill" style="background:#121215;border:1px solid #27272a;color:#fafafa;">720 × 1280 · 9:16</span>
+            <span class="format-pill" style="background:#121215;border:1px solid #27272a;color:#a1a1aa;">24 FPS · AAC</span>
           </div>
-        </div>
+        </header>
 
-        <div id="proExportStatusBox" style="display:none;padding:10px 14px;background:#0a0a0c;border:1px solid rgba(255,255,255,0.12);border-radius:10px;">
-          <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:#fff;margin-bottom:6px;">
-            <span id="proExportStatusText">Ready</span>
-          </div>
-          <div style="height:5px;background:rgba(255,255,255,0.1);border-radius:3px;overflow:hidden;">
-            <div id="proExportProgressFill" style="height:100%;width:0%;background:#ffffff;transition:width 0.2s;"></div>
-          </div>
-        </div>
-
-        <div class="pro-workspace-grid">
-          <div class="pro-canvas-card">
-            <div class="pro-stage-wrap" id="proStageWrap">
-              <div id="proEmptyStage" class="pro-empty-stage">
-                <div style="font-size:2.2rem;margin-bottom:8px;">🎬</div>
-                <b>Load a Video to Start Editing</b>
-                <small>Upload a file, load a Project clip, or paste a YouTube link above</small>
+        <div class="stories-grid">
+          <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+                <label for="storyIdeaInput" style="font-size:0.78rem;font-weight:700;color:#fafafa;letter-spacing:0.04em;">STORY IDEA</label>
+                <span id="storyCharCount" style="font-size:0.74rem;color:#71717a;">0 / 300</span>
               </div>
-              <div class="pro-video-box" id="proVideoBox">
-                <video id="proEditorVideo" playsinline style="display:none;"></video>
-                <div id="proTextPreviewPill" class="pro-text-preview-pill" style="display:none;pointer-events:auto;">
-                  <span id="proTextPreviewLabel">EPIC MOMENT</span>
-                  <button type="button" id="proTextInlineEditBtn" title="Edit text" style="margin-left:6px;background:rgba(255,255,255,0.18);border:none;color:#fff;border-radius:4px;padding:1px 5px;font-size:11px;cursor:pointer;">✎</button>
-                  <button type="button" id="proTextInlineDelBtn" title="Delete text" style="margin-left:2px;background:rgba(239,68,68,0.35);border:none;color:#fca5a5;border-radius:4px;padding:1px 5px;font-size:11px;cursor:pointer;">✕</button>
-                </div>
-                <div id="proCropOverlay" class="pro-crop-overlay" style="display:none;">
-                  <div id="proCropBox" class="pro-crop-box">
-                    <div class="pro-crop-grid-h"></div>
-                    <div class="pro-crop-grid-v"></div>
-                    <div class="pro-crop-handle nw" data-handle="nw"></div>
-                    <div class="pro-crop-handle n" data-handle="n"></div>
-                    <div class="pro-crop-handle ne" data-handle="ne"></div>
-                    <div class="pro-crop-handle e" data-handle="e"></div>
-                    <div class="pro-crop-handle se" data-handle="se"></div>
-                    <div class="pro-crop-handle s" data-handle="s"></div>
-                    <div class="pro-crop-handle sw" data-handle="sw"></div>
-                    <div class="pro-crop-handle w" data-handle="w"></div>
-                  </div>
-                  <div id="proCropBadge" class="pro-crop-badge">Crop: Full</div>
-                </div>
+              <textarea id="storyIdeaInput" rows="3" maxlength="300" placeholder="e.g. Someone knocked on my bedroom window at 3 AM, and I live on the ninth floor..." style="width:100%;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:10px;padding:11px 12px;font:inherit;font-size:0.88rem;line-height:1.45;resize:vertical;box-sizing:border-box;"></textarea>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                <button type="button" class="story-preset-chip" data-idea="Someone knocked on my bedroom window at 3 AM, and I live on the ninth floor." style="background:#121215;color:#d4d4d8;border:1px solid #27272a;border-radius:999px;padding:4px 10px;font-size:0.72rem;cursor:pointer;">9th floor knock</button>
+                <button type="button" class="story-preset-chip" data-idea="The wardrobe door creaked open by itself while I pretended to be asleep." style="background:#121215;color:#d4d4d8;border:1px solid #27272a;border-radius:999px;padding:4px 10px;font-size:0.72rem;cursor:pointer;">Open wardrobe</button>
+                <button type="button" class="story-preset-chip" data-idea="I followed a voice calling my name into the dark forest behind our house." style="background:#121215;color:#d4d4d8;border:1px solid #27272a;border-radius:999px;padding:4px 10px;font-size:0.72rem;cursor:pointer;">Forest whisper</button>
               </div>
             </div>
 
-            <div class="pro-transport">
-              <div class="pro-transport-group">
-                <button type="button" class="pro-btn" id="proFrameBackBtn" title="-1 Frame">◀|</button>
-                <button type="button" class="pro-btn" id="proStepBackBtn" title="-1s">-1s</button>
-                <button type="button" class="pro-btn-primary" id="proPlayPauseBtn">▶ Play</button>
-                <button type="button" class="pro-btn" id="proStepFwdBtn" title="+1s">+1s</button>
-                <button type="button" class="pro-btn" id="proFrameFwdBtn" title="+1 Frame">|▶</button>
-              </div>
-              <span id="proTimecode" class="pro-timecode">00:00.00 / 00:00.00</span>
-            </div>
-          </div>
-
-          <div class="pro-inspector-card">
-            <div class="pro-tabs">
-              <button type="button" class="pro-tab-btn active" data-tab="crop">Crop</button>
-              <button type="button" class="pro-tab-btn" data-tab="adjust">Adjust</button>
-              <button type="button" class="pro-tab-btn" data-tab="effects">Effects</button>
-              <button type="button" class="pro-tab-btn" data-tab="audio">Audio/Music</button>
-              <button type="button" class="pro-tab-btn" data-tab="text">Text/CC</button>
-            </div>
-
-            <div class="pro-tab-pane active" id="proTab-crop">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div>
-                <div class="pro-field-label"><span>Interactive Screen Crop Ratio</span></div>
-                <div class="pro-pill-grid">
-                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="free">Free Select</button>
-                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="9:16">9:16 Short</button>
-                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="16:9">16:9 Wide</button>
-                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="1:1">1:1 Square</button>
-                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="4:5">4:5 Portrait</button>
-                  <button type="button" class="pro-pill pro-aspect-pill" data-aspect="reset">Reset Crop</button>
-                </div>
-                <small style="display:block;margin-top:6px;font-size:0.72rem;color:rgba(255,255,255,0.5);">Click any ratio or toggle Crop on the timeline, then drag the box directly on the video.</small>
+                <label for="storyProviderSelect" style="display:block;font-size:0.72rem;font-weight:700;color:#a1a1aa;margin-bottom:4px;letter-spacing:0.04em;">AI PROVIDER</label>
+                <select id="storyProviderSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.82rem;">
+                  <option value="ollama">Local Ollama</option>
+                  <option value="huggingface">Hugging Face Cloud</option>
+                </select>
               </div>
-              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
-                <div class="pro-field-label"><span>Output Frame Size (Screen Ratio)</span></div>
-                <div class="pro-pill-grid">
-                  <button type="button" class="pro-pill pro-canvas-pill active" data-canvas="original">Original</button>
-                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="9:16">9:16 Short</button>
-                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="16:9">16:9 Wide</button>
-                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="1:1">1:1 Square</button>
-                  <button type="button" class="pro-pill pro-canvas-pill" data-canvas="4:5">4:5 Social</button>
-                </div>
-              </div>
-              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
-                <div class="pro-field-label"><span>Video Zoom Inside Frame</span><span id="proVideoZoomOut">100%</span></div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <button type="button" class="pro-btn" id="proZoomOutBtn" style="padding:0 10px;">−</button>
-                  <input type="range" class="pro-range" id="proVideoZoomRange" min="50" max="300" value="100">
-                  <button type="button" class="pro-btn" id="proZoomInBtn" style="padding:0 10px;">+</button>
-                  <button type="button" class="pro-btn" id="proZoomResetBtn" style="padding:0 10px;">Fit</button>
-                </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
-                  <div>
-                    <div class="pro-field-label"><span>Pan X</span><span id="proPanXOut">0%</span></div>
-                    <input type="range" class="pro-range" id="proPanXRange" min="-50" max="50" value="0">
-                  </div>
-                  <div>
-                    <div class="pro-field-label"><span>Pan Y</span><span id="proPanYOut">0%</span></div>
-                    <input type="range" class="pro-range" id="proPanYRange" min="-50" max="50" value="0">
-                  </div>
-                </div>
-              </div>
-              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
-                <div class="pro-field-label"><span>Rotate &amp; Flip</span></div>
-                <div class="pro-pill-grid">
-                  <button type="button" class="pro-btn" id="proRotLeftBtn">↺ -90°</button>
-                  <button type="button" class="pro-btn" id="proRotRightBtn">↻ +90°</button>
-                  <button type="button" class="pro-btn" id="proFlipHBtn">⇄ Flip H</button>
-                  <button type="button" class="pro-btn" id="proFlipVBtn">⇅ Flip V</button>
-                </div>
+              <div>
+                <label for="storyModelSelect" style="display:block;font-size:0.72rem;font-weight:700;color:#a1a1aa;margin-bottom:4px;letter-spacing:0.04em;">MODEL</label>
+                <select id="storyModelSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.82rem;">
+                  <option value="qwen3:4b">qwen3:4b</option>
+                </select>
               </div>
             </div>
 
-            <div class="pro-tab-pane" id="proTab-adjust">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <div>
-                <div class="pro-field-label"><span>Filter Presets</span></div>
-                <div class="pro-pill-grid">
-                  <button type="button" class="pro-pill pro-filter-pill active" data-filter="original">Original</button>
-                  <button type="button" class="pro-pill pro-filter-pill" data-filter="bw_noir">B&amp;W Noir</button>
-                  <button type="button" class="pro-pill pro-filter-pill" data-filter="high_contrast">High Contrast</button>
-                  <button type="button" class="pro-pill pro-filter-pill" data-filter="vivid">Vivid</button>
-                  <button type="button" class="pro-pill pro-filter-pill" data-filter="warm">Warm</button>
-                  <button type="button" class="pro-pill pro-filter-pill" data-filter="cool">Cool</button>
-                </div>
+                <label for="storyVoiceSelect" style="display:block;font-size:0.72rem;font-weight:700;color:#a1a1aa;margin-bottom:4px;letter-spacing:0.04em;">NARRATOR VOICE</label>
+                <select id="storyVoiceSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.82rem;">
+                  <option value="af_heart">Heart (Female · Warm)</option>
+                </select>
               </div>
               <div>
-                <div class="pro-field-label"><span>Brightness</span><span id="proBrightnessOut">100%</span></div>
-                <input type="range" class="pro-range" id="proBrightnessRange" min="50" max="150" value="100">
-              </div>
-              <div>
-                <div class="pro-field-label"><span>Contrast</span><span id="proContrastOut">100%</span></div>
-                <input type="range" class="pro-range" id="proContrastRange" min="50" max="160" value="100">
-              </div>
-              <div>
-                <div class="pro-field-label"><span>Saturation</span><span id="proSaturationOut">100%</span></div>
-                <input type="range" class="pro-range" id="proSaturationRange" min="0" max="200" value="100">
+                <label for="storyStyleSelect" style="display:block;font-size:0.72rem;font-weight:700;color:#a1a1aa;margin-bottom:4px;letter-spacing:0.04em;">MOOD</label>
+                <select id="storyStyleSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.82rem;">
+                  <option value="auto" selected>Auto (Match Story Idea)</option>
+                  <option value="horror">Horror</option>
+                  <option value="calm">Calm</option>
+                  <option value="adventure">Adventure</option>
+                  <option value="comedy">Comedy</option>
+                  <option value="mystery">Mystery</option>
+                </select>
               </div>
             </div>
 
-            <div class="pro-tab-pane" id="proTab-effects">
-              <div>
-                <div class="pro-field-label"><span>Video Effects (CapCut Style)</span></div>
-                <div class="pro-pill-grid">
-                  <button type="button" class="pro-pill pro-effect-pill active" data-effect="none">None</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="vignette">Vignette</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="sharpen">Crisp Sharpen</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="vhs">Retro VHS</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="glitch">Glitch RGB</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="glow">Dreamy Glow</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="zoom_pulse">Zoom Pulse</button>
-                  <button type="button" class="pro-pill pro-effect-pill" data-effect="fade_io">Fade In/Out</button>
-                </div>
-              </div>
-              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
-                <label class="toggle-row compact"><input type="checkbox" id="proBlurBgToggle"><span class="switch"></span><b>Blurred Video Background Fill (9:16 / Framed)</b></label>
-                <label class="toggle-row compact"><input type="checkbox" id="proReverseToggle"><span class="switch"></span><b>Reverse Video Playback</b></label>
-              </div>
-            </div>
+            <fieldset style="border:1px solid #27272a;border-radius:10px;padding:8px 12px;margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <legend style="font-size:0.7rem;font-weight:700;color:#a1a1aa;letter-spacing:0.06em;padding:0 6px;">ANIMATION LOOK (9:16)</legend>
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;color:#fafafa;cursor:pointer;">
+                <input type="radio" name="storyLookStyle" value="2d" style="accent-color:#fafafa;">
+                <span><strong>2D</strong> · Flat, static camera</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;color:#fafafa;cursor:pointer;">
+                <input type="radio" name="storyLookStyle" value="2.5d" checked style="accent-color:#fafafa;">
+                <span><strong>2.5D</strong> · Shading, parallax, depth blur</span>
+              </label>
+            </fieldset>
 
-            <div class="pro-tab-pane" id="proTab-audio">
-              <div>
-                <div class="pro-field-label"><span>Playback Speed</span></div>
-                <div class="pro-pill-grid">
-                  <button type="button" class="pro-pill pro-speed-pill" data-speed="0.5">0.5x</button>
-                  <button type="button" class="pro-pill pro-speed-pill" data-speed="0.75">0.75x</button>
-                  <button type="button" class="pro-pill pro-speed-pill active" data-speed="1">1.0x</button>
-                  <button type="button" class="pro-pill pro-speed-pill" data-speed="1.25">1.25x</button>
-                  <button type="button" class="pro-pill pro-speed-pill" data-speed="1.5">1.5x</button>
-                  <button type="button" class="pro-pill pro-speed-pill" data-speed="2">2.0x</button>
-                </div>
-              </div>
-              <div>
-                <div class="pro-field-label"><span>Original Video Volume</span><span id="proVolumeOut">100%</span></div>
-                <input type="range" class="pro-range" id="proVolumeRange" min="0" max="200" value="100">
-              </div>
-              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
-                <div class="pro-field-label"><span>Background Music &amp; 10 Built-in Sounds</span></div>
-                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
-                  <select id="proMusicSelect" class="pro-select" style="flex:1;min-width:0;">
-                    <option value="">None (No Music)</option>
-                    <option value="lofi_chill">🎵 Lo-Fi Chill Beat</option>
-                    <option value="phonk_drift">🔥 Phonk Drift Bass</option>
-                    <option value="calm_rain">🌧 Calm Rain &amp; Ambient</option>
-                    <option value="cinematic_tension">🎬 Cinematic Tension</option>
-                    <option value="upbeat_pop">⚡ Upbeat Viral Pop</option>
-                    <option value="deep_focus">🎧 Deep Focus Synth</option>
-                    <option value="acoustic_warm">🎸 Acoustic Warmth</option>
-                    <option value="horror_drone">👻 Horror Suspense Drone</option>
-                    <option value="epic_rise">🎻 Epic Orchestral Rise</option>
-                    <option value="soft_piano">🎹 Soft Piano Story</option>
-                  </select>
-                  <button type="button" class="pro-btn" id="proMusicPreviewBtn" title="Preview Music">▶</button>
-                </div>
-                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
-                  <input type="file" id="proMusicFileInput" accept="audio/*,.mp3,.wav,.m4a" hidden>
-                  <button type="button" class="pro-btn" id="proImportMusicBtn" style="flex:1;">＋ Import MP3 / Audio</button>
-                  <span id="proMusicFileName" style="font-size:0.72rem;color:rgba(255,255,255,0.55);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-                </div>
-                <div class="pro-field-label"><span>Music Volume</span><span id="proMusicVolumeOut">40%</span></div>
-                <input type="range" class="pro-range" id="proMusicVolumeRange" min="0" max="150" value="40">
-              </div>
-              <div style="display:flex;flex-direction:column;gap:8px;">
-                <label class="toggle-row compact"><input type="checkbox" id="proMuteToggle"><span class="switch"></span><b>Mute Audio</b></label>
-                <label class="toggle-row compact"><input type="checkbox" id="proFadeInToggle"><span class="switch"></span><b>Audio Fade In (0.6s)</b></label>
-                <label class="toggle-row compact"><input type="checkbox" id="proFadeOutToggle"><span class="switch"></span><b>Audio Fade Out (0.6s)</b></label>
-              </div>
-            </div>
-
-            <div class="pro-tab-pane" id="proTab-text">
-              <label class="toggle-row compact"><input type="checkbox" id="proTextEnabled"><span class="switch"></span><b>Enable Text Overlay</b></label>
-              <input type="text" id="proTextInput" class="pro-url-input" value="EPIC MOMENT" placeholder="Enter overlay text...">
-              <div style="display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center;">
+            <div style="background:#121215;border:1px solid #27272a;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+              <div style="font-size:0.72rem;font-weight:700;color:#fafafa;letter-spacing:0.06em;">CAPTION STYLING &amp; LIVE 9:16 PREVIEW</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
                 <div>
-                  <div class="pro-field-label"><span>Font Size</span></div>
-                  <input type="range" class="pro-range" id="proTextSize" min="20" max="84" value="42">
+                  <label for="storyFontSelect" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Font</label>
+                  <select id="storyFontSelect" style="width:100%;height:36px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 8px;font-size:0.82rem;">
+                    <option value="creepster">Creepster</option>
+                    <option value="poppins" selected>Poppins</option>
+                    <option value="bangers">Bangers</option>
+                    <option value="special_elite">Special Elite</option>
+                  </select>
                 </div>
-                <input type="color" id="proTextColor" value="#ffffff" style="width:100%;height:34px;border:none;background:transparent;cursor:pointer;">
+                <div>
+                  <label for="storyWordsRange" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Words / Caption: <span id="storyWordsVal">7</span></label>
+                  <input id="storyWordsRange" type="range" min="3" max="10" value="7" style="width:100%;accent-color:#fafafa;">
+                </div>
               </div>
-              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
-                <label class="toggle-row compact"><input type="checkbox" id="proCaptionsEnabled"><span class="switch"></span><b>Auto Multi-Color Kinetic Captions</b></label>
-                <small style="display:block;margin-top:4px;font-size:0.72rem;color:rgba(255,255,255,0.5);">Highlights each spoken word with dynamic color &amp; scale pop on export.</small>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div>
+                  <label for="storyFontSizeRange" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Size: <span id="storyFontSizeVal">46px</span></label>
+                  <input id="storyFontSizeRange" type="range" min="28" max="96" value="46" style="width:100%;accent-color:#fafafa;">
+                </div>
+                <div>
+                  <label for="storyPosRange" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Position (Y): <span id="storyPosVal">12%</span></label>
+                  <input id="storyPosRange" type="range" min="8" max="80" value="12" style="width:100%;accent-color:#fafafa;">
+                </div>
               </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+                <div>
+                  <label for="storyBaseColor" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Text Colour</label>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <input id="storyBaseColor" type="color" value="#faf5eb" style="width:36px;height:32px;border:1px solid #27272a;border-radius:6px;background:#09090b;padding:2px;cursor:pointer;">
+                    <span id="storyBaseColorHex" style="font-size:0.72rem;color:#d4d4d8;">#faf5eb</span>
+                  </div>
+                </div>
+                <div>
+                  <label for="storyStrokeColor" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Outline Colour</label>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <input id="storyStrokeColor" type="color" value="#000000" style="width:36px;height:32px;border:1px solid #27272a;border-radius:6px;background:#09090b;padding:2px;cursor:pointer;">
+                    <span id="storyStrokeColorHex" style="font-size:0.72rem;color:#d4d4d8;">#000000</span>
+                  </div>
+                </div>
+                <div>
+                  <label for="storyStrokeWidthRange" style="display:block;font-size:0.72rem;color:#a1a1aa;margin-bottom:4px;">Outline: <span id="storyStrokeWidthVal">6px</span></label>
+                  <input id="storyStrokeWidthRange" type="range" min="0" max="12" value="6" style="width:100%;accent-color:#fafafa;">
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:4px;">
+                <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.78rem;color:#fafafa;cursor:pointer;">
+                  <input type="checkbox" id="storyUppercaseChk" style="accent-color:#fafafa;">
+                  <span>Capital letters</span>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.78rem;color:#fafafa;cursor:pointer;">
+                  <input type="checkbox" id="storyBoxChk" style="accent-color:#fafafa;">
+                  <span>Background box</span>
+                </label>
+                <div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;color:#a1a1aa;">
+                  <span>Speed</span>
+                  <select id="storySpeedSelect" style="height:28px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:6px;padding:0 6px;font-size:0.75rem;">
+                    <option value="0.85">0.85x</option>
+                    <option value="0.92" selected>0.92x</option>
+                    <option value="1.0">1.0x</option>
+                    <option value="1.1">1.1x</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px;align-items:center;">
+            <div style="width:100%;display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-size:0.78rem;font-weight:700;letter-spacing:0.06em;color:#a1a1aa;text-transform:uppercase;">Vertical Output</span>
+              <span style="font-size:0.74rem;color:#a1a1aa;">Drag Caption · ⤡ Resize</span>
+            </div>
+            <div id="storyEmptyPreview" style="position:relative;width:100%;max-width:340px;aspect-ratio:9/16;background:#09090b;border:1px dashed #27272a;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;color:#71717a;gap:8px;overflow:hidden;">
+              <div id="storyLiveCaptionMock" style="position:absolute;left:12px;right:12px;top:18%;transform:translateY(-50%);font-family:'Creepster',cursive;font-size:1.35rem;line-height:1.2;text-shadow:0 2px 8px #000;cursor:grab;padding:8px 10px;border:1px dashed rgba(255,255,255,0.38);border-radius:8px;background:rgba(255,255,255,0.04);touch-action:none;user-select:none;">
+                <span style="color:#FFFFFF;">SHE </span><span id="storyMockHiWord" style="color:#FACC15;">KNOCKED</span><span style="color:#FFFFFF;"> TWICE</span>
+                <span id="storyResizeHandle" title="Drag to resize font" style="position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:50%;background:#fafafa;color:#09090b;font-size:11px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;cursor:nwse-resize;box-shadow:0 2px 6px rgba(0,0,0,0.6);touch-action:none;">⤡</span>
+              </div>
+              <div style="font-size:0.9rem;font-weight:600;color:#d4d4d8;margin-top:44px;">9:16 Story Preview</div>
+              <div style="font-size:0.76rem;line-height:1.45;">Drag the caption box or ⤡ handle to adjust position &amp; size.</div>
+            </div>
+            <video id="storyVideoPreview" controls playsinline hidden style="display:none;width:100%;max-width:340px;aspect-ratio:9/16;background:#000;border:1px solid #fafafa;border-radius:12px;"></video>
+            <div style="width:100%;max-width:340px;display:flex;gap:8px;flex-wrap:wrap;">
+              <a id="storyDownloadLink" href="#" download="story.mp4" hidden style="flex:1;min-width:140px;height:42px;display:none;align-items:center;justify-content:center;background:#18181b;color:#fafafa;border:1px solid #fafafa;border-radius:10px;font-size:0.84rem;font-weight:600;text-decoration:none;white-space:nowrap;padding:0 12px;">Download video ↓</a>
+              <button type="button" id="storyRestyleBtn" hidden style="flex:1;min-width:190px;height:42px;display:none;align-items:center;justify-content:center;background:#fafafa;color:#09090b;border:1px solid #fafafa;border-radius:10px;font-size:0.8rem;font-weight:700;cursor:pointer;white-space:nowrap;padding:0 12px;">Apply new look and captions</button>
+            </div>
+
+            <div style="width:100%;max-width:340px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <button type="button" id="storyGenerateBtn" class="primary" style="flex:1;min-width:170px;height:44px;background:#fafafa;color:#09090b;border:1px solid #fafafa;border-radius:10px;font-weight:700;font-size:0.92rem;cursor:pointer;">Generate video</button>
+              <div id="storyCooldownWrap" style="display:none;align-items:center;gap:10px;background:#121215;border:1px solid #3f3f46;border-radius:10px;padding:6px 10px;">
+                <span style="font-size:0.78rem;color:#d4d4d8;font-weight:600;">Unlock with VIP</span>
+                <button type="button" id="storyUnlockVipBtn" style="height:30px;padding:0 12px;background:#fafafa;color:#09090b;border:none;border-radius:7px;font-size:0.76rem;font-weight:800;cursor:pointer;">Get VIP ✦</button>
+              </div>
+            </div>
+
+            <div id="storyStatusBox" role="status" aria-live="polite" style="display:none;width:100%;max-width:340px;box-sizing:border-box;background:#121215;border:1px solid #27272a;border-radius:10px;padding:12px 14px;font-size:0.84rem;color:#e4e4e7;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                <span id="storyStatusText" style="font-weight:600;">Queued…</span>
+                <span id="storyStatusMeta" style="font-size:0.74rem;color:#a1a1aa;"></span>
+              </div>
+              <div style="height:5px;width:100%;background:#09090b;border:1px solid #27272a;border-radius:999px;overflow:hidden;">
+                <div id="storyProgressFill" style="height:100%;width:10%;background:#fafafa;transition:width 0.35s ease;"></div>
+              </div>
+            </div>
+
+            <div style="width:100%;max-width:340px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:10px;box-sizing:border-box;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                <span style="font-size:0.68rem;font-weight:800;letter-spacing:0.1em;color:#a1a1aa;text-transform:uppercase;">Live Console</span>
+                <button type="button" id="storyClearConsoleBtn" style="background:none;border:none;color:#71717a;font-size:0.7rem;cursor:pointer;">Clear</button>
+              </div>
+              <pre id="storyLiveConsole" style="margin:0;max-height:110px;overflow-y:auto;font-family:'Courier New',monospace;font-size:0.71rem;line-height:1.4;color:#d4d4d8;white-space:pre-wrap;word-break:break-word;">[Ready] Animated Stories ready.</pre>
             </div>
           </div>
         </div>
 
-        <div class="pro-timeline-card">
-          <div class="pro-timeline-toolbar">
-            <div class="pro-transport-group" style="flex-wrap:wrap;">
-              <button type="button" class="pro-btn" id="proSplitBtn">✂️ Split</button>
-              <button type="button" class="pro-btn" id="proDeleteLeftBtn">⇤ Delete Left</button>
-              <button type="button" class="pro-btn" id="proDeleteRightBtn">Delete Right ⇥</button>
-              <button type="button" class="pro-btn" id="proDupSegBtn">⧉ Duplicate</button>
-              <button type="button" class="pro-btn pro-btn-danger" id="proDeleteSegBtn">🗑 Delete Clip</button>
-              <button type="button" class="pro-btn" id="proToggleCropBtn">⊡ Visual Crop</button>
+        <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:18px;margin-top:20px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+            <div>
+              <span style="font-size:0.74rem;font-weight:700;letter-spacing:0.06em;color:#a1a1aa;text-transform:uppercase;">Saved Stories</span>
+              <h3 style="margin:2px 0 0;font-size:1rem;font-weight:700;color:#fafafa;">Recent Animated Stories</h3>
             </div>
-            <div class="pro-transport-group">
-              <span style="font-size:0.74rem;color:rgba(255,255,255,0.6);">Zoom</span>
-              <input type="range" id="proZoomRange" class="pro-range" min="1" max="5" step="0.2" value="1" style="width:110px;">
-            </div>
+            <button type="button" id="storyRefreshListBtn" style="height:32px;padding:0 12px;background:#121215;color:#fafafa;border:1px solid #27272a;border-radius:8px;font-size:0.78rem;font-weight:600;cursor:pointer;">↻ Refresh</button>
           </div>
-
-          <div class="pro-timeline-scroll">
-            <div class="pro-timeline-inner" id="proTimelineInner">
-              <div class="pro-ruler" id="proRuler" title="Click or drag to scrub"></div>
-              <div class="pro-track-row" id="proVideoTrack"></div>
-              <div class="pro-overlay-track" id="proOverlayTrack"></div>
-              <div class="pro-playhead" id="proPlayhead" style="left:0%;"></div>
-            </div>
+          <div id="storyHistoryGrid" style="display:flex;flex-direction:column;gap:12px;">
+            <div style="font-size:0.82rem;color:#71717a;">No animated stories generated yet.</div>
           </div>
         </div>
+
+        <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:16px;margin-top:20px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;">
+          <div>
+            <span style="font-size:0.72rem;font-weight:700;letter-spacing:0.06em;color:#a1a1aa;text-transform:uppercase;">Example Short · 9:16</span>
+            <h3 style="margin:4px 0 4px;font-size:1rem;font-weight:700;color:#fafafa;">See What Animated Stories Look Like</h3>
+            <p style="margin:0;font-size:0.82rem;color:#a1a1aa;">Click play to preview AI scene generation, Kokoro voice narration, and live word-highlighted captions.</p>
+          </div>
+          <div style="width:180px;height:320px;border-radius:12px;overflow:hidden;border:1px solid #27272a;background:#000;flex-shrink:0;">
+            <video src="/static/story_example.mp4" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>
+          </div>
+        </div>
+
       </div>
     </section>
 
     <!-- ==========================================================================
+         AI Video Creation (Separate Section Under Animated Stories)
+         ========================================================================== -->
+    <section class="page-section" id="ai-video" style="display:none;">
+      <div style="width:100%;max-width:1160px;margin:0 auto;padding:24px 28px 42px;box-sizing:border-box;">
+        <div id="aiVideoCreationMount"></div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         VIP Section (Majestic Monochrome Luxury Aesthetic)
+         ========================================================================== -->
+    <section class="page-section" id="vip" style="display:none;">
+      <div style="width:100%;max-width:100%;padding:24px 28px 42px;box-sizing:border-box;">
+        <div style="background:linear-gradient(135deg,#121216 0%,#09090b 65%,#18181c 100%);border:1px solid #3f3f46;border-radius:18px;padding:26px 28px;margin-bottom:22px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;box-shadow:0 20px 50px rgba(0,0,0,0.55);">
+          <div style="max-width:680px;">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+              <span style="font-size:0.72rem;font-weight:800;letter-spacing:0.16em;color:#a1a1aa;text-transform:uppercase;">CLIPIFY CREATOR PASS</span>
+              <span id="vipStatusPill" style="font-size:0.7rem;font-weight:800;padding:3px 10px;border-radius:999px;background:#18181b;border:1px solid #27272a;color:#a1a1aa;letter-spacing:0.06em;">FREE TIER</span>
+            </div>
+            <h1 style="margin:0 0 6px;font-size:2rem;font-weight:800;letter-spacing:-0.03em;color:#fafafa;">Clipify VIP Studio</h1>
+            <p style="margin:0;font-size:0.9rem;color:#a1a1aa;line-height:1.5;">Unlock unlimited Animated Stories with zero 1-hour cooldown, Top 10 Cloud AI Models, all 43 Following Animals &amp; Cursor Animations, and 24-hour Top Pin in Promote Clips.</p>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
+            <span id="vipTokenBalanceLabel" style="font-size:0.8rem;color:#d4d4d8;font-weight:600;">Sign in via Tokens to pay with 2,500 Tokens</span>
+            <button type="button" id="vipDiscordBtn" style="height:40px;padding:0 18px;background:#fafafa;color:#09090b;border:1px solid #fafafa;border-radius:10px;font-weight:800;font-size:0.84rem;display:inline-flex;align-items:center;gap:8px;cursor:pointer;">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028z"/></svg>
+              Join Discord
+            </button>
+          </div>
+        </div>
+
+        <div id="vipActionMsg" style="display:none;margin-bottom:16px;padding:12px 16px;background:#0d0d10;border:1px solid #fafafa;border-radius:10px;font-size:0.86rem;font-weight:600;color:#fafafa;"></div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px;margin-bottom:18px;">
+          <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:14px;">
+            <div>
+              <span style="font-size:0.7rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">MEMBERSHIP ACTIVATION</span>
+              <h3 style="margin:4px 0 4px;font-size:1.15rem;color:#fafafa;">Enter VIP Code or Buy with Tokens</h3>
+              <p style="margin:0;font-size:0.82rem;color:#a1a1aa;">Redeem your VIP access code from Discord or activate permanently in your account for 2,500 Tokens.</p>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input id="vipCodeInput" type="text" placeholder="Enter VIP code…" style="flex:1;height:42px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:10px;padding:0 14px;font-size:0.88rem;letter-spacing:0.06em;">
+              <button type="button" id="vipActivateCodeBtn" style="height:42px;padding:0 18px;background:#fafafa;color:#09090b;border:none;border-radius:10px;font-weight:800;font-size:0.84rem;cursor:pointer;">Activate</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div style="flex:1;height:1px;background:#27272a;"></div>
+              <span style="font-size:0.72rem;color:#71717a;font-weight:700;">OR</span>
+              <div style="flex:1;height:1px;background:#27272a;"></div>
+            </div>
+            <button type="button" id="vipBuyTokensBtn" style="width:100%;height:44px;background:#18181b;color:#fafafa;border:1px solid #fafafa;border-radius:10px;font-weight:800;font-size:0.88rem;cursor:pointer;">Buy VIP · 2,500 Tokens</button>
+          </div>
+
+          <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:14px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+              <div>
+                <span style="font-size:0.7rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">CLOUD INFERENCE</span>
+                <h3 style="margin:4px 0 4px;font-size:1.15rem;color:#fafafa;">Top 10 Cloud AI Models</h3>
+              </div>
+              <span id="vipCloudLockBadge" style="font-size:0.7rem;font-weight:800;padding:3px 9px;border-radius:999px;background:#121215;border:1px solid #27272a;color:#71717a;">VIP ONLY</span>
+            </div>
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:#121215;border:1px solid #27272a;border-radius:10px;padding:12px 14px;cursor:pointer;">
+              <div>
+                <div style="font-size:0.88rem;font-weight:700;color:#fafafa;">Enable Cloud Models</div>
+                <div style="font-size:0.76rem;color:#a1a1aa;">Route AI scene &amp; clip generation to high-speed cloud models</div>
+              </div>
+              <input type="checkbox" id="vipCloudToggle" style="width:18px;height:18px;accent-color:#fafafa;cursor:pointer;">
+            </label>
+            <div>
+              <label for="vipCloudModelSelect" style="display:block;font-size:0.74rem;font-weight:700;color:#a1a1aa;margin-bottom:6px;letter-spacing:0.05em;">SELECT CLOUD MODEL (TOP 10)</label>
+              <select id="vipCloudModelSelect" style="width:100%;height:42px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:10px;padding:0 12px;font-size:0.86rem;"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:22px;margin-bottom:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <div>
+              <span style="font-size:0.7rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">STUDIO COMPANION &amp; CURSOR FX</span>
+              <h3 style="margin:4px 0 2px;font-size:1.15rem;color:#fafafa;">Following Animal &amp; Cursor Animations</h3>
+            </div>
+            <span id="vipFxLockNote" style="font-size:0.78rem;color:#a1a1aa;">Preview all styles below · Activate VIP to turn on toggles</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;">
+            <div style="background:#121215;border:1px solid #27272a;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;">
+                <span style="font-size:0.86rem;font-weight:700;color:#fafafa;">Following Animal (Companion)</span>
+                <input type="checkbox" id="vipCompanionToggle" style="width:18px;height:18px;accent-color:#fafafa;cursor:pointer;">
+              </label>
+              <select id="vipCompanionSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.84rem;"></select>
+            </div>
+            <div style="background:#121215;border:1px solid #27272a;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;">
+                <span style="font-size:0.86rem;font-weight:700;color:#fafafa;">Cursor Dropdown Animation (Pointer FX)</span>
+                <input type="checkbox" id="vipPointerToggle" style="width:18px;height:18px;accent-color:#fafafa;cursor:pointer;">
+              </label>
+              <select id="vipPointerSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.84rem;"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" style="background:linear-gradient(90deg,#121215 0%,#09090b 100%);border:1px solid #3f3f46;border-radius:14px;padding:20px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+          <div>
+            <span style="font-size:0.7rem;font-weight:800;letter-spacing:0.14em;color:#fafafa;text-transform:uppercase;">✦ VIP PRIORITY PROMOTION</span>
+            <h3 style="margin:4px 0 4px;font-size:1.1rem;color:#fafafa;">VIP Promoted Clips Stay at the Top for 24 Hours</h3>
+            <p style="margin:0;font-size:0.84rem;color:#a1a1aa;">Every clip promoted by a VIP member is automatically pinned to the top of the Promote Clips feed for 24 hours for maximum views and likes.</p>
+          </div>
+          <button type="button" id="vipOpenPromoteBtn" style="height:40px;padding:0 18px;background:#18181b;color:#fafafa;border:1px solid #fafafa;border-radius:10px;font-weight:700;font-size:0.84rem;cursor:pointer;">Open Promote Clips →</button>
+        </div>
+      </div>
+    </section>
+
+        <!-- ==========================================================================
          Storage & Data Locations (Black & White Aesthetic)
          ========================================================================== -->
     <section class="page-section" id="storage" style="display:none;">
@@ -2037,9 +2712,17 @@
             <p style="margin:0;color:rgba(255,255,255,0.6);font-size:0.9rem;">Change where Clipify AI stores rendered
               Shorts, Ollama models, and Whisper/Hugging Face caches. Optionally move your existing data cleanly.</p>
           </div>
-          <button type="button" id="btnRefreshStorage" class="btn btn-secondary"
-            style="background:#111114;border:1px solid rgba(255,255,255,0.18);color:#fff;padding:9px 16px;border-radius:10px;font-weight:600;cursor:pointer;">↻
-            Refresh Usage</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="openInput" class="btn btn-secondary"
+              style="background:#111114;border:1px solid rgba(255,255,255,0.18);color:#fff;padding:9px 14px;border-radius:10px;font-weight:600;cursor:pointer;"
+              title="Open source / raw video input folder in File Explorer">Open input</button>
+            <button type="button" id="openOutput" class="btn btn-secondary"
+              style="background:#111114;border:1px solid rgba(255,255,255,0.18);color:#fff;padding:9px 14px;border-radius:10px;font-weight:600;cursor:pointer;"
+              title="Open rendered shorts output folder in File Explorer">Open output</button>
+            <button type="button" id="btnRefreshStorage" class="btn btn-secondary"
+              style="background:#111114;border:1px solid rgba(255,255,255,0.18);color:#fff;padding:9px 16px;border-radius:10px;font-weight:600;cursor:pointer;">↻
+              Refresh Usage</button>
+          </div>
         </header>
 
         <div id="storageCardsGrid" style="display:grid;grid-template-columns:1fr;gap:16px;">
@@ -2047,6 +2730,136 @@
           <div
             style="padding:28px;border:1px solid rgba(255,255,255,0.08);border-radius:14px;background:#09090b;color:rgba(255,255,255,0.6);">
             Loading storage configuration…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         PROMOTE CLIPS SECTION (BETA TESTERS)
+         ========================================================================== -->
+    <section class="page-section secondary-section" id="promote" style="display:none;position:relative;overflow:hidden;">
+      <style>
+        @keyframes promotePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.86); } }
+        @keyframes promoteCardIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .promote-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; animation: promotePulse 1.8s ease-in-out infinite; }
+        .promote-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+        .promote-stat-card { background: #121215; border: 1px solid #27272a; border-radius: 12px; padding: 12px 14px; transition: border-color .2s ease, transform .2s ease; }
+        .promote-stat-card:hover { border-color: #3f3f46; transform: translateY(-1px); }
+        .promote-stat-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: .06em; color: #a1a1aa; }
+        .promote-stat-val { font-size: 1.25rem; font-weight: 800; color: #fafafa; margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .promote-input { height: 38px; padding: 0 12px; border-radius: 9px; background: #09090b; border: 1px solid #27272a; color: #fafafa; font-size: 0.84rem; transition: border-color .18s ease, box-shadow .18s ease; outline: none; }
+        .promote-input:focus { border-color: #fafafa; box-shadow: 0 0 0 2px rgba(250,250,250,0.08); }
+        .promote-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .promote-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+        .promote-pill { height: 32px; padding: 0 12px; border-radius: 999px; background: #121215; border: 1px solid #27272a; color: #a1a1aa; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: all .16s ease; }
+        .promote-pill:hover { color: #fafafa; border-color: #3f3f46; }
+        .promote-pill.active { background: #fafafa; color: #09090b; border-color: #fafafa; }
+        .promote-clip-card { background: #121215; border: 1px solid #27272a; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 9px; animation: promoteCardIn .26s ease both; transition: border-color .2s ease, transform .2s ease; }
+        .promote-clip-card:hover { border-color: #3f3f46; transform: translateY(-2px); }
+        .promote-like-btn { padding: 7px 12px; border-radius: 8px; background: #18181b; border: 1px solid #27272a; color: #fafafa; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all .15s ease; }
+        .promote-like-btn:hover { border-color: #52525b; background: #27272a; }
+        .promote-like-btn.liked { background: #fafafa; color: #09090b; border-color: #fafafa; }
+        @media (max-width: 820px) { .promote-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      </style>
+      <div class="autoclip-root is-locked" id="promoteRoot">
+        <div class="autoclip-beta-overlay" id="promoteBetaOverlay">
+          <div class="autoclip-beta-card">
+            <span class="autoclip-beta-badge">BETA ACCESS</span>
+            <h2>CLIPIFY PROMOTE CLIPS</h2>
+            <p class="autoclip-beta-desc">Share your YouTube Shorts, Instagram Reels, and TikTok clips with fellow Clipify AI beta testers.</p>
+            <div class="ac-beta-brief">
+              <div class="ac-beta-brief-title">How Promote Clips works</div>
+              <ul class="ac-beta-brief-list">
+                <li><strong>Submit any clip link</strong> — paste a YouTube Short, Instagram Reel, TikTok, or Twitch clip URL.</li>
+                <li><strong>Community likes &amp; feedback</strong> — beta testers can watch, like, and comment on your promoted clips.</li>
+                <li><strong>Live auto-refreshing feed</strong> — automatically syncs every 60s so everyone sees new clips.</li>
+                <li><strong>Private beta showcase</strong> — reserved for verified Clipify AI beta testers.</li>
+              </ul>
+            </div>
+            <p class="autoclip-beta-sub">Promote Clips is currently in private beta. Join our Discord server to receive your access code and connect with other beta clippers.</p>
+            <label class="autoclip-code-label">
+              Enter code to access beta features (join Discord for code)
+              <div class="autoclip-code-wrap">
+                <input type="password" id="promoteBetaCodeInput" class="autoclip-code-input" placeholder="Enter private beta access code" autocomplete="off">
+                <button type="button" id="promoteBetaShowBtn" class="autoclip-eye-btn">Show</button>
+              </div>
+            </label>
+            <div class="autoclip-beta-error" id="promoteBetaError" hidden></div>
+            <div class="autoclip-beta-actions">
+              <button type="button" id="promoteBetaUnlockBtn" class="autoclip-btn-primary">Unlock Beta</button>
+              <button type="button" id="promoteDiscordBtn" class="autoclip-btn-secondary">Join Discord for Code</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="promoteDashboard" style="display:flex;flex-direction:column;gap:16px;padding:4px 0;">
+          <header class="section-page-head" style="margin-bottom:0;">
+            <div>
+              <span class="eyebrow" style="display:flex;align-items:center;gap:8px;">
+                <span class="nav-beta-tag">BETA</span>
+                <span style="display:inline-flex;align-items:center;gap:5px;color:#fafafa;"><span class="promote-live-dot"></span> LIVE COMMUNITY SHOWCASE</span>
+              </span>
+              <h2>Promote Clips</h2>
+              <p id="promoteLastUpdated" style="color:#a1a1aa;font-size:0.84rem;margin-top:4px;">Syncing live beta feed…</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="promoteSyncCountdown" style="font-size:0.75rem;color:#a1a1aa;background:#121215;border:1px solid #27272a;padding:6px 10px;border-radius:8px;font-variant-numeric:tabular-nums;">Next sync 60s</span>
+              <button type="button" id="promoteRefreshBtn" style="height:36px;padding:0 14px;border-radius:9px;background:#18181b;border:1px solid #27272a;color:#fafafa;font-size:0.82rem;font-weight:600;cursor:pointer;">↻ Refresh Feed</button>
+            </div>
+          </header>
+
+          <div class="promote-stat-grid">
+            <div class="promote-stat-card">
+              <div class="promote-stat-label">Promoted Clips</div>
+              <div class="promote-stat-val" id="promoteStatClips">0</div>
+            </div>
+            <div class="promote-stat-card">
+              <div class="promote-stat-label">Community Likes</div>
+              <div class="promote-stat-val" id="promoteStatLikes">0</div>
+            </div>
+            <div class="promote-stat-card">
+              <div class="promote-stat-label">Comments</div>
+              <div class="promote-stat-val" id="promoteStatComments">0</div>
+            </div>
+            <div class="promote-stat-card">
+              <div class="promote-stat-label">Feed Status</div>
+              <div class="promote-stat-val" style="font-size:0.95rem;display:flex;align-items:center;gap:6px;margin-top:8px;"><span class="promote-live-dot"></span> Auto-Sync 60s</div>
+            </div>
+          </div>
+
+          <div style="background:#121215;border:1px solid #27272a;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:0.92rem;font-weight:700;color:#fafafa;">Submit a Clip Link</div>
+              <span id="promotePlatformBadge" style="font-size:0.72rem;font-weight:600;color:#a1a1aa;background:#18181b;border:1px solid #27272a;padding:3px 9px;border-radius:999px;">Paste a clip URL to auto-detect platform</span>
+            </div>
+            <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr auto;gap:10px;align-items:center;">
+              <input type="url" id="promoteUrlInput" class="promote-input" placeholder="Paste YouTube Short, Instagram Reel, TikTok, or Twitch clip URL…">
+              <input type="text" id="promoteTitleInput" class="promote-input" placeholder="Clip title (optional)" maxlength="120">
+              <input type="text" id="promoteCreatorInput" class="promote-input" placeholder="Your creator name (optional)" maxlength="60">
+              <button type="button" id="promoteSubmitBtn" style="height:38px;padding:0 18px;border-radius:9px;background:#fafafa;border:none;color:#09090b;font-size:0.84rem;font-weight:700;cursor:pointer;white-space:nowrap;">Promote Clip</button>
+            </div>
+            <div id="promoteSubmitStatus" style="font-size:0.8rem;color:#a1a1aa;min-height:16px;"></div>
+          </div>
+
+          <div class="promote-filter-bar">
+            <div class="promote-pills" id="promoteFilterPills">
+              <button type="button" class="promote-pill active" data-plat="ALL">All</button>
+              <button type="button" class="promote-pill" data-plat="YouTube">YouTube</button>
+              <button type="button" class="promote-pill" data-plat="Instagram">Instagram</button>
+              <button type="button" class="promote-pill" data-plat="TikTok">TikTok</button>
+              <button type="button" class="promote-pill" data-plat="Twitch">Twitch</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <input type="search" id="promoteSearchInput" class="promote-input" placeholder="Search clips or creators…" style="height:32px;width:200px;font-size:0.78rem;">
+              <select id="promoteSortSelect" class="promote-input" style="height:32px;font-size:0.78rem;">
+                <option value="newest">Newest</option>
+                <option value="liked">Most Liked</option>
+                <option value="discussed">Most Discussed</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="promoteClipsFeed" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;"></div>
         </div>
       </div>
     </section>
@@ -2062,6 +2875,15 @@
             <span class="autoclip-beta-badge">BETA ACCESS</span>
             <h2>CLIPIFY AUTO CLIPPING</h2>
             <p class="autoclip-beta-desc">Be among the first to experience automated content clipping and publishing.</p>
+            <div class="ac-beta-brief">
+              <div class="ac-beta-brief-title">How Auto Clipping works</div>
+              <ul class="ac-beta-brief-list">
+                <li><strong>Auto-discovers trending live streams &amp; videos</strong> matched to your chosen categories and filters.</li>
+                <li><strong>Clips &amp; brands automatically</strong> — finds peak moments, formats 9:16 shorts, and adds your watermark &amp; text.</li>
+                <li><strong>Auto-posts to YouTube, Instagram, Twitch &amp; TikTok</strong> with independent toggles for each platform.</li>
+                <li><strong>Custom schedule</strong> — run hands-free on your chosen days, time window, and interval.</li>
+              </ul>
+            </div>
             <p class="autoclip-beta-sub">Auto Clipping is currently in private beta. Join our Discord to receive an access code. The complete version will be released after extensive testing and debugging.</p>
             <label class="autoclip-code-label">
               Enter code to access beta features
@@ -2091,6 +2913,7 @@
               <span class="ac-pill">YT: <strong id="acHeaderYtStatus">Checking...</strong></span>
               <span class="ac-pill">IG: <strong id="acHeaderIgStatus">Checking...</strong></span>
               <span class="ac-pill">TW: <strong id="acHeaderTwStatus">Checking...</strong></span>
+              <span class="ac-pill">TT: <strong id="acHeaderTtStatus">Checking...</strong></span>
               <label class="ac-switch" title="Enable scheduled Auto Clipping">
                 <input type="checkbox" id="acMasterEnabled">
                 <span>Auto Run</span>
@@ -2282,7 +3105,7 @@
               <div class="ac-card-head">
                 <div>
                   <h3>Connected Accounts &amp; Platform Controls</h3>
-                  <span class="ac-card-sub">Toggle YouTube, Instagram &amp; Twitch independently and save your account / OAuth credentials</span>
+                  <span class="ac-card-sub">Toggle YouTube, Instagram, Twitch &amp; TikTok independently and save your account / OAuth credentials</span>
                 </div>
                 <div class="ac-toolbar">
                   <label class="ac-switch"><input type="checkbox" id="acReviewBeforePublishToggle"><span>Review Before Publish</span></label>
@@ -2405,6 +3228,42 @@
                     <input type="text" id="acTwChannelName" class="ac-input" placeholder="Channel Login (optional)">
                     <div id="acTwCredsMsg" style="display:none;font-size:0.74rem;"></div>
                     <button type="button" id="acBtnSaveTwCreds" class="ac-btn-primary ac-btn-sm">Save &amp; Connect</button>
+                  </div>
+                </div>
+
+                <!-- TikTok Account Card -->
+                <div class="ac-account-card">
+                  <div class="ac-account-top">
+                    <div class="ac-account-brand">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>
+                      <span>TikTok</span>
+                    </div>
+                    <label class="ac-switch" title="Enable auto-publishing to TikTok"><input type="checkbox" id="acPublishTikTokToggle" checked><span>Enabled</span></label>
+                  </div>
+                  <div class="ac-account-status-row">
+                    <div id="acTtAccountInfo" style="color:#a1a1aa;">Not connected</div>
+                    <button type="button" id="acBtnDisconnectTt" class="ac-inline-disconnect" style="display:none;">Disconnect</button>
+                  </div>
+                  <div class="ac-creds-drawer open" id="acTtCredsDrawer">
+                    <div class="ac-creds-callback-row">
+                      <div class="ac-creds-hint">Callback: <code id="acTtRedirectUri">http://127.0.0.1:5000/api/publish/oauth/tiktok/callback</code></div>
+                      <button type="button" class="ac-creds-link-btn ac-copy-callback-btn" data-copy-target="acTtRedirectUri">Copy</button>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acTtClientKey" class="ac-input" placeholder="TikTok Client Key">
+                      <a href="https://developers.tiktok.com/apps/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get TikTok Client Key">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="password" id="acTtClientSecret" class="ac-input" placeholder="TikTok Client Secret">
+                      <a href="https://developers.tiktok.com/apps/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get TikTok Client Secret">Get ↗</a>
+                    </div>
+                    <div class="ac-input-with-get">
+                      <input type="text" id="acTtAccessToken" class="ac-input" placeholder="TikTok Access Token">
+                      <a href="https://developers.tiktok.com/doc/oauth-user-access-token-management/" target="_blank" rel="noopener noreferrer" class="ac-get-btn" title="Get TikTok Access Token">Get ↗</a>
+                    </div>
+                    <input type="text" id="acTtOpenId" class="ac-input" placeholder="TikTok Open ID (optional)">
+                    <div id="acTtCredsMsg" style="display:none;font-size:0.74rem;"></div>
+                    <button type="button" id="acBtnSaveTtCreds" class="ac-btn-primary ac-btn-sm">Save &amp; Connect</button>
                   </div>
                 </div>
               </div>
@@ -3136,7 +3995,7 @@
               <input type="text" id="fxUnlockCodeInput" class="clipify-fx-code-input" placeholder="Enter unlock code..." autocomplete="off" spellcheck="false" />
               <button type="button" id="btnFxUnlockCode" class="clipify-fx-enter-btn">Enter</button>
             </div>
-            <a href="https://discord.gg/5ZBsasgryX" target="_blank" rel="noopener noreferrer" class="clipify-fx-discord-btn" title="Get community codes on Discord">
+            <a href="https://discord.gg/rtzXTuC42R" target="_blank" rel="noopener noreferrer" class="clipify-fx-discord-btn" title="Get community codes on Discord">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
               <span>Discord</span>
             </a>
@@ -3392,21 +4251,28 @@
   </main>
   <script src="{{ url_for('static', filename='pipeline_status.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='review_player.js', v='4.0.12') }}"></script>
-  <script src="{{ url_for('static', filename='forest_game.js', v='6.0.17.3') }}"></script>
-  <script src="{{ url_for('static', filename='updater.js', v='6.0.15.2') }}"></script>
+  <script src="{{ url_for('static', filename='forest_game.js', v='6.0.23.2') }}"></script>
+  <script src="{{ url_for('static', filename='updater.js', v='6.0.23.2') }}"></script>
   <script src="{{ url_for('static', filename='model_hub.js', v='6.0.17.3') }}"></script>
   <script src="{{ url_for('static', filename='android_bridge.js', v='6.0.15.2') }}"></script>
-  <script src="{{ url_for('static', filename='app.js', v='6.0.23') }}"></script>
-  <script src="{{ url_for('static', filename='beta_matrix.js', v='4.0.12.3') }}"></script>
-  <script src="{{ url_for('static', filename='tour.js', v='6.0.22') }}"></script>
-  <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.21') }}"></script>
+  <script src="{{ url_for('static', filename='app.js', v='6.0.52') }}"></script>
+  <script src="{{ url_for('static', filename='beta_matrix.js', v='6.0.23.9') }}"></script>
+  <script src="{{ url_for('static', filename='tour.js', v='6.0.23.9') }}"></script>
+  <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.23.2') }}"></script>
   <script src="{{ url_for('static', filename='cache_manager.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='clippy.js', v='6.0.22') }}"></script>
   <script src="{{ url_for('static', filename='trending.js', v='6.0.20') }}"></script>
   <script src="{{ url_for('static', filename='auto_clip.js', v='6.0.27') }}"></script>
+  <script src="{{ url_for('static', filename='promote_clips.js', v='6.0.23.2') }}"></script>
   <script src="{{ url_for('static', filename='caption_playground.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='gpu_selector.js', v='5.0.4') }}"></script>
-  <script src="{{ url_for('static', filename='pro_editor.js', v='6.0.15.2') }}"></script>
+  <script src="{{ url_for('static', filename='pro_editor.js', v='6.0.23.9') }}"></script>
+  <script src="{{ url_for('static', filename='account_tokens.js', v='6.0.23.6') }}"></script>
+  <script src="{{ url_for('static', filename='sludge.js', v='6.0.30.1') }}"></script>
+  <script src="{{ url_for('static', filename='animated_stories.js', v='6.0.52') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='ai_video_creation.css', v='1.0.2') }}">
+  <script src="{{ url_for('static', filename='ai_video_creation.js', v='1.0.2') }}"></script>
+  <script src="{{ url_for('static', filename='vip.js', v='6.0.50') }}"></script>
   <script>
     if (window.location.search.includes('open_support=1') || window.location.hash.includes('support')) {
       window.addEventListener('load', () => setTimeout(() => window.showSupportModal && window.showSupportModal(), 0));

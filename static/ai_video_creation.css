@@ -1,0 +1,418 @@
+/* W3: AI Video Creation — Clean 3-Zone Monochrome Studio + Model Manager Drawer */
+#aiVideoCreationRoot {
+  color: #f5f5f5;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+#aiVideoCreationRoot *,
+#aiVideoCreationRoot *::before,
+#aiVideoCreationRoot *::after {
+  box-sizing: border-box;
+}
+
+#aiVideoCreationRoot .aiv-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #262626;
+}
+
+#aiVideoCreationRoot .aiv-kicker {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  color: #a3a3a3;
+  text-transform: uppercase;
+}
+
+#aiVideoCreationRoot .aiv-title {
+  margin: 4px 0 4px;
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+#aiVideoCreationRoot .aiv-subtitle {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #a3a3a3;
+}
+
+#aiVideoCreationRoot .aiv-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+#aiVideoCreationRoot .aiv-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  padding: 5px 10px;
+  border: 1px solid #333333;
+  background: #0a0a0a;
+  color: #f5f5f5;
+  border-radius: 6px;
+  letter-spacing: 0.04em;
+}
+
+#aiVideoCreationRoot .aiv-hw-banner {
+  border: 1px solid #333333;
+  background: #0a0a0a;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: #d4d4d8;
+}
+
+#aiVideoCreationRoot .aiv-hw-banner strong {
+  color: #ffffff;
+}
+
+/* Generous 3-zone layout: left composer (380px), right/center preview + timeline */
+#aiVideoCreationRoot .aiv-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  #aiVideoCreationRoot .aiv-studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+#aiVideoCreationRoot .aiv-card {
+  background: #0a0a0a;
+  border: 1px solid #262626;
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+#aiVideoCreationRoot .aiv-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#aiVideoCreationRoot .aiv-row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#aiVideoCreationRoot .aiv-cols-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 560px) {
+  #aiVideoCreationRoot .aiv-cols-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+#aiVideoCreationRoot .aiv-label {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #a3a3a3;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+#aiVideoCreationRoot .aiv-mode-toggle {
+  display: flex;
+  border: 1px solid #333333;
+  background: #000000;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+#aiVideoCreationRoot .aiv-mode-btn {
+  flex: 1;
+  appearance: none;
+  background: #000000;
+  color: #a3a3a3;
+  border: none;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+#aiVideoCreationRoot .aiv-mode-btn.active {
+  background: #ffffff;
+  color: #000000;
+}
+
+#aiVideoCreationRoot .aiv-input,
+#aiVideoCreationRoot .aiv-select,
+#aiVideoCreationRoot .aiv-textarea {
+  width: 100%;
+  background: #000000;
+  color: #f5f5f5;
+  border: 1px solid #333333;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 0.86rem;
+  min-height: 42px;
+}
+
+#aiVideoCreationRoot .aiv-textarea {
+  resize: vertical;
+  min-height: 92px;
+  line-height: 1.45;
+}
+
+#aiVideoCreationRoot .aiv-btn {
+  appearance: none;
+  background: #0a0a0a;
+  color: #ffffff;
+  border: 1px solid #3f3f46;
+  border-radius: 8px;
+  padding: 0 14px;
+  min-height: 44px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+#aiVideoCreationRoot .aiv-btn:hover:not(:disabled) {
+  border-color: #ffffff;
+}
+
+#aiVideoCreationRoot .aiv-btn:focus-visible,
+#aiVideoCreationRoot .aiv-mode-btn:focus-visible,
+#aiVideoCreationRoot .aiv-input:focus-visible,
+#aiVideoCreationRoot .aiv-select:focus-visible,
+#aiVideoCreationRoot .aiv-textarea:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+#aiVideoCreationRoot .aiv-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+#aiVideoCreationRoot .aiv-btn-primary {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  font-weight: 700;
+}
+
+#aiVideoCreationRoot .aiv-btn-sm {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 0.74rem;
+}
+
+#aiVideoCreationRoot .aiv-note {
+  border: 1px solid #333333;
+  background: #000000;
+  color: #d4d4d8;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  border-radius: 8px;
+}
+
+#aiVideoCreationRoot .aiv-details {
+  border: 1px solid #262626;
+  background: #000000;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+#aiVideoCreationRoot .aiv-details summary {
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #f5f5f5;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#aiVideoCreationRoot .aiv-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #f5f5f5;
+  cursor: pointer;
+}
+
+/* Center/Right Large 9:16 Stage */
+#aiVideoCreationRoot .aiv-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+#aiVideoCreationRoot .aiv-preview-box {
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 9 / 16;
+  background: #000000;
+  border: 1px solid #333333;
+  border-radius: 14px;
+  padding: 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #a3a3a3;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow: hidden;
+}
+
+#aiVideoCreationRoot .aiv-preview-box video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#aiVideoCreationRoot .aiv-progress-track {
+  width: 100%;
+  height: 5px;
+  background: #262626;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+#aiVideoCreationRoot .aiv-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #ffffff;
+  transition: width 0.25s ease;
+}
+
+/* Shot timeline below preview */
+#aiVideoCreationRoot .aiv-timeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+#aiVideoCreationRoot .aiv-shot-card {
+  background: #000000;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.76rem;
+}
+
+#aiVideoCreationRoot .aiv-shot-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  color: #ffffff;
+}
+
+#aiVideoCreationRoot .aiv-console {
+  background: #000000;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  padding: 10px;
+  max-height: 180px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.48;
+  color: #e5e5e5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin: 0;
+}
+
+/* Model Manager Drawer / Modal */
+#aivModelsBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483650;
+  background: rgba(0, 0, 0, 0.76);
+  display: flex;
+  justify-content: flex-end;
+}
+
+#aivModelsBackdrop[hidden] {
+  display: none;
+}
+
+#aivModelsDrawer {
+  width: min(560px, 100vw);
+  height: 100vh;
+  background: #0a0a0a;
+  border-left: 1px solid #333333;
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: #f5f5f5;
+  box-sizing: border-box;
+}
+
+#aivModelsDrawer .aiv-model-card {
+  background: #000000;
+  border: 1px solid #262626;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#aivModelsDrawer .aiv-model-card.installed {
+  border-color: #ffffff;
+}
+
+#aivModelsDrawer .aiv-model-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: #a3a3a3;
+}

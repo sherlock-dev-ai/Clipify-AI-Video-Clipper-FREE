@@ -282,7 +282,7 @@ def assign_role(
     user_agent: str,
 ) -> tuple[int, dict[str, Any]]:
     if not is_admin_allowed(admin_username, platform_hdr, user_agent):
-        return 403, {"ok": False, "error": "Admin access is restricted to sherlock.fy on Windows desktop."}
+        return 403, {"ok": False, "error": "Unauthorized."}
 
     target = clean_username(target_username)
     role = str(new_role or "").strip().lower()
@@ -328,7 +328,7 @@ def assign_role(
 
 def lookup_user_role(admin_username: str, target_username: str, platform_hdr: str, user_agent: str) -> tuple[int, dict[str, Any]]:
     if not is_admin_allowed(admin_username, platform_hdr, user_agent):
-        return 403, {"ok": False, "error": "Admin access is restricted to sherlock.fy on Windows desktop."}
+        return 403, {"ok": False, "error": "Unauthorized."}
     target = clean_username(target_username)
     if not target:
         return 400, {"ok": False, "error": "Username required."}

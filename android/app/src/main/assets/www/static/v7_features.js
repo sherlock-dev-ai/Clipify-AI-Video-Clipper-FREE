@@ -294,9 +294,11 @@
       });
     });
 
-    // Hydrate saved direct links when unlocked
-    fetch('/api/autoclip/accounts/links', { headers: apiHeaders() })
+    // Hydrate saved direct links ONLY when beta is unlocked (prevents 403 console noise on locked pages)
+    fetch('/api/autoclip/beta/status', { headers: apiHeaders() })
       .then((r) => (r.ok ? r.json() : null))
+      .then((st) => (st && st.unlocked ? fetch('/api/autoclip/accounts/links', { headers: apiHeaders() }) : null))
+      .then((r) => (r && r.ok ? r.json() : null))
       .then((d) => {
         if (!d || !d.links) return;
         for (const p of platforms) {
@@ -304,7 +306,9 @@
           if (lk && lk.connected) {
             const infoEl = document.getElementById(p.infoId);
             const inp = document.getElementById(`v7LinkInput_${p.key}`);
+            const stEl = document.getElementById(`v7LinkStatus_${p.key}`);
             if (inp && lk.profile_url) inp.value = lk.profile_url;
+            if (stEl) { stEl.style.color = '#4ade80'; stEl.textContent = `✓ Linked ${lk.account_name}`; }
             if (infoEl) {
               infoEl.innerHTML = `<strong style="color:#4ade80;">● Connected: ${esc(lk.account_name)}</strong>`;
             }
@@ -383,8 +387,8 @@
       <div class="v7-modal-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
         <div class="v7-modal-title-row">
           <div>
-            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">Admin Panel · Role Manager</h3>
-            <div style="font-size:0.72rem;color:#a5b4fc;">Windows Only · Authenticated as sherlock.fy</div>
+            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">Admin Panel</h3>
+            <div style="font-size:0.72rem;color:#a1a1aa;">Manage user roles &amp; quotas</div>
           </div>
           <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
         </div>

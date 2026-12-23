@@ -387,8 +387,8 @@
       <div class="v7-modal-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
         <div class="v7-modal-title-row">
           <div>
-            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">Admin Panel · Role Manager</h3>
-            <div style="font-size:0.72rem;color:#a5b4fc;">Windows Only · Authenticated as sherlock.fy</div>
+            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">Admin Panel</h3>
+            <div style="font-size:0.72rem;color:#a1a1aa;">Manage user roles &amp; quotas</div>
           </div>
           <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
         </div>

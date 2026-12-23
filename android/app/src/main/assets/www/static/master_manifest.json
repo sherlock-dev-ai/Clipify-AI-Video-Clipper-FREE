@@ -1,11 +1,11 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798041894,
+  "generated_at": 1798052879,
   "file_count": 112,
   "files": {
     "app.py": {
-      "sha256": "2d6f896fc07c105043b15b9519791465737f1fb3fdeb8e83db677afcb0b22297",
-      "size": 484398
+      "sha256": "b9f2a47dafd2d30437ceb1140db9955ee827c2f5254d69025f18c434e7061b5b",
+      "size": 485063
     },
     "main.py": {
       "sha256": "7b16abe12cc856070ffbc319e0fcec4ec988d97036af1a454fb632c19890a0f0",
@@ -32,8 +32,8 @@
       "size": 20456
     },
     "v7_service.py": {
-      "sha256": "5210549065d067909147e3bd51ecd34814732d9b6a943e172f7f1529c0c874cd",
-      "size": 30731
+      "sha256": "28ac39ee44662d3d7ee5bb8451b171e592a421ff9c8db85626517e68e3248d0c",
+      "size": 30635
     },
     "trending_service.py": {
       "sha256": "b0cdb6ed592c108074cea2bd515bc1293439ba9b9b0bd616da307b447d7d6e78",
@@ -48,16 +48,16 @@
       "size": 10137
     },
     "templates/index.html": {
-      "sha256": "4ee81962756298c0a0ace28bcdd55b87a8a3dd582b131272f5faef7e7ad25315",
-      "size": 294984
+      "sha256": "836c06e39bc953b7304ec0965ec8b5a3b952e462b8d2d0c05d21beb497e0b5bd",
+      "size": 294595
     },
     "templates/live.html": {
-      "sha256": "e9790b4b986ebe650939e0d5aca8d66412f6812861503ff41bdc59700ffdd26a",
-      "size": 63481
+      "sha256": "5993575f315eddad3342319a87c32ad8407db4cac2f108712235514abf190f3b",
+      "size": 63154
     },
     "templates/narrate.html": {
-      "sha256": "07677ec818d0c15d02e50f13e66a491e405b3fb8827ee72db5f7c2d318b764d7",
-      "size": 33252
+      "sha256": "35daed85cf72d02e94740ebc79c9674bdd5e63901cc3ff468227e03d249b670a",
+      "size": 32958
     },
     "templates/uninstall.html": {
       "sha256": "985ac45174eaec4f6a4d40896c068515c38f698fc01df5a08e5a0f6c24ac3b43",
@@ -420,12 +420,12 @@
       "size": 48855
     },
     "static/v7_features.css": {
-      "sha256": "27150dce75bdd9118ca007730ae85ef36bb66c62e41fd38e8ee69a8c9d6db8f6",
-      "size": 7010
+      "sha256": "e1811f5da407ff237c6d5319757a0ecae46847f29c338f6a414bf78ec7dc329a",
+      "size": 8639
     },
     "static/v7_features.js": {
-      "sha256": "c00ddf2a5dafeaecbc2d6ac3999d63e85fb05e0eeb770859e88c11ff2860a8ff",
-      "size": 26551
+      "sha256": "99c19481463795113f133d39ab37fbadd1b0a0205a4c63b971ef49bbd1891e7b",
+      "size": 26924
     },
     "static/vip.js": {
       "sha256": "ca23ccd17bb2a09b98d1006dab0c0becf9c6aca582ad10f0b91feeaafc4d0b94",

@@ -7983,14 +7983,49 @@ def updater_apply():
         return jsonify({"ok": False, "error": f"In-place update failed: {exc}"}), 500
 
 
+@app.post("/api/highlights/analyze")
+def api_highlights_analyze():
+    """Unified W6 variable-length highlight analyzer (sentence/silence snapped, scored with reasons)."""
+    data = request.get_json(silent=True) or {}
+    raw_path = str(data.get("video_path") or "").strip()
+    if not raw_path:
+        return jsonify({"ok": False, "error": "video_path is required"}), 400
+    vp = Path(raw_path).resolve()
+    allowed_roots = [ROOT.resolve(), (ROOT / "cache").resolve(), (ROOT / "downloads").resolve(), (ROOT / "qa").resolve()]
+    if not any(str(vp).startswith(str(ar)) for ar in allowed_roots) or not vp.is_file():
+        return jsonify({"ok": False, "error": "video_path must point to an existing file inside the workspace"}), 400
+    try:
+        import highlight_engine
+
+        res = highlight_engine.find_best_highlights(
+            vp,
+            count=int(data.get("count", 3)),
+            min_dur=float(data.get("min_duration", 20.0)),
+            max_dur=float(data.get("max_duration", 60.0)),
+            mode=str(data.get("mode", "create")),
+            use_whisper=bool(data.get("use_whisper", True)),
+            use_llm=bool(data.get("use_llm", True)),
+        )
+        return jsonify({"ok": True, **res})
+    except Exception as ex:
+        logger.warning("highlight analysis failed: %s", ex)
+        return jsonify({"ok": False, "error": str(ex)}), 500
+
+
 @app.get("/api/health")
 def health():
+    disk_free_gb = 0.0
+    try:
+        disk_free_gb = round(shutil.disk_usage(str(ROOT)).free / (1024 ** 3), 2)
+    except Exception:
+        pass
     if request.args.get("fast") == "1":
         return jsonify({
             "ok": True,
             "pid": os.getpid(),
             "version": APP_VERSION,
             "port": APP_PORT,
+            "disk_free_gb": disk_free_gb,
         })
     installed, error = _discover_ollama_models()
     return jsonify({
@@ -8006,6 +8041,7 @@ def health():
         "app_dir": str(ROOT),
         "user_data_dir": str(USER_DATA_DIR),
         "port": APP_PORT,
+        "disk_free_gb": disk_free_gb,
     })
 
 

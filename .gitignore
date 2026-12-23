@@ -2,6 +2,7 @@
 .env
 .env.local
 .env.*.local
+bot.env
 
 # Input directory - ignore all content except placeholder
 input/*
@@ -27,6 +28,12 @@ extra-clips-enabled.txt
 
 # Virtual environments & runtime
 runtime/
+
+# Android Play Store signing credentials
+keystore.properties
+android/keystore.properties
+*.jks
+*.keystore
 env/
 venv/
 .env/
@@ -130,6 +137,10 @@ build/installer_app/resources/payload/
 build/installer_app/resources/.payload-stage*
 
 # Media files, downloads, models & binaries
+qa/clips/_src/
+data/hf_token.dpapi
+data/*.dpapi
+data/*.key
 installer/
 narrate download/
 narrate clips/

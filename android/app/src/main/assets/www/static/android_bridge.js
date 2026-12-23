@@ -11,6 +11,19 @@
 
   const isAndroid = !!(window.AndroidBridge || navigator.userAgent.includes('Android') || window.location.protocol === 'file:');
 
+  function toPlayableMediaUrl(raw) {
+    if (!raw) return '';
+    const s = String(raw).trim();
+    if (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('blob:') || s.startsWith('data:')) return s;
+    if (window.AndroidBridge && typeof window.AndroidBridge.getPlayableMediaUrl === 'function') {
+      try {
+        const mapped = window.AndroidBridge.getPlayableMediaUrl(s);
+        if (mapped) return mapped;
+      } catch (_) {}
+    }
+    return s.startsWith('file://') ? s : ('file://' + s);
+  }
+
   if (!isAndroid) {
     // On pure desktop browser without Android bridge, do nothing
     return;
@@ -121,8 +134,8 @@
         endpoint = '/api/' + endpoint.split('/api/')[1];
       }
 
-      // Try desktop bridge connection asynchronously if available
-      if (window.AndroidBridge && (window.AndroidBridge.callApiAsync || window.AndroidBridge.callApi)) {
+      // Try desktop bridge connection asynchronously if available (skip standalone mobile-handled Stories & VIP routes)
+      if (!endpoint.startsWith('/api/stories') && !endpoint.startsWith('/api/vip/') && window.AndroidBridge && (window.AndroidBridge.callApiAsync || window.AndroidBridge.callApi)) {
         try {
           const method = (options.method || 'GET').toUpperCase();
           let body = null;
@@ -156,8 +169,48 @@
         }
       }
 
-      window.onMobileImportProgress = function (progress, stage, filePath, title, err) {
+      window.onMobileImportProgress = function (progress, stage, filePath, title, err, durationSec, sizeMb) {
         const pct = Math.max(0, Math.min(100, Number(progress) || 0));
+        if (window._activeSludgeImport) {
+          const isBg = window._activeSludgeImport.isBg;
+          const stEl = document.getElementById(isBg ? 'sludgeDefaultBgStatus' : 'sludgeMainYtStatus');
+          if (stEl && pct < 100) {
+            stEl.style.color = '#fafafa';
+            stEl.textContent = `${pct}% · ${stage || 'Downloading YouTube video...'}`;
+          }
+          if (isBg) {
+            const wrap = document.getElementById('sludgeBgDlBarWrap');
+            const fill = document.getElementById('sludgeBgDlBarFill');
+            const dlBtn = document.getElementById('sludgeDownloadDefaultBtn');
+            if (wrap) wrap.hidden = false;
+            if (fill) fill.style.width = `${Math.max(3, pct)}%`;
+            if (dlBtn && pct < 100) {
+              dlBtn.disabled = true;
+              dlBtn.textContent = `Downloading… ${pct}%`;
+            }
+            const logEl = document.getElementById('sludgeLog');
+            if (logEl && stage && window._lastBgLogMsg !== stage) {
+              window._lastBgLogMsg = stage;
+              logEl.textContent += (logEl.textContent ? '\n' : '') + `[BG ${pct}%] ${stage}`;
+              logEl.scrollTop = logEl.scrollHeight;
+            }
+          }
+          if (pct >= 100) {
+            const resolveFn = window._activeSludgeImport.resolve;
+            window._activeSludgeImport = null;
+            if (resolveFn) {
+              resolveFn({
+                ok: !(err && err.length > 0) && Boolean(filePath),
+                filePath,
+                title,
+                err,
+                stage,
+                duration: Number(durationSec) || 0,
+                size_mb: Number(sizeMb) || 0
+              });
+            }
+          }
+        }
         if (!window._activeMobileYtJob) return;
         window._activeMobileYtJob.progress = pct;
         window._activeMobileYtJob.stage = stage || 'Downloading...';
@@ -174,7 +227,7 @@
             window._lastAndroidUri = filePath;
             const srcPrev = document.getElementById('sourcePreview');
             if (srcPrev) {
-              const fUrl = filePath.startsWith('file://') ? filePath : ('file://' + filePath);
+              const fUrl = toPlayableMediaUrl(filePath);
               srcPrev.src = fUrl;
               srcPrev.hidden = false;
               try { srcPrev.load(); } catch (_) {}
@@ -189,11 +242,11 @@
       window.onMobileRenderProgress = function (progress, stage, outputPath, metaJson, outputsJson) {
         const pct = Math.max(0, Math.min(100, Number(progress) || 0));
         const hasOutput = Boolean(outputPath && outputPath.length > 0);
-        const fileUrl = hasOutput ? (outputPath.startsWith('file://') ? outputPath : 'file://' + outputPath) : '';
+        const fileUrl = hasOutput ? toPlayableMediaUrl(outputPath) : '';
         let allOutputs = [];
         try {
           const parsedOuts = outputsJson ? JSON.parse(outputsJson) : [];
-          if (Array.isArray(parsedOuts) && parsedOuts.length > 0) allOutputs = parsedOuts;
+          if (Array.isArray(parsedOuts) && parsedOuts.length > 0) allOutputs = parsedOuts.map(toPlayableMediaUrl);
         } catch (_) {}
         if (allOutputs.length === 0 && fileUrl) allOutputs = [fileUrl];
 
@@ -239,6 +292,43 @@
             window._activeMobileRenderJob.status = 'error';
             window._activeMobileRenderJob.error = stage || 'Render failed';
           }
+        }
+        if (window._activeSludgeJob) {
+          window._activeSludgeJob.ok = true;
+          window._activeSludgeJob.progress = pct;
+          window._activeSludgeJob.stage = stage || 'Rendering Sludge Short...';
+          appendMobileLog(window._activeSludgeJob, stage);
+          if (pct >= 100 && allOutputs.length > 0) {
+            window._activeSludgeJob.status = 'done';
+            window._activeSludgeJob.outputs = allOutputs;
+            window._activeSludgeJob.clips = clipsArr;
+            window._activeSludgeJob.candidates = candList;
+            window._activeSludgeJob.output_metadata = outMetaObj;
+          } else if (pct >= 100 && !hasOutput) {
+            window._activeSludgeJob.status = 'error';
+            window._activeSludgeJob.error = stage || 'Render failed';
+          }
+        }
+        if (allOutputs.length > 0 && pct >= 100) {
+          try {
+            const cat = window._activeSludgeJob ? 'sludge' : (window._activeNarrateJob ? 'narrate' : 'standard');
+            const metaStore = JSON.parse(localStorage.getItem('clipify_mobile_clip_meta') || '{}');
+            allOutputs.forEach((u, i) => {
+              const fname = decodeURIComponent(u.split('/').pop() || '');
+              const entry = outMetaObj[u] || clipsArr[i] || {};
+              const cand = candList[i] || {};
+              const durCalc = (cand.end && cand.start !== undefined) ? Math.max(1, Math.round(cand.end - cand.start)) : 30;
+              if (fname) {
+                metaStore[fname] = {
+                  title: entry.title || cand.title || fname,
+                  description: entry.description || cand.description || '',
+                  duration: durCalc,
+                  category: cat
+                };
+              }
+            });
+            localStorage.setItem('clipify_mobile_clip_meta', JSON.stringify(metaStore));
+          } catch (_) {}
         }
         if (window._activeInstantJob) {
           window._activeInstantJob.ok = true;
@@ -289,7 +379,10 @@
         };
 
         const maxHeight = parseInt(window._mobileSelectedImportQuality || document.querySelector('.mobile-import-quality-select')?.value || '4320', 10) || 4320;
-        if (window.AndroidBridge && window.AndroidBridge.startYouTubeImportWithQuality) {
+        const capLang = document.getElementById('instantCaptionLang')?.value || document.getElementById('createLanguageSelect')?.value || 'auto';
+        if (window.AndroidBridge && window.AndroidBridge.startYouTubeImportWithOptions) {
+          window.AndroidBridge.startYouTubeImportWithOptions(reqUrl, maxHeight, capLang);
+        } else if (window.AndroidBridge && window.AndroidBridge.startYouTubeImportWithQuality) {
           window.AndroidBridge.startYouTubeImportWithQuality(reqUrl, maxHeight);
         } else if (window.AndroidBridge && window.AndroidBridge.startYouTubeImport) {
           window.AndroidBridge.startYouTubeImport(reqUrl);
@@ -367,7 +460,8 @@
         window._lastRenderStartMs = Date.now();
 
         const rId = 'mobile_job_' + Date.now();
-        const dur = Math.max(5, Math.min(180, Number(reqBody.max_duration || reqBody.duration || 30)));
+        // W6: Pass max window (default 60s); AndroidMediaProcessor varies length 20s..targetMs and snaps to sentences
+        const dur = Math.max(20, Math.min(180, Number(reqBody.max_duration || reqBody.duration || 60)));
         const isSplit = reqBody.layout === 'split' || reqBody.split_screen === '1' || reqBody.gaming_split === '1';
         const layoutMode = isSplit ? 'split' : 'center';
         const captionsOn = reqBody.captions !== 'no' && reqBody.disable_captions !== '1' && reqBody.captions_enabled !== '0';
@@ -415,11 +509,14 @@
             captionMinWords: Math.max(1, Math.min(8, parseInt(reqBody.caption_min_words || document.getElementById('captionMinWords')?.value || '2', 10) || 2)),
             captionMaxWords: Math.max(1, Math.min(12, parseInt(reqBody.caption_max_words || document.getElementById('captionMaxWords')?.value || '4', 10) || 4)),
             swapSplit: Boolean(reqBody.swap_split === '1' || reqBody.swap_split === true),
+            wholeGameplay: Boolean(reqBody.whole_gameplay === '1' || reqBody.whole_gameplay === true),
             textOverlayText: textOverlayText,
             textOverlayX: textOverlayX,
             textOverlayY: textOverlayY,
             textOverlaySize: textOverlaySize,
-            textOverlayColor: textOverlayColor
+            textOverlayColor: textOverlayColor,
+            captionLang: reqBody.language || reqBody.caption_language || document.getElementById('createLanguageSelect')?.value || 'auto',
+            faceTrack: window._mobileFaceTrack !== false
           }));
         } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithQuality) {
           window.AndroidBridge.startRenderWithQuality(window._lastAndroidUri, dur, layoutMode, captionsOn, count, maxHeight);
@@ -471,6 +568,10 @@
 
         const count = Math.max(1, Math.min(5, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
         const pgState = window.captionPlaygroundState || {};
+        const rawCreateFont = window._mobileInstantFont || document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold';
+        const instantFont = (rawCreateFont && rawCreateFont !== 'none') ? rawCreateFont : 'Montserrat Extra Bold';
+        const instantMinWords = Math.max(1, Math.min(8, parseInt(document.getElementById('captionMinWords')?.value || '2', 10) || 2));
+        const instantMaxWords = Math.max(instantMinWords, Math.min(12, parseInt(document.getElementById('captionMaxWords')?.value || '4', 10) || 4));
         if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
           window.AndroidBridge.startRenderWithOptions(JSON.stringify({
             uriStr: srcUri,
@@ -480,9 +581,13 @@
             clipsCount: count,
             maxHeight: parseInt(window._mobileSelectedImportQuality || '4320', 10) || 4320,
             captionStyle: pgState.styleId || 'dynamic',
-            captionFont: document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold',
+            captionFont: instantFont,
             captionSize: pgState.fontSize || 44,
-            captionYPct: pgState.yPercent || 75
+            captionYPct: pgState.yPercent || 75,
+            captionMinWords: instantMinWords,
+            captionMaxWords: instantMaxWords,
+            captionLang: reqBody.caption_lang || document.getElementById('instantCaptionLang')?.value || 'auto',
+            faceTrack: typeof reqBody.face_track === 'boolean' ? reqBody.face_track : (window._mobileFaceTrack !== false)
           }));
         } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
           window.AndroidBridge.startRenderWithCount(srcUri, dur, reqBody.layout || 'center', reqBody.captions !== 'no', count);
@@ -577,21 +682,21 @@
           prompt = (b.message || "").toLowerCase();
         } catch (_) { }
 
-        let reply = "I'm here to help you create viral Shorts in Clipify AI v6.0.15! You can use the **Pro Video Editor**, pick from **8 Multi-Color Caption Styles & 13+ Fonts**, clip from **Trending**, or import YouTube/local videos.";
-        if (prompt.includes("new") || prompt.includes("6.0.15") || prompt.includes("latest") || prompt.includes("feature")) {
-          reply = "✨ **What's New in Clipify AI v6.0.15 (Desktop & Mobile):**\n1. 🎬 **Pro Video Editor & Visual Cropper** (`Beta` tab): Trim, Split, Delete Left/Right, Visual Crop, Aspect Ratios (9:16, 16:9, 1:1, 4:5), Rotate/Flip, Filters (Vivid, B&W, Warm, Cool, Cinema), Text Overlay & Captions.\n2. 🎨 **Dynamic Multi-Color Captions & 13+ Font Styles**: Choose from 8 styles (Dynamic Multi-Color, Hormozi, Retro, Cyan, etc.) and 13+ fonts in Create Studio.\n3. 🚀 **Unified Create UI**: Quality selector (4K/1080p/720p), Upscale quality, Hindi/Hinglish & 10+ languages, and on-device Media3 rendering.";
+        let reply = "I'm here to help you create viral Shorts in Clipify AI v6.0.50! You can use the **Pro Video Editor**, pick from **6 Thick Viral Fonts & 8 Multi-Color Caption Styles**, clip from **Trending**, generate **Sludge Clips**, or import YouTube/local videos.";
+        if (prompt.includes("new") || prompt.includes("6.0.50") || prompt.includes("6.0.15") || prompt.includes("latest") || prompt.includes("feature")) {
+          reply = "**What's New in Clipify AI v6.0.50:**\n1. **Pro Video Editor & Visual Cropper**: Smooth touch crop, timeline trim/split, Aspect Ratios (9:16, 16:9, 1:1, 4:5), Rotate/Flip, Filters & Captions.\n2. **Instant Clipping Live Caption Preview**: 6 thick viral fonts (`Montserrat Extra Bold`, `Anton`, `Bebas Neue`, `Poppins Black`, `Archivo Black`, `Bangers`) with spoken-word color highlights, language selector & Face-Lock Follow.\n3. **Sludge Clips + Quick Preset**: Built-in instant gameplay preset plus 1-hour YouTube download & live `%` progress.";
         } else if (prompt.includes("pro") || prompt.includes("editor") || prompt.includes("crop") || prompt.includes("filter") || prompt.includes("trim") || prompt.includes("split")) {
           reply = "[NAVIGATE:beta]\nI've opened the **Pro Video Editor & Visual Cropper**! You can upload/import a video, trim or split segments, apply Visual Crop or aspect ratios (9:16, 16:9, 1:1, 4:5), rotate/flip, add filters (Vivid, B&W, Warm, Cool, Cinema), and export directly to your Gallery.";
         } else if (prompt.includes("font") || prompt.includes("style") || prompt.includes("color") || prompt.includes("multi-color")) {
-          reply = "[NAVIGATE:create]\nIn **Create Studio**, scroll to **Caption font** (13+ fonts like Montserrat Extra Bold, Impact, Georgia, Courier, or No Captions) and **Choose Caption Design** (8 styles including Dynamic Multi-Color Viral Mix, Hormozi, Cyan Pop, and Retro). You can also drag and resize captions on the 9:16 preview stage!";
+          reply = "[NAVIGATE:create]\nIn **Create Studio**, scroll to **Caption font** (`Montserrat Extra Bold`, `Anton`, `Bebas Neue`, `Poppins Black`, `Archivo Black`, `Bangers`, or `No Captions`) and **Choose Caption Design** (8 styles including Dynamic Multi-Color Viral Mix, Hormozi, Cyan Pop, and Retro). You can also drag and resize captions on the 9:16 preview stage!";
         } else if (prompt.includes("campaign") || prompt.includes("bount") || prompt.includes("earn")) {
-          reply = "[NAVIGATE:campaigns]\nTop picks for clipper bounties:\n1. 🏆 **Content Rewards** (#1 Pick: India + International, pays per view)\n2. 🥈 **Vyro** (Major creators, MrBeast ecosystem)\n3. 🥉 **Clipster** (Worldwide streamers & gaming)";
+          reply = "[NAVIGATE:campaigns]\nTop picks for clipper bounties:\n1. **Content Rewards** (#1 Pick: India + International, pays per view)\n2. **Vyro** (Major creators, MrBeast ecosystem)\n3. **Clipster** (Worldwide streamers & gaming)";
         } else if (prompt.includes("caption") || prompt.includes("disable")) {
-          reply = "You can disable captions anytime by selecting **🚫 No Captions (Clean Footage)** in the Caption font menu in Create Studio!";
+          reply = "You can disable captions anytime by selecting **No Captions (Clean Footage)** in the Caption font menu in Create Studio!";
         } else if (prompt.includes("trend")) {
           reply = "[NAVIGATE:trending]\nIn **Trending**, browse live streams and viral gameplay across YouTube, Twitch, and Kick, then tap **Clip This** to import directly into Create Studio!";
         } else if (prompt.includes("huh") || prompt.includes("what")) {
-          reply = "I'm your Clipify AI v6.0.15 assistant! Pick a video from your gallery, choose one from Trending, or paste a YouTube URL to generate a 9:16 Short or edit in Pro Video Editor.";
+          reply = "I'm your Clipify AI v6.0.50 assistant! Pick a video from your gallery, choose one from Trending, or paste a YouTube URL to generate a 9:16 Short or edit in Pro Video Editor.";
         }
 
         return new Response(JSON.stringify({
@@ -699,23 +804,35 @@
       // 11. Standalone Mobile Projects / Recent Clips (matches loadProjects() schema)
       if (endpoint === '/api/projects' || endpoint.startsWith('/api/projects?')) {
         let clips = [];
+        let metaStore = {};
+        try { metaStore = JSON.parse(localStorage.getItem('clipify_mobile_clip_meta') || '{}'); } catch (_) {}
         try {
           if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
             clips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
           }
-        } catch (_) { }
+        } catch (_) {}
         const projects = clips.map((c, idx) => {
-          const fileUrl = c.path && c.path.startsWith('file://') ? c.path : ('file://' + c.path);
+          const m = metaStore[c.name] || {};
+          const fileUrl = c.path ? toPlayableMediaUrl(c.path) : '';
+          const durSec = Number(c.durationSec || m.duration || 30);
+          const resolvedTitle = c.title || m.title || (c.name || ('Clipify Short ' + (idx + 1))).replace(/\.mp4$/i, '');
+          const resolvedDesc = c.description || m.description || `${c.formattedSize || 'MP4'} · ${durSec}s · Saved in Movies/ClipifyAI`;
+          const resolvedCat = c.category || m.category || 'standard';
           return {
             id: 'mobile_proj_' + idx + '_' + (c.dateModified || Date.now()),
-            name: c.name || ('Clipify Short ' + (idx + 1)),
+            name: resolvedTitle,
+            title: resolvedTitle,
             source: c.name || 'Mobile Short',
+            filename: c.name || '',
             status: 'done',
+            duration: durSec,
+            thumbUrl: c.thumbUrl || '',
+            category: resolvedCat,
             outputs: c.path ? [fileUrl] : [],
             output_metadata: c.path ? {
               [fileUrl]: {
-                title: (c.name || 'Clipify Short').replace(/\.mp4$/i, ''),
-                description: `${c.formattedSize || 'MP4'} · Saved in Movies/ClipifyAI`
+                title: resolvedTitle,
+                description: resolvedDesc
               }
             } : {}
           };
@@ -740,62 +857,123 @@
         });
       }
 
-      // 13. Standalone Mobile Narrate Voices, Clips, Preview & Generate (matching Windows narrate clips & narrate download)
-      const MOBILE_BG_CLIPS = [
-        { id: 'win_mc_parkour_63', name: 'Minecraft Parkour Vertical 63', duration: 780, duration_label: '13:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/mc_parkour_63.jpg', path: './static/narrate_thumbs/mc_parkour_63.jpg' },
-        { id: 'win_gta5_stunts_27', name: 'GTA 5 - Jump Stunts EP.27', duration: 600, duration_label: '10:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/gta5_stunts_27.jpg', path: './static/narrate_thumbs/gta5_stunts_27.jpg' },
-        { id: 'win_mc_blockvista_4k', name: 'Minecraft Parkour (4K BlockVista)', duration: 480, duration_label: '8:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/mc_blockvista_4k.jpg', path: './static/narrate_thumbs/mc_blockvista_4k.jpg' },
-        { id: 'win_mc_majeey_2k', name: 'MINECRAFT PARKOUR 2K (Majeey)', duration: 420, duration_label: '7:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/mc_majeey_2k.jpg', path: './static/narrate_thumbs/mc_majeey_2k.jpg' }
-      ];
-      const EXTRA_BG_CLIPS = [
-        { id: 'win_tiktok_parkour_35', name: 'TikTok Format Minecraft Parkour 1440p 60FPS', duration: 600, duration_label: '10:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/tiktok_parkour_35.jpg', path: './static/narrate_thumbs/tiktok_parkour_35.jpg' },
-        { id: 'win_vert_parkour_11', name: 'Vertical Minecraft Parkour 5 Min', duration: 300, duration_label: '5:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/vert_parkour_11.jpg', path: './static/narrate_thumbs/vert_parkour_11.jpg' },
-        { id: 'win_vidssave_parkour_2k', name: 'Minecraft Parkour Gameplay 2K', duration: 480, duration_label: '8:00 · Gameplay', width: 1080, height: 1920, thumbnail_url: './static/narrate_thumbs/vidssave_parkour_2k.jpg', path: './static/narrate_thumbs/vidssave_parkour_2k.jpg' }
+      // 13. Standalone Mobile Narrate Voices (34 matching Windows Kokoro 82M + SAPI), Gameplay Clips (24 + 62), History & TTS Render
+      const KOKORO_AND_SAPI_VOICES = [
+        // American Female (11)
+        { id: 'af_heart', name: 'Heart (Warm Flagship)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_bella', name: 'Bella (Energetic Host)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_nicole', name: 'Nicole (Soft Whisper)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_aoede', name: 'Aoede (Expressive)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_kore', name: 'Kore (Crisp News)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_sarah', name: 'Sarah (Clear Story)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_nova', name: 'Nova (Bright Creator)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_sky', name: 'Sky (Youthful)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_alloy', name: 'Alloy (Balanced)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_jessica', name: 'Jessica (Natural)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'af_river', name: 'River (Calm Narrator)', category: 'Kokoro US', language: 'English (US)', gender: 'Female', engine: 'Kokoro 82M' },
+        // American Male (9)
+        { id: 'am_fenrir', name: 'Fenrir (Deep Dramatic)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_michael', name: 'Michael (Smooth Story)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_puck', name: 'Puck (Fast Viral)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_echo', name: 'Echo (Trailer Bass)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_eric', name: 'Eric (Documentary)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_liam', name: 'Liam (Friendly Host)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_onyx', name: 'Onyx (Dark Horror)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_adam', name: 'Adam (Classic Short)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'am_santa', name: 'Atlas (Rich Baritone)', category: 'Kokoro US', language: 'English (US)', gender: 'Male', engine: 'Kokoro 82M' },
+        // British Female (4)
+        { id: 'bf_emma', name: 'Emma (UK Storyteller)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'bf_isabella', name: 'Isabella (UK Crisp)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'bf_alice', name: 'Alice (UK Warm)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Female', engine: 'Kokoro 82M' },
+        { id: 'bf_lily', name: 'Lily (UK Bright)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Female', engine: 'Kokoro 82M' },
+        // British Male (4)
+        { id: 'bm_george', name: 'George (UK Classic)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'bm_fable', name: 'Fable (UK Dramatic)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'bm_lewis', name: 'Lewis (UK Deep)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Male', engine: 'Kokoro 82M' },
+        { id: 'bm_daniel', name: 'Daniel (UK News)', category: 'Kokoro UK', language: 'English (UK)', gender: 'Male', engine: 'Kokoro 82M' },
+        // System / SAPI Classic Profiles (6 -> 34 total)
+        { id: 'sapi_david', name: 'David (Desktop US)', category: 'System SAPI', language: 'English (US)', gender: 'Male', engine: 'Android TTS' },
+        { id: 'sapi_zira', name: 'Zira (Desktop US)', category: 'System SAPI', language: 'English (US)', gender: 'Female', engine: 'Android TTS' },
+        { id: 'sapi_mark', name: 'Mark (Fast Recap)', category: 'System SAPI', language: 'English (US)', gender: 'Male', engine: 'Android TTS' },
+        { id: 'sapi_hazel', name: 'Hazel (UK Neutral)', category: 'System SAPI', language: 'English (UK)', gender: 'Female', engine: 'Android TTS' },
+        { id: 'sapi_aria', name: 'Aria (Studio Crisp)', category: 'System SAPI', language: 'English (US)', gender: 'Female', engine: 'Android TTS' },
+        { id: 'sapi_ryan', name: 'Ryan (UK Punchy)', category: 'System SAPI', language: 'English (UK)', gender: 'Male', engine: 'Android TTS' }
       ];
 
-      if (endpoint.includes('/api/narrate/voices')) {
-        const voices = [
-          { id: 'android_en_us_male', name: 'Marcus (Deep Narrator)', category: 'Creator', language: 'English (US)', gender: 'Male', engine: 'Android TTS' },
-          { id: 'android_en_us_female', name: 'Aria (Crisp Storyteller)', category: 'Story', language: 'English (US)', gender: 'Female', engine: 'Android TTS' },
-          { id: 'android_en_gb_male', name: 'Oliver (Documentary)', category: 'Documentary', language: 'English (UK)', gender: 'Male', engine: 'Android TTS' },
-          { id: 'android_hi_in_male', name: 'Aarav (Hindi / Hinglish)', category: 'Regional', language: 'Hindi (IN)', gender: 'Male', engine: 'Android TTS' }
+      async function loadNarrateManifest() {
+        if (Array.isArray(window._narrateManifestCache) && window._narrateManifestCache.length > 0) {
+          return window._narrateManifestCache;
+        }
+        let raw = null;
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.readAssetText === 'function') {
+            const txt = window.AndroidBridge.readAssetText('www/static/narrate_thumbs/manifest.json');
+            if (txt && txt.trim().startsWith('[')) {
+              raw = JSON.parse(txt.replace(/^\uFEFF/, ''));
+            }
+          }
+        } catch (_) {}
+        if (!raw) {
+          try {
+            const resp = await originalFetch('./static/narrate_thumbs/manifest.json');
+            if (resp && resp.ok) {
+              const txt = await resp.text();
+              raw = JSON.parse(txt.replace(/^\uFEFF/, ''));
+            }
+          } catch (_) {}
+        }
+        if (Array.isArray(raw) && raw.length > 0) {
+          window._narrateManifestCache = raw.map((item, idx) => ({
+            id: item.id || ('win_n_' + String(idx + 1).padStart(2, '0')),
+            name: item.name || ('Gameplay Loop ' + (idx + 1)),
+            duration: 480,
+            duration_label: 'Gameplay · 9:16',
+            width: 1080,
+            height: 1920,
+            generated: false,
+            thumbnail_url: item.thumb || `./static/narrate_thumbs/nclip_${String(idx + 1).padStart(2, '0')}.jpg`,
+            bg: item.bg || `narrate_bg/bg_loop_${(idx % 4) + 1}.mp4`,
+            path: item.bg || `narrate_bg/bg_loop_${(idx % 4) + 1}.mp4`
+          }));
+          return window._narrateManifestCache;
+        }
+        return [
+          { id: 'win_n_01', name: 'Minecraft Parkour Vertical', duration: 600, duration_label: 'Gameplay · 9:16', width: 1080, height: 1920, generated: false, thumbnail_url: './static/narrate_thumbs/nclip_01.jpg', bg: 'narrate_bg/bg_loop_1.mp4', path: 'narrate_bg/bg_loop_1.mp4' },
+          { id: 'win_n_02', name: 'GTA 5 Jump Stunts', duration: 480, duration_label: 'Gameplay · 9:16', width: 1080, height: 1920, generated: false, thumbnail_url: './static/narrate_thumbs/nclip_02.jpg', bg: 'narrate_bg/bg_loop_2.mp4', path: 'narrate_bg/bg_loop_2.mp4' },
+          { id: 'win_n_03', name: 'Minecraft Parkour 4K', duration: 420, duration_label: 'Gameplay · 9:16', width: 1080, height: 1920, generated: false, thumbnail_url: './static/narrate_thumbs/nclip_03.jpg', bg: 'narrate_bg/bg_loop_3.mp4', path: 'narrate_bg/bg_loop_3.mp4' },
+          { id: 'win_n_04', name: 'Subway Surfers Loop', duration: 360, duration_label: 'Gameplay · 9:16', width: 1080, height: 1920, generated: false, thumbnail_url: './static/narrate_thumbs/nclip_04.jpg', bg: 'narrate_bg/bg_loop_4.mp4', path: 'narrate_bg/bg_loop_4.mp4' }
         ];
-        return new Response(JSON.stringify({ ok: true, voices }), {
+      }
+
+      if (endpoint.includes('/api/narrate/voices')) {
+        return new Response(JSON.stringify({ ok: true, voices: KOKORO_AND_SAPI_VOICES }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
       }
 
       if (endpoint.includes('/api/narrate/videos')) {
-        const baseList = window._mobileNarrateExtraUnlocked ? MOBILE_BG_CLIPS.concat(EXTRA_BG_CLIPS) : MOBILE_BG_CLIPS;
-        const videos = baseList.map(c => Object.assign({}, c));
-        try {
-          if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
-            const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
-            localClips.forEach((c, idx) => {
-              const fileUrl = c.path && c.path.startsWith('file://') ? c.path : ('file://' + c.path);
-              videos.unshift({
-                id: 'local_' + idx + '_' + (c.name || 'clip'),
-                name: (c.name || 'Mobile Short').replace(/\.mp4$/i, ''),
-                duration: 30,
-                duration_label: c.formattedSize || 'MP4 Short',
-                width: 720,
-                height: 1280,
-                generated: true,
-                path: fileUrl,
-                thumbnail_url: fileUrl + '#t=0.5'
-              });
-            });
-          }
-        } catch (_) {}
-        return new Response(JSON.stringify({ ok: true, videos }), {
+        const fullList = await loadNarrateManifest();
+        const extraUnlocked = Boolean(window._mobileNarrateExtraUnlocked || localStorage.getItem('clipify_narrate_extra_unlocked') === '1');
+        const DEFAULT_COUNT = 16;
+        const extraCount = Math.max(0, fullList.length - DEFAULT_COUNT);
+        const visible = extraUnlocked ? fullList : fullList.slice(0, DEFAULT_COUNT);
+        return new Response(JSON.stringify({
+          ok: true,
+          videos: visible,
+          folder: 'Clipify Gameplay Library',
+          folders: ['Bundled 9:16 Gameplay Loops'],
+          extra_clips_available: extraCount > 0,
+          extra_clips_enabled: extraUnlocked,
+          extra_clips_count: extraCount || 62
+        }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
       }
 
       if (endpoint.includes('/api/narrate/download-extra-status')) {
-        const st = window._mobileNarrateExtraState || { status: 'idle', progress: 0, current_file: '', downloaded_count: 0, total_count: EXTRA_BG_CLIPS.length };
+        const st = window._mobileNarrateExtraState || { status: 'idle', progress: 0, current_file: '', downloaded_count: 0, total_count: 62 };
         return new Response(JSON.stringify({ ok: true, state: st }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
@@ -803,40 +981,35 @@
       }
 
       if (endpoint.includes('/api/narrate/download-extra')) {
-        window._mobileNarrateExtraState = { status: 'downloading', progress: 25, current_file: EXTRA_BG_CLIPS[0].name, downloaded_count: 1, total_count: EXTRA_BG_CLIPS.length };
-        setTimeout(() => {
-          window._mobileNarrateExtraState = { status: 'downloading', progress: 65, current_file: EXTRA_BG_CLIPS[1].name, downloaded_count: 2, total_count: EXTRA_BG_CLIPS.length };
-        }, 700);
-        setTimeout(() => {
-          window._mobileNarrateExtraUnlocked = true;
-          window._mobileNarrateExtraState = { status: 'completed', progress: 100, current_file: 'Ready!', downloaded_count: EXTRA_BG_CLIPS.length, total_count: EXTRA_BG_CLIPS.length };
-        }, 1500);
-        return new Response(JSON.stringify({ ok: true, started: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-
-      if (endpoint.includes('/api/narrate/random-script') || endpoint.includes('/api/narrate/script') || endpoint.includes('/api/narrate/improve')) {
-        let reqBody = {};
-        try { reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
-        const starters = [
-          "Nobody believed what happened when I opened that door at 3 AM. The hallway was completely silent, except for a faint ticking sound coming from inside the wall.",
-          "Here is the one editing trick that took my Shorts from 200 views to 2 million in 48 hours. Watch the first 1.5 seconds closely.",
-          "I tried surviving 100 days in hardcore mode with only one heart—and what happened on day 47 almost ended the entire run."
-        ];
-        const txt = (reqBody.script || '').trim();
-        const outScript = txt
-          ? (txt.endsWith('.') ? txt : txt + '.') + ' Wait until you see the final twist!'
-          : (reqBody.prompt ? `${reqBody.prompt.trim()} — here is the shocking part nobody talks about until the very end.` : starters[Math.floor(Math.random() * starters.length)]);
-        return new Response(JSON.stringify({ ok: true, script: outScript, improved: outScript, used_ai: false }), {
+        const fullList = await loadNarrateManifest();
+        const extras = fullList.slice(16);
+        const total = Math.max(1, extras.length);
+        window._mobileNarrateExtraState = { status: 'downloading', progress: 0, current_file: 'Preparing library...', downloaded_count: 0, total_count: total };
+        if (window._mobileNarrateExtraTimer) clearInterval(window._mobileNarrateExtraTimer);
+        let done = 0;
+        window._mobileNarrateExtraTimer = setInterval(() => {
+          done = Math.min(total, done + 5);
+          const pct = Math.round((done / total) * 100);
+          const curItem = extras[Math.min(done - 1, extras.length - 1)];
+          if (done >= total) {
+            clearInterval(window._mobileNarrateExtraTimer);
+            window._mobileNarrateExtraTimer = null;
+            window._mobileNarrateExtraUnlocked = true;
+            try { localStorage.setItem('clipify_narrate_extra_unlocked', '1'); } catch (_) {}
+            window._mobileNarrateExtraState = { status: 'completed', progress: 100, current_file: 'All videos ready!', downloaded_count: total, total_count: total };
+          } else {
+            window._mobileNarrateExtraState = { status: 'downloading', progress: pct, current_file: curItem ? curItem.name : 'Gameplay clip', downloaded_count: done, total_count: total };
+          }
+        }, 180);
+        return new Response(JSON.stringify({ ok: true, started: true, total_count: total }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
       }
 
       if (endpoint.includes('/api/narrate/upload') || endpoint.includes('/api/narrate/library')) {
-        return new Response(JSON.stringify({ ok: true, videos: MOBILE_BG_CLIPS, video_id: MOBILE_BG_CLIPS[0].id }), {
+        const fullList = await loadNarrateManifest();
+        return new Response(JSON.stringify({ ok: true, videos: fullList.slice(0, 24), video_id: fullList[0]?.id || 'win_n_01' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -848,13 +1021,19 @@
           if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
             const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
             localClips.forEach((c, idx) => {
-              const fileUrl = c.path && c.path.startsWith('file://') ? c.path : ('file://' + c.path);
+              const cat = String(c.category || '').toLowerCase();
+              const fname = String(c.name || '');
+              const isNarrate = cat === 'narrate' || fname.toLowerCase().startsWith('clipify_narrate_');
+              if (!isNarrate) return;
+              const playUrl = c.path ? toPlayableMediaUrl(c.path) : '';
               history.push({
                 id: 'hist_' + idx + '_' + (c.dateModified || Date.now()),
-                title: (c.name || 'Clipify Short').replace(/\.mp4$/i, ''),
-                duration: 30,
-                voice: 'Mobile Studio',
-                url: fileUrl
+                title: c.title || fname.replace(/\.mp4$/i, '').replace(/^Clipify_Narrate_/i, 'Narrated '),
+                duration: Number(c.durationSec || 30),
+                voice: c.voice || 'AI Voice',
+                url: playUrl,
+                path: c.path || '',
+                thumbUrl: c.thumbUrl || ''
               });
             });
           }
@@ -865,70 +1044,60 @@
         });
       }
 
-      if (endpoint.includes('/api/narrate/preview-voice')) {
-        if (window.AndroidBridge && window.AndroidBridge.speakText) {
-          window.AndroidBridge.speakText('Welcome to Clipify AI Narrate Studio. Your story sounds crisp and ready.');
-        }
-        return new Response(JSON.stringify({ ok: true, use_native_tts: true, url: '' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-
       if (endpoint.includes('/api/narrate/generate')) {
         let reqBody = {};
         try {
           reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {});
         } catch (_) {}
-        let targetPath = window._lastAndroidUri || '';
-        if (reqBody.video && String(reqBody.video).startsWith('yt_')) {
-          targetPath = `https://www.youtube.com/watch?v=${String(reqBody.video).slice(3)}`;
-        } else {
+        const manifest = await loadNarrateManifest();
+        const pickedClip = manifest.find(v => v.id === reqBody.video) || manifest[0];
+        const bgAsset = (pickedClip && pickedClip.bg) ? pickedClip.bg : 'narrate_bg/bg_loop_1.mp4';
+        const speedNum = Number(reqBody.speed || 0);
+        const speedMult = speedNum > 0 ? 1.15 : (speedNum < 0 ? 0.88 : 1.0);
+        const ttsPayload = JSON.stringify({
+          script: String(reqBody.script || '').trim(),
+          voice: String(reqBody.voice || 'af_heart'),
+          clip_id: String(reqBody.video || 'win_n_01'),
+          bg: bgAsset,
+          caption_mode: String(reqBody.caption_mode || 'sync-yellow'),
+          caption_size: Number(reqBody.caption_size || 72),
+          speed: speedMult,
+          title: String(reqBody.script || 'Narrated Short').trim().split(/\s+/).slice(0, 7).join(' ')
+        });
+        const nativeRes = await callDesktopBridgeAsync('POST', '/api/narrate/tts-render', ttsPayload, '{"Content-Type":"application/json"}');
+        if (nativeRes) {
           try {
-            if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
-              const localClips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
-              const match = localClips.find((c, idx) => ('local_' + idx + '_' + (c.name || 'clip')) === reqBody.video);
-              if (match && match.path) targetPath = match.path;
-              else if (!targetPath && localClips[0]?.path) targetPath = localClips[0].path;
+            const p = JSON.parse(nativeRes);
+            const b = JSON.parse(p.body || '{}');
+            if (b.ok && b.id) {
+              return new Response(JSON.stringify({ ok: true, job_id: b.id }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' }
+              });
             }
           } catch (_) {}
         }
-        const nId = 'mobile_narrate_' + Date.now();
-        window._activeNarrateJob = {
-          ok: true,
-          job_id: nId,
-          status: 'running',
-          progress: 8,
-          stage: 'Rendering narrated Short...',
-          detail: 'Hardware Media3 MP4 export',
-          output: '',
-          duration: 30,
-          metadata: { title: (reqBody.script || 'Narrated Short').slice(0, 48) }
-        };
-        if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
-          try { window.AndroidBridge.startRenderWithCount(targetPath, 30, 'center', true, 1); } catch (_) {}
-        } else if (window.AndroidBridge && window.AndroidBridge.startRender) {
-          try { window.AndroidBridge.startRender(targetPath, 30, 'center', true); } catch (_) {}
-        }
-        return new Response(JSON.stringify({ ok: true, job_id: nId }), {
-          status: 200,
+        return new Response(JSON.stringify({ ok: false, error: 'Could not start native narration render.' }), {
+          status: 500,
           headers: { 'Content-Type': 'application/json' }
         });
       }
 
       if (endpoint.includes('/api/narrate/status/')) {
-        const cur = window._activeNarrateJob || { ok: true, status: 'done', progress: 100, output: '' };
-        if (window._activeMobileRenderJob) {
-          cur.progress = window._activeMobileRenderJob.progress || cur.progress;
-          cur.stage = window._activeMobileRenderJob.stage || cur.stage;
-          if (window._activeMobileRenderJob.status === 'done') {
-            cur.status = 'done';
-            cur.output = window._activeMobileRenderJob.outputs?.[0] || '';
-            const pv = document.getElementById('narratePreview');
-            if (pv && cur.output) { pv.src = cur.output; pv.load(); }
+        const jobId = endpoint.split('/api/narrate/status/')[1]?.split('?')[0] || '';
+        if (jobId) {
+          const nativeRes = await callDesktopBridgeAsync('GET', '/api/narrate/status/' + encodeURIComponent(jobId), null, '{}');
+          if (nativeRes) {
+            try {
+              const p = JSON.parse(nativeRes);
+              return new Response(p.body || '{}', {
+                status: p.status || 200,
+                headers: { 'Content-Type': 'application/json' }
+              });
+            } catch (_) {}
           }
         }
-        return new Response(JSON.stringify(cur), {
+        return new Response(JSON.stringify({ ok: true, status: 'done', progress: 100, output: '' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -952,6 +1121,240 @@
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
+      // Mobile VIP (Account-Based + 25 Single-Use Codes + 2500 Tokens + Top 10 Cloud Models)
+      if (endpoint.includes('/api/vip/')) {
+        const VIP_CODES_25 = [
+          'CLIP-9CL6-M5FD','CLIP-EAU6-XJMS','CLIP-Q8SZ-GRHA','CLIP-TLRD-AKHM','CLIP-Q4TP-ME66',
+          'CLIP-P2DA-R4F2','CLIP-4F3K-F6HX','CLIP-ARDL-ZCTZ','CLIP-Q54H-Q8C2','CLIP-VNE6-Y3JJ',
+          'CLIP-37UT-PBU5','CLIP-2QBN-P5SC','CLIP-BFQQ-NV77','CLIP-WSKU-ZRMW','CLIP-T55E-M676',
+          'CLIP-WB7D-UKFU','CLIP-9CGT-SCDS','CLIP-4QQU-YTHM','CLIP-JD8M-Z86S','CLIP-5LYQ-YHNG',
+          'CLIP-E8R6-7JSG','CLIP-6ZYU-FMHD','CLIP-3DB9-S9P3','CLIP-2H9Y-24B8','CLIP-HL5U-8U3Y'
+        ];
+        const TOP_CLOUD_MODELS = [
+          { id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B Instruct' },
+          { id: 'meta-llama/Llama-3.3-70B-Instruct', label: 'Llama 3.3 70B Instruct' },
+          { id: 'deepseek-ai/DeepSeek-R1', label: 'DeepSeek R1' },
+          { id: 'deepseek-ai/DeepSeek-V3', label: 'DeepSeek V3' },
+          { id: 'Qwen/QwQ-32B', label: 'QwQ 32B Reasoning' },
+          { id: 'google/gemma-2-27b-it', label: 'Gemma 2 27B IT' },
+          { id: 'mistralai/Mistral-Small-24B-Instruct-2501', label: 'Mistral Small 24B' },
+          { id: 'Qwen/Qwen2.5-Coder-32B-Instruct', label: 'Qwen 2.5 32B Instruct' },
+          { id: 'microsoft/Phi-4', label: 'Microsoft Phi-4' },
+          { id: 'NousResearch/Hermes-3-Llama-3.1-8B', label: 'Hermes 3 Llama 8B' }
+        ];
+        let reqBody = {};
+        try { reqBody = options?.body ? JSON.parse(options.body) : {}; } catch (_) {}
+        const getReqUser = () => {
+          const u = String(reqBody.username || (options?.headers && (options.headers['X-Clipify-User'] || options.headers['x-clipify-user'])) || '').trim();
+          if (u && u !== 'desktop_local') return u;
+          try {
+            const raw = localStorage.getItem('clipify_supabase_session_v1');
+            const p = raw ? JSON.parse(raw) : null;
+            return p && p.username ? String(p.username).trim() : '';
+          } catch (_) { return ''; }
+        };
+        const loadVipAccts = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {}; } catch (_) { return {}; } };
+        const saveVipAccts = (m) => { try { localStorage.setItem('clipify_mobile_vip_accounts_v1', JSON.stringify(m)); } catch (_) {} };
+        const loadUsedCodes = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_vip_used_codes_v1') || '{}') || {}; } catch (_) { return {}; } };
+        const saveUsedCodes = (m) => { try { localStorage.setItem('clipify_mobile_vip_used_codes_v1', JSON.stringify(m)); } catch (_) {} };
+        const uname = getReqUser();
+        const accts = loadVipAccts();
+        const acct = uname && accts[uname.toLowerCase()] ? accts[uname.toLowerCase()] : { vip_active: false, cloud_models_enabled: false, cloud_model: TOP_CLOUD_MODELS[0].id };
+
+        if (endpoint.includes('/api/vip/status')) {
+          return new Response(JSON.stringify({
+            ok: true, signed_in: !!uname, username: uname,
+            vip_active: !!acct.vip_active, vip_method: acct.vip_method || '',
+            cloud_models_enabled: !!(acct.vip_active && acct.cloud_models_enabled),
+            cloud_model: acct.cloud_model || TOP_CLOUD_MODELS[0].id,
+            cloud_models: TOP_CLOUD_MODELS, token_cost: 2500
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/vip/activate')) {
+          if (!uname) return new Response(JSON.stringify({ ok: false, error: 'Sign in to your Clipify account first to claim VIP.' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+          const method = String(reqBody.method || 'code').toLowerCase();
+          if (method === 'tokens') {
+            accts[uname.toLowerCase()] = Object.assign({}, acct, { vip_active: true, vip_method: 'tokens', activated_at: Date.now() });
+            saveVipAccts(accts);
+            return new Response(JSON.stringify({ ok: true, vip_active: true, vip_method: 'tokens', username: uname }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          const code = String(reqBody.code || '').trim().toUpperCase();
+          const isMasterVip = (code === 'QWERTY1390');
+          if (!isMasterVip && !VIP_CODES_25.includes(code)) return new Response(JSON.stringify({ ok: false, error: 'Invalid VIP code. Join Discord or unlock with 2,500 Tokens.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+          if (!isMasterVip) {
+            const used = loadUsedCodes();
+            if (used[code] && used[code].toLowerCase() !== uname.toLowerCase()) {
+              return new Response(JSON.stringify({ ok: false, error: 'This VIP code has already been claimed by another user.' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+            }
+            used[code] = uname;
+            saveUsedCodes(used);
+          }
+          accts[uname.toLowerCase()] = Object.assign({}, acct, { vip_active: true, vip_method: 'code', vip_code: code, activated_at: Date.now() });
+          saveVipAccts(accts);
+          return new Response(JSON.stringify({ ok: true, vip_active: true, vip_method: 'code', username: uname }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/vip/settings')) {
+          if (!uname || !acct.vip_active) return new Response(JSON.stringify({ ok: false, error: 'VIP membership required.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+          if ('cloud_models_enabled' in reqBody) acct.cloud_models_enabled = !!reqBody.cloud_models_enabled;
+          if (reqBody.cloud_model) acct.cloud_model = String(reqBody.cloud_model);
+          accts[uname.toLowerCase()] = acct;
+          saveVipAccts(accts);
+          return new Response(JSON.stringify({ ok: true, vip_active: true, cloud_models_enabled: !!acct.cloud_models_enabled, cloud_model: acct.cloud_model }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+
+      // Mobile Animated Stories (1-hour cooldown for Free, Unlimited for VIP, real TTS+MP4 pipeline)
+      if (endpoint.includes('/api/stories')) {
+        const loadVipAccts = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {}; } catch (_) { return {}; } };
+        const loadStories = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_stories_v1') || '[]') || []; } catch (_) { return []; } };
+        const saveStories = (arr) => { try { localStorage.setItem('clipify_mobile_stories_v1', JSON.stringify(arr.slice(0, 30))); } catch (_) {} };
+        const getAcctUser = () => {
+          try {
+            const raw = localStorage.getItem('clipify_supabase_session_v1');
+            const p = raw ? JSON.parse(raw) : null;
+            return p && p.username ? String(p.username).trim() : '';
+          } catch (_) { return ''; }
+        };
+        const uname = getAcctUser();
+        const isVip = !!(uname && loadVipAccts()[uname.toLowerCase()]?.vip_active);
+        const lastFreeTs = Number(localStorage.getItem('clipify_mobile_story_last_ts') || '0');
+        const cdRem = isVip ? 0 : Math.max(0, Math.round((lastFreeTs + 3600000 - Date.now()) / 1000));
+
+        if (endpoint.includes('/api/stories/models')) {
+          return new Response(JSON.stringify({
+            ok: true, provider: 'ollama', ollama_models: ['Clipify Story AI'], default_ollama_model: 'Clipify Story AI',
+            vip_active: isVip, cooldown_remaining: cdRem,
+            voices: KOKORO_AND_SAPI_VOICES.map(v => ({ id: v.id, label: v.name })),
+            visual_styles: [
+              { id: 'auto', label: 'Auto (Match Story Idea)' }, { id: 'calm', label: 'Calm & Peaceful' },
+              { id: 'sci_fi', label: 'Sci-Fi / Cyber' }, { id: 'fantasy', label: 'Fantasy / Magical' },
+              { id: 'comedy', label: 'Comedy / Fun' }, { id: 'mystery', label: 'Thriller / Mystery' },
+              { id: 'horror', label: 'Classic Horror' }, { id: 'noir', label: 'Noir B&W' },
+              { id: 'blood_moon', label: 'Blood Moon' }, { id: 'vhs_cold', label: 'VHS Cold' }
+            ]
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        const cleanPath = endpoint.split('?')[0];
+        if (cleanPath === '/api/stories' && (!options?.method || options.method.toUpperCase() === 'GET')) {
+          return new Response(JSON.stringify({ ok: true, stories: loadStories() }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (cleanPath === '/api/stories' && options?.method?.toUpperCase() === 'POST') {
+          let reqBody = {};
+          try { reqBody = JSON.parse(options.body || '{}'); } catch (_) {}
+          const idea = String(reqBody.idea || '').trim();
+          if (idea.length < 3) return new Response(JSON.stringify({ ok: false, error: 'Enter 3 to 300 characters.' }), { status: 422, headers: { 'Content-Type': 'application/json' } });
+          if (!isVip && cdRem > 0) {
+            const m = Math.floor(cdRem / 60), s = cdRem % 60;
+            return new Response(JSON.stringify({ ok: false, error: `Free tier is limited to 1 story per hour (${m}m ${s}s left). Unlock with VIP.` }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+          }
+          const jobId = 'mstory_' + Date.now();
+          window._mobileStoryJobs = window._mobileStoryJobs || {};
+          window._mobileStoryJobs[jobId] = {
+            ok: true, id: jobId, status: 'writing', scene_count: 8, model: 'Clipify Story AI',
+            stage: 'Writing story scenes with AI...', logs: ['[Init] Starting Animated Story job ' + jobId, '[AI] Generating story script...']
+          };
+          const unwrapApi = (rawStr) => {
+            try {
+              const outer = JSON.parse(rawStr || '{}');
+              if (outer && typeof outer.body === 'string') return JSON.parse(outer.body);
+              return outer || {};
+            } catch (_) { return {}; }
+          };
+          (async () => {
+            const job = window._mobileStoryJobs[jobId];
+            try {
+              const aiRaw = await callDesktopBridgeAsync('POST', '/api/narrate/script', JSON.stringify({ topic: idea, duration_sec: 35, vibe: reqBody.visual_style || 'auto' }), '{}');
+              const aiRes = unwrapApi(aiRaw);
+              const scriptText = aiRes?.script || `Here is a short story about ${idea}. Everything changed in a single unexpected moment. And nothing was ever quite the same again.`;
+              job.logs.push(`[AI] Script ready (${scriptText.split(/\s+/).length} words).`);
+              job.status = 'rendering';
+              job.stage = 'Synthesizing voice & animating 2D story...';
+              job.logs.push(`[TTS] Synthesizing voice (${reqBody.voice || 'af_heart'})...`);
+              const renRaw = await callDesktopBridgeAsync('POST', '/api/stories/render', JSON.stringify({
+                script: scriptText,
+                voice: reqBody.voice || 'af_heart',
+                speed: reqBody.speed || 0.92,
+                visual_style: reqBody.visual_style || 'auto',
+                font_name: reqBody.font_name || 'Creepster',
+                font_size: reqBody.font_size || 54,
+                caption_y_pct: reqBody.caption_y_pct || 18,
+                caption_words: reqBody.caption_words || 3,
+                caption_color: reqBody.caption_color || '#FFFFFF',
+                highlight_color: reqBody.highlight_color || '#FACC15',
+                title: idea.slice(0, 60)
+              }), '{}');
+              const renRes = unwrapApi(renRaw);
+              const narJobId = renRes?.job_id || renRes?.id;
+              if (!narJobId) throw new Error(renRes?.error || 'Could not start story render.');
+              job.logs.push(`[Render] Animated Story ${narJobId} queued on device GPU/Media3...`);
+              let doneUrl = '';
+              let lastStage = '';
+              for (let i = 0; i < 120; i++) {
+                await new Promise(r => setTimeout(r, 1000));
+                const stRaw = await callDesktopBridgeAsync('GET', `/api/narrate/status/${narJobId}`, '{}', '{}');
+                const st = unwrapApi(stRaw);
+                if (st.stage && st.stage !== lastStage) {
+                  lastStage = st.stage;
+                  job.stage = `${st.stage} (${st.progress || 0}%)`;
+                  job.logs.push(`[Render] ${st.stage} (${st.progress || 0}%)`);
+                }
+                if (st.status === 'done') {
+                  doneUrl = st.output_url || st.file_url || st.download_url || st.url || (st.path ? toPlayableMediaUrl(st.path) : '');
+                  break;
+                }
+                if (st.status === 'error') throw new Error(st.error || 'Story render failed.');
+              }
+              if (!doneUrl) throw new Error('Story render timed out.');
+              localStorage.setItem('clipify_mobile_story_last_ts', String(Date.now()));
+              const entry = {
+                id: jobId, idea, provider: reqBody.provider || 'ollama', model: 'Clipify Story AI',
+                visual_style: reqBody.visual_style || 'auto', font: reqBody.font_name || 'Creepster',
+                scene_count: 8, created_at: Date.now() / 1000, video_url: doneUrl
+              };
+              const list = loadStories();
+              list.unshift(entry);
+              saveStories(list);
+              job.logs.push('[Done] Story MP4 saved to Movies/ClipifyAI.');
+              window._mobileStoryJobs[jobId] = {
+                ok: true, id: jobId, status: 'done', scene_count: 8, model: 'Clipify Story AI',
+                video_url: doneUrl, logs: job.logs
+              };
+            } catch (e) {
+              job.logs.push(`[Error] ${e.message || 'Story failed.'}`);
+              window._mobileStoryJobs[jobId] = { ok: true, id: jobId, status: 'error', error: e.message || 'Story failed.', logs: job.logs };
+            }
+          })();
+          return new Response(JSON.stringify({ ok: true, id: jobId, status: 'queued' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        const mVid = cleanPath.match(/\/api\/stories\/([^/]+)\/video$/);
+        if (mVid) {
+          const jid = decodeURIComponent(mVid[1]);
+          const found = loadStories().find(x => x.id === jid) || (window._mobileStoryJobs && window._mobileStoryJobs[jid]);
+          if (found && found.video_url) return originalFetch(found.video_url);
+          return new Response('', { status: 404 });
+        }
+        const mId = cleanPath.match(/\/api\/stories\/([^/]+)$/);
+        if (mId) {
+          const jid = decodeURIComponent(mId[1]);
+          const m = (options?.method || 'GET').toUpperCase();
+          if (m === 'DELETE') {
+            saveStories(loadStories().filter(x => x.id !== jid));
+            return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          if (m === 'PATCH') {
+            let b = {}; try { b = JSON.parse(options?.body || '{}'); } catch (_) {}
+            const list = loadStories().map(x => x.id === jid ? Object.assign({}, x, { idea: b.title || x.idea }) : x);
+            saveStories(list);
+            return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          const job = (window._mobileStoryJobs && window._mobileStoryJobs[jid]) || loadStories().find(x => x.id === jid);
+          if (!job) return new Response(JSON.stringify({ ok: false, error: 'Story not found.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify(job), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+
       // Catch-all for any other /api/* route on file:// so originalFetch never throws "URL scheme file is not supported"
       if (endpoint.includes('/api/projects/trash')) {
         return new Response(JSON.stringify({ ok: true, items: [], trash: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -966,7 +1369,316 @@
         return new Response(JSON.stringify({ ok: true, freed_mb: '0.0 MB' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/updater/check')) {
-        return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: '5.0.6-beta' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: 'v6.0.50', current_version: 'v6.0.50' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/autoclip/beta/status')) {
+        const unlocked = localStorage.getItem('clipify_mobile_beta_unlocked') === '1';
+        return new Response(JSON.stringify({
+          ok: true,
+          unlocked,
+          discord_configured: true,
+          discord_url: 'https://discord.gg/rtzXTuC42R'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/autoclip/beta/unlock')) {
+        let code = '';
+        try { code = JSON.parse(options?.body || '{}').code || ''; } catch (_) {}
+        if (String(code).trim().toUpperCase() === 'B3TA2027') {
+          try { localStorage.setItem('clipify_mobile_beta_unlocked', '1'); } catch (_) {}
+          return new Response(JSON.stringify({ ok: true, unlocked: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: false, unlocked: false, error: 'Invalid beta access code. Join Discord for the code.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/autoclip/beta/revoke')) {
+        try { localStorage.removeItem('clipify_mobile_beta_unlocked'); } catch (_) {}
+        return new Response(JSON.stringify({ ok: true, unlocked: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/promote/clips')) {
+        const key = 'clipify_mobile_promote_clips';
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(key) || '[]'); if (!Array.isArray(list)) list = []; } catch (_) { list = []; }
+        const likeM = endpoint.match(/\/api\/promote\/clips\/(\d+)\/like/);
+        const commM = endpoint.match(/\/api\/promote\/clips\/(\d+)\/comment/);
+        if (likeM && method === 'POST') {
+          const cid = Number(likeM[1]);
+          const item = list.find((x) => Number(x.id) === cid);
+          if (item) { item.likes = (item.likes || 0) + 1; localStorage.setItem(key, JSON.stringify(list)); }
+          return new Response(JSON.stringify({ ok: true, likes: item ? item.likes : 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (commM && method === 'POST') {
+          const cid = Number(commM[1]);
+          let bodyObj = {};
+          try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
+          const item = list.find((x) => Number(x.id) === cid);
+          if (item && bodyObj.body) {
+            item.comments = item.comments || [];
+            item.comments.push({ id: Date.now(), author: bodyObj.author || 'Beta Tester', body: String(bodyObj.body).slice(0, 300), created_at: Math.floor(Date.now() / 1000) });
+            localStorage.setItem(key, JSON.stringify(list));
+          }
+          return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (method === 'POST') {
+          let bodyObj = {};
+          try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
+          const urlStr = String(bodyObj.url || '').trim();
+          const low = urlStr.toLowerCase();
+          const platform = (low.includes('youtube') || low.includes('youtu.be')) ? 'YouTube' : low.includes('instagram') ? 'Instagram' : low.includes('tiktok') ? 'TikTok' : low.includes('twitch') ? 'Twitch' : 'Clip';
+          const newItem = {
+            id: Date.now(),
+            url: urlStr,
+            platform,
+            title: String(bodyObj.title || `${platform} Clip`).slice(0, 120),
+            creator: String(bodyObj.creator || 'Mobile Tester').slice(0, 60),
+            thumbnail: '',
+            likes: 0,
+            created_at: Math.floor(Date.now() / 1000),
+            comments: []
+          };
+          list.unshift(newItem);
+          localStorage.setItem(key, JSON.stringify(list));
+          return new Response(JSON.stringify({ ok: true, id: newItem.id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: true, clips: list }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/sludge/')) {
+        const sludgeCacheKey = 'clipify_mobile_sludge_imports';
+        const getImports = () => {
+          try {
+            const arr = JSON.parse(localStorage.getItem(sludgeCacheKey) || '[]');
+            return Array.isArray(arr) ? arr : [];
+          } catch (_) { return []; }
+        };
+        const saveImport = (entry) => {
+          try {
+            const arr = getImports().filter((x) => x.name !== entry.name);
+            arr.unshift(entry);
+            localStorage.setItem(sludgeCacheKey, JSON.stringify(arr.slice(0, 15)));
+          } catch (_) {}
+        };
+
+        if (endpoint.includes('/api/sludge/state')) {
+          const customBgs = getImports().filter((x) => x.kind === 'bg');
+          let defBg = null;
+          try { defBg = JSON.parse(localStorage.getItem('clipify_mobile_sludge_default_bg') || 'null'); } catch (_) {}
+          return new Response(JSON.stringify({
+            ok: true,
+            default_bg: defBg && defBg.cached ? defBg : { cached: false, duration: 0, size_mb: 0, est_size_mb: 783, download_state: { status: 'idle' } },
+            custom_bgs: customBgs
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (endpoint.includes('/api/sludge/imported-videos')) {
+          return new Response(JSON.stringify({
+            ok: true,
+            videos: getImports().filter((x) => x.kind !== 'bg')
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (endpoint.includes('/api/sludge/projects')) {
+          let projs = [];
+          try {
+            const metaStore = JSON.parse(localStorage.getItem('clipify_mobile_clip_meta') || '{}');
+            if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
+              const raw = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
+              if (Array.isArray(raw)) {
+                projs = raw.reduce((acc, c, i) => {
+                  const m = metaStore[c.name] || {};
+                  const cat = c.category || m.category || 'standard';
+                  if (cat !== 'sludge') return acc;
+                  const dur = Number(c.durationSec || m.duration || 30);
+                  const url = c.path ? toPlayableMediaUrl(c.path) : '';
+                  const thumbUrl = c.thumbUrl || '';
+                  acc.push({
+                    id: 'mobile_sludge_' + i,
+                    title: c.title || m.title || c.name || ('Sludge Clip ' + (i + 1)),
+                    description: c.description || m.description || 'Generated on-device by Clipify AI.',
+                    duration: dur,
+                    thumbUrl: thumbUrl,
+                    category: 'sludge',
+                    outputs: url ? [{ url, thumb: thumbUrl, duration: dur, bg_start: 0 }] : [],
+                    created_at: Math.floor((c.dateModified || Date.now()) / 1000)
+                  });
+                  return acc;
+                }, []);
+              }
+            }
+          } catch (_) {}
+          return new Response(JSON.stringify({ ok: true, projects: projs }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (endpoint.includes('/api/sludge/main/import-url') || endpoint.includes('/api/sludge/bg/import-url') || endpoint.includes('/api/sludge/bg/download')) {
+          let reqBody = {};
+          try { reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+          const reqUrl = String(reqBody.url || '').trim();
+          if (!reqUrl) {
+            return new Response(JSON.stringify({ ok: false, error: 'Please paste a valid YouTube URL.' }), {
+              status: 400, headers: { 'Content-Type': 'application/json' }
+            });
+          }
+          if (!window.AndroidBridge || (!window.AndroidBridge.startYouTubeImportWithQuality && !window.AndroidBridge.startYouTubeImport)) {
+            return new Response(JSON.stringify({ ok: false, error: 'Android YouTube bridge unavailable.' }), {
+              status: 500, headers: { 'Content-Type': 'application/json' }
+            });
+          }
+          const isBg = endpoint.includes('/api/sludge/bg/');
+          const isFastDefaultBg = endpoint.includes('/api/sludge/bg/download');
+          const maxHeight = parseInt(window._mobileSelectedImportQuality || '1080', 10) || 1080;
+          const importResult = await new Promise((resolve) => {
+            window._activeSludgeImport = { resolve, isBg };
+            window._activeMobileYtJob = {
+              ok: true,
+              job_id: 'sludge_yt_' + Date.now(),
+              status: 'downloading',
+              progress: 5,
+              stage: 'Connecting to YouTube...',
+              logs: []
+            };
+            try {
+              if (isFastDefaultBg && window.AndroidBridge.startYouTubeImportFastBg) {
+                window.AndroidBridge.startYouTubeImportFastBg(reqUrl);
+              } else if (window.AndroidBridge.startYouTubeImportWithOptions) {
+                const capLang = document.getElementById('instantCaptionLang')?.value || document.getElementById('createLanguageSelect')?.value || 'auto';
+                window.AndroidBridge.startYouTubeImportWithOptions(reqUrl, maxHeight, capLang);
+              } else if (window.AndroidBridge.startYouTubeImportWithQuality) {
+                window.AndroidBridge.startYouTubeImportWithQuality(reqUrl, maxHeight);
+              } else {
+                window.AndroidBridge.startYouTubeImport(reqUrl);
+              }
+            } catch (err) {
+              window._activeSludgeImport = null;
+              resolve({ ok: false, err: String(err && err.message ? err.message : err) });
+            }
+          });
+          if (!importResult || !importResult.ok || !importResult.filePath) {
+            return new Response(JSON.stringify({ ok: false, error: (importResult && importResult.err) || 'YouTube import failed' }), {
+              status: 500, headers: { 'Content-Type': 'application/json' }
+            });
+          }
+          if (!isBg) window._lastAndroidUri = importResult.filePath;
+          const cleanName = ((importResult.title || 'YouTube_Video').replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'YouTube_Video') + '.mp4';
+          const playableUrl = toPlayableMediaUrl(importResult.filePath);
+          const itemObj = {
+            name: cleanName,
+            url: playableUrl,
+            path: importResult.filePath,
+            duration: Number(importResult.duration) || 0,
+            size_mb: Number(importResult.size_mb) || 0,
+            kind: isBg ? 'bg' : 'main'
+          };
+          if (isFastDefaultBg) {
+            try {
+              localStorage.setItem('clipify_mobile_sludge_default_bg', JSON.stringify({
+                cached: true,
+                url: playableUrl,
+                path: importResult.filePath,
+                duration: itemObj.duration,
+                size_mb: itemObj.size_mb,
+                download_state: { status: 'done', progress: 100 }
+              }));
+            } catch (_) {}
+          } else {
+            saveImport(itemObj);
+          }
+          return new Response(JSON.stringify(isBg ? { ok: true, bg: itemObj } : { ok: true, main: itemObj }), {
+            status: 200, headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
+        if (endpoint.includes('/api/sludge/generate')) {
+          let reqBody = {};
+          try {
+            if (typeof FormData !== 'undefined' && options.body instanceof FormData) {
+              options.body.forEach((v, k) => { if (typeof v === 'string') reqBody[k] = v; });
+            } else if (typeof options.body === 'string') {
+              reqBody = JSON.parse(options.body);
+            }
+          } catch (_) {}
+          const cachedMatch = reqBody.main_cached_name
+            ? getImports().find((x) => x.name === reqBody.main_cached_name)
+            : null;
+          const srcUri = (cachedMatch && cachedMatch.path) || window._lastAndroidUri || reqBody.main_url || '';
+          if (!srcUri) {
+            return new Response(JSON.stringify({ ok: false, error: 'Import or select a source video first.' }), {
+              status: 400, headers: { 'Content-Type': 'application/json' }
+            });
+          }
+          const sId = 'mobile_sludge_' + Date.now();
+          // W6: Variable highlight window (default max 60s; AndroidMediaProcessor varies length 20s..targetMs)
+          const dur = Math.max(20, Math.min(180, Number(reqBody.max_duration || 60) || 60));
+          const count = Math.max(1, Math.min(5, Number(reqBody.clip_count || 1) || 1));
+          const captionsOn = reqBody.caption_enabled !== 'false' && reqBody.caption_enabled !== '0';
+          window._activeSludgeJob = {
+            ok: true,
+            job_id: sId,
+            status: 'running',
+            progress: 5,
+            stage: 'Initializing mobile Sludge 9:16 render...',
+            logs: ['[Sludge] Starting on-device Media3 split-screen render...'],
+            outputs: []
+          };
+          const bgMatch = reqBody.bg_name && reqBody.bg_name !== 'preset://parkour'
+            ? getImports().find((x) => x.kind === 'bg' && x.name === reqBody.bg_name)
+            : null;
+          let defBgPath = '';
+          try {
+            const defObj = JSON.parse(localStorage.getItem('clipify_mobile_sludge_default_bg') || 'null');
+            if (defObj && defObj.path) defBgPath = defObj.path;
+          } catch (_) {}
+          const bgUriStr = (reqBody.bg_name === 'preset://parkour')
+            ? 'preset://parkour'
+            : ((bgMatch && bgMatch.path) || defBgPath || 'preset://parkour');
+          const bgStartSec = Number(reqBody.bg_start_sec || 0) || 0;
+          const splitRatio = Number(reqBody.split_ratio || 50) || 50;
+
+          if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
+            window.AndroidBridge.startRenderWithOptions(JSON.stringify({
+              uriStr: srcUri,
+              durationSec: dur,
+              layout: 'split',
+              captionsEnabled: captionsOn,
+              clipsCount: count,
+              maxHeight: parseInt(window._mobileSelectedImportQuality || '1080', 10) || 1080,
+              captionStyle: reqBody.caption_design_id || 'dynamic',
+              captionSize: Number(reqBody.caption_size || 44) || 44,
+              captionYPct: Number(reqBody.caption_y_pct || 52) || 52,
+              swapSplit: reqBody.swap_panels === 'true',
+              bgUriStr: bgUriStr,
+              bgStartSec: bgStartSec,
+              splitRatio: splitRatio,
+              clipCategory: 'sludge',
+              captionLang: document.getElementById('instantCaptionLang')?.value || document.getElementById('createLanguageSelect')?.value || 'auto',
+              faceTrack: window._mobileFaceTrack !== false,
+              textOverlayText: reqBody.overlay_text || '',
+              textOverlayColor: reqBody.overlay_color || '#FFFFFF',
+              textOverlaySize: Number(reqBody.overlay_size || 42) || 42,
+              textOverlayY: Number(reqBody.overlay_y_pct || 18) || 18
+            }));
+          } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
+            window.AndroidBridge.startRenderWithCount(srcUri, dur, 'split', captionsOn, count);
+          }
+          return new Response(JSON.stringify({ ok: true, job_id: sId }), {
+            status: 200, headers: { 'Content-Type': 'application/json' }
+          });
+        }
+
+        if (endpoint.includes('/api/sludge/status/')) {
+          const cur = window._activeSludgeJob || { ok: true, status: 'done', progress: 100, logs: [], outputs: [] };
+          return new Response(JSON.stringify(cur), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (endpoint.includes('/api/autoclip/')) {
+        return new Response(JSON.stringify({
+          ok: true,
+          status: { running: false, state: 'idle', stage: 'Connect PC Engine in More → Connect PC to run Auto Clipping', clips_generated: 0, clips_published: 0, failed_uploads: 0 },
+          settings: {},
+          accounts: { youtube: { connected: false }, instagram: { connected: false }, twitch: { connected: false }, tiktok: { connected: false } },
+          logs: [],
+          clips: [],
+          sources: []
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       return new Response(JSON.stringify({ ok: false, error: 'Desktop Engine offline for ' + endpoint }), {
         status: 503,
@@ -1153,11 +1865,11 @@
     document.getElementById('mobileDiscordCloseBtn').onclick = () => overlay.remove();
     document.getElementById('mobileDiscordJoinBtn').onclick = () => {
       overlay.remove();
-      openExternal('https://discord.com/invite/5ZBsasgryX');
+      openExternal('https://discord.gg/rtzXTuC42R');
     };
     document.getElementById('mobileDiscordCreateBtn').onclick = () => {
       overlay.remove();
-      window.location.href = 'https://discord.com/invite/5ZBsasgryX';
+      window.location.href = 'https://discord.gg/rtzXTuC42R';
     };
   };
 
@@ -1194,36 +1906,57 @@
           <button type="button" class="mobile-drawer-close" aria-label="Close">✕</button>
         </div>
         <div class="mobile-drawer-grid">
+          <button type="button" class="mobile-drawer-item" data-drawer-action="account-tokens">
+            <span class="drawer-icon"><img src="static/token.jpg" alt="Token" width="20" height="20" style="border-radius:50%;object-fit:cover;"></span>
+            <span class="drawer-copy"><b data-clipify-token-label>Sign In / Tokens</b><small>Sync balance, watch ads (+0.1) &amp; promo codes</small></span>
+            <span class="drawer-pill" style="background:rgba(255,255,255,0.12);color:#fafafa;border:1px solid rgba(255,255,255,0.22);">Account</span>
+          </button>
+          <button type="button" class="mobile-drawer-item" data-drawer-nav="vip">
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l4.5 4.5L12 5l4.5 6.5L21 7l-2 12H5L3 7z"/></svg></span>
+            <span class="drawer-copy"><b>Clipify VIP</b><small>Unlimited Stories, Cloud Models &amp; App Icon</small></span>
+            <span class="drawer-pill" style="background:#fafafa;color:#09090b;font-weight:800;">VIP</span>
+          </button>
           <button type="button" class="mobile-drawer-item" data-drawer-action="connect-pc">
-            <span class="drawer-icon">🖥️</span>
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
             <span class="drawer-copy"><b>Connect PC (Ollama AI)</b><small>Use your laptop/PC Ollama models &amp; GPU</small></span>
-            <span class="drawer-pill purple">PC</span>
+            <span class="drawer-pill" style="background:rgba(255,255,255,0.12);color:#fafafa;border:1px solid rgba(255,255,255,0.22);">PC</span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-action="clear-cache">
-            <span class="drawer-icon">🗑️</span>
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
             <span class="drawer-copy"><b>Clear Cache</b><small>Free temp video &amp; WebView cache</small></span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-nav="models">
-            <span class="drawer-icon">⚡</span>
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
             <span class="drawer-copy"><b>AI Models</b><small>Cloud Hugging Face &amp; PC Ollama</small></span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-nav="guide">
-            <span class="drawer-icon">✨</span>
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
             <span class="drawer-copy"><b>App Guide</b><small>Interactive Studio walkthrough</small></span>
           </button>
           <button type="button" class="mobile-drawer-item" data-drawer-action="discord-community">
-            <span class="drawer-icon">💬</span>
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
             <span class="drawer-copy"><b>Discord Server</b><small>Community, help &amp; updates</small></span>
           </button>
           <a class="mobile-drawer-item" href="https://github.com/sherlock-dev-ai" target="_blank" rel="noopener noreferrer" style="text-decoration:none;color:inherit;">
-            <span class="drawer-icon">↗</span>
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></span>
             <span class="drawer-copy"><b>GitHub</b><small>Releases &amp; source code</small></span>
           </a>
+          <button type="button" class="mobile-drawer-item" data-drawer-action="support-us">
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
+            <span class="drawer-copy"><b>Support Us</b><small>Live GitHub supporters &amp; star galaxy</small></span>
+            <span class="drawer-pill" style="background:rgba(255,255,255,0.12);color:#fafafa;border:1px solid rgba(255,255,255,0.22);">Star</span>
+          </button>
         </div>`;
       document.body.appendChild(backdrop);
       document.body.appendChild(sheet);
 
       sheet.querySelector('.mobile-drawer-close').onclick = window.closeMobileMoreDrawer;
+      sheet.querySelectorAll('[data-drawer-action="account-tokens"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (typeof window.openClipifyTokensModal === 'function') window.openClipifyTokensModal();
+        });
+      });
       sheet.querySelectorAll('[data-drawer-action="connect-pc"]').forEach(btn => {
         btn.addEventListener('click', () => {
           window.closeMobileMoreDrawer();
@@ -1234,6 +1967,12 @@
         btn.addEventListener('click', () => {
           window.closeMobileMoreDrawer();
           if (typeof window.openMobileDiscordModal === 'function') window.openMobileDiscordModal();
+        });
+      });
+      sheet.querySelectorAll('[data-drawer-action="support-us"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (typeof window.showSupportModal === 'function') window.showSupportModal();
         });
       });
       sheet.querySelectorAll('[data-drawer-action="clear-cache"]').forEach(btn => {
@@ -1523,8 +2262,18 @@
   // Replace ugly grey/teal native Android <select> popups with sleek B&W Obsidian sheet
   // and render actual font designs for font selectors!
   const FONT_PREVIEW_MAP = {
-    'montserrat extra bold': "'Montserrat', 'Arial Black', sans-serif",
-    'montserrat black': "'Montserrat', 'Arial Black', sans-serif",
+    'montserrat extra bold': "'Montserrat Extra Bold', 'Arial Black', sans-serif",
+    'montserrat black': "'Montserrat Extra Bold', 'Arial Black', sans-serif",
+    'anton': "'Anton', Impact, sans-serif",
+    'anton (viral thick)': "'Anton', Impact, sans-serif",
+    'bebas neue': "'Bebas Neue', sans-serif",
+    'bebas neue (tall bold)': "'Bebas Neue', sans-serif",
+    'poppins black': "'Poppins Black', sans-serif",
+    'poppins black (heavy)': "'Poppins Black', sans-serif",
+    'archivo black': "'Archivo Black', sans-serif",
+    'archivo black (ultra)': "'Archivo Black', sans-serif",
+    'bangers': "'Bangers', cursive, sans-serif",
+    'bangers (comic pop)': "'Bangers', cursive, sans-serif",
     'arial black': "'Arial Black', Impact, sans-serif",
     'arial': "Arial, Helvetica, sans-serif",
     'segoe ui black': "'Segoe UI', 'Arial Black', sans-serif",
@@ -1538,7 +2287,7 @@
     'comic sans ms': "'Comic Sans MS', cursive, sans-serif",
     'georgia': "Georgia, 'Times New Roman', serif",
     'courier prime': "'Courier New', monospace",
-    'poppins': "'Poppins', sans-serif",
+    'poppins': "'Poppins Black', sans-serif",
     'inter': "'Inter', sans-serif"
   };
 
@@ -1558,7 +2307,7 @@
       <div style="width:100%;max-width:480px;max-height:74vh;background:#0a0a0d;border-top:1px solid rgba(255,255,255,0.18);border-radius:20px 20px 0 0;padding:16px 16px 24px;color:#fff;display:flex;flex-direction:column;box-shadow:0 -18px 50px rgba(0,0,0,0.85);">
         <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.1);margin-bottom:10px;">
           <strong style="font-size:15px;letter-spacing:-0.01em;">${labelTxt}</strong>
-          <button type="button" id="mSelClose" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#fff;width:30px;height:30px;border-radius:8px;font-size:15px;">✕</button>
+          <button type="button" id="mSelClose" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#fff;width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center;line-height:1;border-radius:9px;font-size:15px;flex-shrink:0;">✕</button>
         </div>
         <div id="mSelList" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px;"></div>
       </div>
@@ -1577,15 +2326,15 @@
       leftSpan.textContent = opt.textContent;
       leftSpan.style.fontSize = '14px';
       leftSpan.style.fontWeight = isBoldFont ? '900' : (selected ? '700' : '500');
-      if (mappedFont) leftSpan.style.fontFamily = mappedFont;
+      if (mappedFont) leftSpan.style.setProperty('font-family', mappedFont, 'important');
 
       const rightWrap = document.createElement('span');
       rightWrap.style.cssText = 'display:flex;align-items:center;gap:8px;flex-shrink:0;';
       if (isFontSelect && opt.value !== 'none') {
         const previewAa = document.createElement('span');
-        previewAa.textContent = 'Aa';
-        previewAa.style.cssText = `padding:2px 8px;border-radius:6px;font-size:13px;border:1px solid ${selected ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.18)'};font-weight:${isBoldFont ? '900' : '700'};`;
-        if (mappedFont) previewAa.style.fontFamily = mappedFont;
+        previewAa.textContent = 'CLIPIFY';
+        previewAa.style.cssText = `padding:2px 8px;border-radius:6px;font-size:13px;border:1px solid ${selected ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.18)'};font-weight:${isBoldFont ? '900' : '700'};letter-spacing:0.03em;`;
+        if (mappedFont) previewAa.style.setProperty('font-family', mappedFont, 'important');
         rightWrap.appendChild(previewAa);
       }
       const radioDot = document.createElement('span');
@@ -1871,8 +2620,8 @@
       }
       /* Highlighted Subtitle Captions toggle card */
       .mobile-captions-card-highlight {
-        border: 1px solid rgba(129, 140, 248, 0.5) !important;
-        background: rgba(129, 140, 248, 0.08) !important;
+        border: 1px solid rgba(255, 255, 255, 0.24) !important;
+        background: rgba(255, 255, 255, 0.06) !important;
         border-radius: 12px !important;
         padding: 10px 12px !important;
         transition: all 0.2s ease !important;
@@ -1901,7 +2650,7 @@
         inset: 0 !important;
         background: rgba(0, 0, 0, 0.72) !important;
         backdrop-filter: blur(6px) !important;
-        z-index: 99990 !important;
+        z-index: 99997 !important;
         opacity: 0;
         transition: opacity 0.22s ease;
       }
@@ -1919,7 +2668,7 @@
         border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
         border-radius: 22px 22px 0 0 !important;
         padding: 12px 14px 26px 14px !important;
-        z-index: 99995 !important;
+        z-index: 99998 !important;
         transform: translateY(100%);
         transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
         box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.85) !important;
@@ -2001,8 +2750,9 @@
         font-weight: 800 !important;
         padding: 3px 8px !important;
         border-radius: 99px !important;
-        background: rgba(129, 140, 248, 0.2) !important;
-        color: #a5b4fc !important;
+        background: rgba(255, 255, 255, 0.12) !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(255, 255, 255, 0.2) !important;
       }
       .mobile-drawer-item .drawer-pill.red {
         background: rgba(239, 68, 68, 0.2) !important;
@@ -2178,9 +2928,9 @@
         const curHost = (window.AndroidBridge && window.AndroidBridge.getDesktopHost) ? window.AndroidBridge.getDesktopHost() : 'http://127.0.0.1:5000';
         ov = document.createElement('div');
         ov.id = 'mobileConnectPcModal';
-        ov.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(5,5,9,0.92);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,0.9);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;';
         ov.innerHTML = `
-          <div style="width:100%;max-width:410px;background:#0e0f14;border:1px solid rgba(255,255,255,0.15);border-radius:20px;padding:18px;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,0.85);">
+          <div style="width:100%;max-width:410px;background:#09090b;border:1px solid rgba(255,255,255,0.14);border-radius:18px;padding:18px;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,0.85);">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
               <div>
                 <strong style="font-size:16px;display:block;">Connect PC (Ollama AI)</strong>
@@ -2192,21 +2942,21 @@
               <span id="pcConnDot" style="width:8px;height:8px;border-radius:50%;background:#71717a;"></span>
               <span id="pcConnStatusText">Not Connected · Standalone Mobile</span>
             </div>
-            <div style="background:#14141a;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:14px;margin-bottom:14px;text-align:center;">
+            <div style="background:#111114;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:14px;margin-bottom:14px;text-align:center;">
               <svg viewBox="0 0 280 70" width="100%" height="64" style="max-width:260px;">
-                <rect x="10" y="10" width="44" height="50" rx="8" fill="#18181f" stroke="#818cf8" stroke-width="2"/>
-                <text x="32" y="40" text-anchor="middle" fill="#fff" font-size="18">📱</text>
-                <line x1="64" y1="35" x2="210" y2="35" stroke="#818cf8" stroke-width="2" stroke-dasharray="5 4"/>
-                <circle cx="137" cy="35" r="14" fill="#18181f" stroke="#10b981" stroke-width="2"/>
-                <text x="137" y="40" text-anchor="middle" fill="#10b981" font-size="11" font-weight="bold">AI</text>
-                <rect x="216" y="12" width="54" height="42" rx="6" fill="#18181f" stroke="#a1a1aa" stroke-width="2"/>
+                <rect x="10" y="10" width="44" height="50" rx="8" fill="#18181b" stroke="#ffffff" stroke-width="1.6"/>
+                <text x="32" y="40" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">PHONE</text>
+                <line x1="64" y1="35" x2="210" y2="35" stroke="rgba(255,255,255,0.45)" stroke-width="1.6" stroke-dasharray="5 4"/>
+                <circle cx="137" cy="35" r="14" fill="#18181b" stroke="#ffffff" stroke-width="1.6"/>
+                <text x="137" y="39" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="900">AI</text>
+                <rect x="216" y="12" width="54" height="42" rx="6" fill="#18181b" stroke="#a1a1aa" stroke-width="1.6"/>
                 <line x1="208" y1="58" x2="276" y2="58" stroke="#a1a1aa" stroke-width="3" stroke-linecap="round"/>
-                <text x="243" y="38" text-anchor="middle" fill="#fff" font-size="18">💻</text>
+                <text x="243" y="37" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">PC</text>
               </svg>
               <div style="font-size:12px;color:#a1a1aa;line-height:1.45;margin-top:6px;text-align:left;">
                 <b>1.</b> Start <b>Clipify AI</b> &amp; <b>Ollama</b> on your Windows PC.<br>
-                <b>2.</b> Connect phone &amp; PC to the same Wi-Fi (or USB <code style="color:#c7d2fe;">adb reverse tcp:5000 tcp:5000</code>).<br>
-                <b>3.</b> Enter your PC IP (e.g. <code style="color:#c7d2fe;">http://192.168.1.10:5000</code>) below.
+                <b>2.</b> Connect phone &amp; PC to the same Wi-Fi (or USB <code style="color:#ffffff;">adb reverse tcp:5000 tcp:5000</code>).<br>
+                <b>3.</b> Enter your PC IP (e.g. <code style="color:#ffffff;">http://192.168.1.10:5000</code>) below.
               </div>
             </div>
             <label style="display:block;font-size:12px;color:#a1a1aa;margin-bottom:6px;">PC Server Address</label>
@@ -2252,6 +3002,353 @@
         };
       };
     });
+  })();
+
+  // Sync visual CLIPIFY caption font cards, animated live caption preview, language & face-track controls,
+  // auto-hide side tabs during scroll, and shared 9:16 Project Card Preview & Metadata Modal.
+  (function wireVisualCaptionFontPickers() {
+    window._mobileFaceTrack = true;
+
+    function updateLiveCapPreview(fontName) {
+      const line = document.getElementById('instantLiveCapLine');
+      const meta = document.getElementById('instantLiveCapMeta');
+      if (line && fontName) {
+        line.style.setProperty('font-family', `'${fontName}', sans-serif`, 'important');
+        line.querySelectorAll('.instant-live-word').forEach((w) => {
+          w.style.setProperty('font-family', `'${fontName}', sans-serif`, 'important');
+        });
+      }
+      if (meta && fontName) {
+        meta.textContent = `Active Font: ${fontName} · Live Spoken-Word Highlight`;
+      }
+    }
+
+    function syncFontSelection(fontName) {
+      if (!fontName) return;
+      window._mobileInstantFont = fontName;
+      try { localStorage.setItem('clipify_mobile_caption_font', fontName); } catch (_) {}
+      const sel = document.getElementById('fontSelect');
+      if (sel && Array.from(sel.options).some((o) => (o.value || o.text) === fontName)) {
+        sel.value = fontName;
+      }
+      document.querySelectorAll('.clipify-font-card').forEach((card) => {
+        card.classList.toggle('active', card.dataset.font === fontName);
+      });
+      updateLiveCapPreview(fontName);
+    }
+
+    function syncFaceTrackUi(enabled) {
+      window._mobileFaceTrack = Boolean(enabled);
+      const cb = document.getElementById('createFaceTrackToggle');
+      if (cb) cb.checked = window._mobileFaceTrack;
+      const grp = document.getElementById('instantFaceTrackGroup');
+      if (grp) {
+        grp.querySelectorAll('.instant-choice-btn').forEach((btn) => {
+          const want = btn.dataset.val === 'face';
+          btn.classList.toggle('active', want === window._mobileFaceTrack);
+        });
+      }
+    }
+
+    window.openClipifyProjectPreviewModal = function (item) {
+      if (!item) return;
+      const old = document.getElementById('clipifyProjectPreviewModal');
+      if (old) old.remove();
+
+      const modal = document.createElement('div');
+      modal.id = 'clipifyProjectPreviewModal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(0,0,0,0.92);display:flex;align-items:center;justify-content:center;padding:58px 14px 68px 14px;overflow-y:auto;';
+      const safeTitle = String(item.title || 'Clipify Short');
+      const safeDesc = String(item.description || 'Generated on-device by Clipify AI.');
+      const vidUrl = String(item.url || '');
+      const durBadge = item.duration ? `${Math.round(Number(item.duration))}s` : 'Short';
+      modal.innerHTML = `
+        <div style="width:100%;max-width:390px;max-height:100%;overflow-y:auto;background:#070709;border:1px solid rgba(255,255,255,0.14);border-radius:16px;padding:16px;color:#ffffff;box-shadow:0 24px 64px rgba(0,0,0,0.95);display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+                <span style="font-size:10px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#a1a1aa;">CLIP PREVIEW</span>
+                <span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#e4e4e7;">${durBadge} · 9:16 MP4</span>
+              </div>
+              <strong style="display:block;font-size:14px;line-height:1.3;color:#ffffff;word-break:break-word;">${safeTitle.replace(/</g, '&lt;')}</strong>
+            </div>
+            <button type="button" id="cppmCloseBtn" aria-label="Close" style="width:32px;height:32px;border-radius:9px;background:#121215;border:1px solid rgba(255,255,255,0.14);color:#ffffff;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:14px;">✕</button>
+          </div>
+          <div style="height:36vh;min-height:210px;aspect-ratio:9/16;margin:0 auto;border-radius:12px;overflow:hidden;background:#000000;border:1px solid rgba(255,255,255,0.12);box-shadow:0 8px 24px rgba(0,0,0,0.7);">
+            <video id="cppmVideo" src="${vidUrl}" controls autoplay playsinline loop preload="auto" style="width:100%;height:100%;object-fit:contain;background:#000000;display:block;transform:translateZ(0);"></video>
+          </div>
+          <div style="background:#0c0c0f;border:1px solid rgba(255,255,255,0.09);border-radius:10px;padding:10px 12px;font-size:12px;color:#d4d4d8;line-height:1.5;max-height:96px;overflow-y:auto;word-break:break-word;" id="cppmDescBox">${safeDesc.replace(/</g, '&lt;')}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" id="cppmCopyTitle" style="height:40px;border-radius:10px;background:#121215;border:1px solid rgba(255,255,255,0.16);color:#ffffff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy AI Title</span>
+            </button>
+            <button type="button" id="cppmCopyDesc" style="height:40px;border-radius:10px;background:#121215;border:1px solid rgba(255,255,255,0.16);color:#ffffff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              <span>Copy Description</span>
+            </button>
+            <button type="button" id="cppmShareBtn" style="height:40px;border-radius:10px;background:#121215;border:1px solid rgba(255,255,255,0.22);color:#ffffff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              <span>Share Short</span>
+            </button>
+            <button type="button" id="cppmEditorBtn" style="height:40px;border-radius:10px;background:#ffffff;border:1px solid #ffffff;color:#000000;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+              <span>Open in Editor</span>
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+
+      const closeModal = () => {
+        try { modal.querySelector('#cppmVideo')?.pause(); } catch (_) {}
+        modal.remove();
+      };
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+      modal.querySelector('#cppmCloseBtn').onclick = closeModal;
+
+      const copyAndNotify = (txt, label) => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).catch(() => {});
+        }
+        if (window.AndroidBridge && window.AndroidBridge.showToast) {
+          window.AndroidBridge.showToast(`✓ ${label} copied!`);
+        }
+      };
+      modal.querySelector('#cppmCopyTitle').onclick = () => copyAndNotify(safeTitle, 'AI Title');
+      modal.querySelector('#cppmCopyDesc').onclick = () => copyAndNotify(safeDesc, 'Description');
+      modal.querySelector('#cppmShareBtn').onclick = () => {
+        closeModal();
+        if (window.openPublishModal && item.projectId) {
+          window.openPublishModal(item.projectId, item.output || 'short_01.mp4');
+        }
+      };
+      modal.querySelector('#cppmEditorBtn').onclick = () => {
+        closeModal();
+        if (typeof window.selectReview === 'function' && item.projectId && item.output) {
+          window.selectReview(item.projectId, item.output);
+        } else if (typeof window.navigateTo === 'function') {
+          window.navigateTo('editor');
+        }
+      };
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      let savedFont = 'Montserrat Extra Bold';
+      try { savedFont = localStorage.getItem('clipify_mobile_caption_font') || savedFont; } catch (_) {}
+      syncFontSelection(savedFont);
+
+      // Cycle spoken-word highlight animation on #instantLiveCapLine every 550ms
+      let wordIdx = 0;
+      setInterval(() => {
+        const words = document.querySelectorAll('#instantLiveCapLine .instant-live-word');
+        if (!words.length) return;
+        wordIdx = (wordIdx + 1) % words.length;
+        words.forEach((w, i) => w.classList.toggle('is-active', i === wordIdx));
+      }, 550);
+
+      document.querySelectorAll('.clipify-font-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const f = card.dataset.font;
+          if (f) syncFontSelection(f);
+        });
+      });
+
+      const sel = document.getElementById('fontSelect');
+      if (sel) {
+        sel.addEventListener('change', () => {
+          if (sel.value && sel.value !== 'none') syncFontSelection(sel.value);
+        });
+      }
+
+      // Sync Caption Language between Instant & Create Studio
+      const instLang = document.getElementById('instantCaptionLang');
+      const createLang = document.getElementById('createLanguageSelect');
+      if (instLang && createLang) {
+        instLang.addEventListener('change', () => { createLang.value = instLang.value; });
+        createLang.addEventListener('change', () => {
+          if (Array.from(instLang.options).some((o) => o.value === createLang.value)) {
+            instLang.value = createLang.value;
+          }
+        });
+      }
+
+      // Sync Face-Lock Follow vs Static Center Crop toggle
+      const createFaceCb = document.getElementById('createFaceTrackToggle');
+      createFaceCb?.addEventListener('change', () => syncFaceTrackUi(createFaceCb.checked));
+      document.querySelectorAll('#instantFaceTrackGroup .instant-choice-btn').forEach((btn) => {
+        btn.addEventListener('click', () => syncFaceTrackUi(btn.dataset.val === 'face'));
+      });
+      syncFaceTrackUi(true);
+
+      // Auto-tuck right-edge SUPPORT / APP GUIDE vertical buttons during scroll
+      let tuckTimer = null;
+      const tuckOnScroll = () => {
+        document.body.classList.add('side-tabs-tucked');
+        if (tuckTimer) clearTimeout(tuckTimer);
+        tuckTimer = setTimeout(() => document.body.classList.remove('side-tabs-tucked'), 1400);
+      };
+      window.addEventListener('scroll', tuckOnScroll, { passive: true });
+      document.addEventListener('scroll', tuckOnScroll, { passive: true, capture: true });
+    });
+  })();
+
+  // Floating Monochrome Active-Job Side Switcher Dock (cross-section Live/Render/Narrate/Editor)
+  (function initActiveJobSideDock() {
+    if (window.__clipifyJobDockInit) return;
+    window.__clipifyJobDockInit = true;
+
+    const getCurrentPageKey = () => {
+      const p = String(window.location.pathname || '').toLowerCase();
+      if (p.includes('live.html')) return 'live';
+      if (p.includes('narrate.html')) return 'narrate';
+      return 'index';
+    };
+
+    const ensureDockStyle = () => {
+      if (document.getElementById('clipify-job-dock-style')) return;
+      const st = document.createElement('style');
+      st.id = 'clipify-job-dock-style';
+      st.textContent = `
+        #clipifyActiveJobDock {
+          position: fixed;
+          right: 10px;
+          bottom: 92px;
+          z-index: 99985;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          max-width: 240px;
+          pointer-events: none;
+        }
+        .caj-card {
+          pointer-events: auto;
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          padding: 9px 12px;
+          background: rgba(12, 12, 16, 0.94);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          border: 1px solid rgba(255, 255, 255, 0.24);
+          border-radius: 14px;
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72);
+          color: #fafafa;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          cursor: pointer;
+          transition: transform 0.16s ease, border-color 0.16s ease;
+        }
+        .caj-card:active {
+          transform: scale(0.96);
+          border-color: #ffffff;
+        }
+        .caj-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 99px;
+          background: #ffffff;
+          flex-shrink: 0;
+          box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+          animation: cajPulse 1.4s ease-in-out infinite;
+        }
+        .caj-copy {
+          min-width: 0;
+          flex: 1;
+        }
+        .caj-copy b {
+          display: block;
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.04em;
+          color: #ffffff;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .caj-copy small {
+          display: block;
+          font-size: 10px;
+          color: #a1a1aa;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .caj-go {
+          font-size: 10px;
+          font-weight: 800;
+          color: #09090b;
+          background: #ffffff;
+          border-radius: 99px;
+          padding: 4px 8px;
+          flex-shrink: 0;
+        }
+        @keyframes cajPulse {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.35; transform: scale(0.75); }
+        }
+      `;
+      document.head.appendChild(st);
+    };
+
+    const renderDock = (jobs) => {
+      ensureDockStyle();
+      let dock = document.getElementById('clipifyActiveJobDock');
+      if (!dock) {
+        dock = document.createElement('div');
+        dock.id = 'clipifyActiveJobDock';
+        document.body.appendChild(dock);
+      }
+      const curPage = getCurrentPageKey();
+      const visible = (jobs || []).filter((j) => {
+        if (!j || !j.page) return false;
+        if (j.page === curPage && !j.tab) return false;
+        if (curPage === 'index' && j.page === 'index') {
+          const activeSec = document.querySelector('.page-section.visible')?.id || '';
+          if (j.tab && activeSec.includes(j.tab)) return false;
+        }
+        return true;
+      });
+      if (!visible.length) {
+        dock.innerHTML = '';
+        return;
+      }
+      dock.innerHTML = visible.slice(0, 2).map((j) => `
+        <div class="caj-card" data-url="${String(j.url || 'index.html')}" data-tab="${String(j.tab || '')}">
+          <span class="caj-dot"></span>
+          <div class="caj-copy">
+            <b>${String(j.badge || 'ACTIVE')} · ${String(j.title || 'Running')}</b>
+            <small>${String(j.sub || 'Tap to return')}</small>
+          </div>
+          <span class="caj-go">Open →</span>
+        </div>
+      `).join('');
+      dock.querySelectorAll('.caj-card').forEach((card) => {
+        card.onclick = () => {
+          const targetUrl = card.getAttribute('data-url') || 'index.html';
+          const targetTab = card.getAttribute('data-tab') || '';
+          if (targetTab && getCurrentPageKey() === 'index' && typeof window.showSection === 'function') {
+            window.showSection(targetTab);
+            return;
+          }
+          window.location.href = targetUrl + (targetTab ? ('#' + targetTab) : '');
+        };
+      });
+    };
+
+    const pollActiveJobs = async () => {
+      if (document.hidden || !window.AndroidBridge?.callApiAsync) return;
+      try {
+        const raw = await callDesktopBridgeAsync('GET', '/api/mobile/active-jobs', null, '{}');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.status !== 200) return;
+        const data = JSON.parse(parsed.body || '{}');
+        renderDock(data.jobs || []);
+      } catch (_) {}
+    };
+
+    setTimeout(pollActiveJobs, 1200);
+    setInterval(pollActiveJobs, 3000);
   })();
 
 })();

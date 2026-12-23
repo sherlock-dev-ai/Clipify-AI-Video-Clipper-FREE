@@ -241,6 +241,7 @@ select {
   background: linear-gradient(90deg, #ffffff 0%, #38bdf8 30%, #c084fc 60%, #ffffff 100%);
   background-size: 200% auto;
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: textShineFlow 3s linear infinite;
   line-height: 1;
@@ -1979,7 +1980,7 @@ button {
   }
 }
 
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
   width: 100%;
@@ -1989,6 +1990,18 @@ textarea {
   background: rgba(255, 255, 255, 0.015);
   color: var(--text);
   padding: 0.72rem 0.8rem;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: #ffffff;
+  vertical-align: middle;
+  cursor: pointer;
 }
 
 select {
@@ -2751,9 +2764,9 @@ label {
 
 .result-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(120px, 150px));
   gap: 12px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
 .result-thumb {
@@ -2761,7 +2774,8 @@ label {
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
+  max-width: 150px;
   background: rgba(13, 17, 22, 0.8);
   cursor: pointer;
   text-align: left;
@@ -3483,15 +3497,6 @@ body.is-mobile .main {
   max-width: 100% !important;
   padding: 12px 14px 85px 14px !important;
   box-sizing: border-box !important;
-}
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .top-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5105,6 +5110,7 @@ div[id*="monica-action"] {
   margin-bottom: 8px;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

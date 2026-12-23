@@ -88,6 +88,7 @@
   letter-spacing: 0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
+  paint-order: stroke fill;
 }
 
 .sc-swatch-row {

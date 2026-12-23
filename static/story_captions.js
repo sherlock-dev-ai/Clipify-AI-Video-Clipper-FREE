@@ -90,7 +90,7 @@
     if (sel && fonts.length) {
       const prev = sel.value;
       sel.innerHTML = '';
-      fonts.forEach((f) => sel.add(new Option(f.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()), f)));
+      fonts.forEach((f) => sel.add(new Option(f.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()).replace(/\b2p\b/i, '2P'), f)));
       if (prev && fonts.includes(prev)) sel.value = prev;
     }
 
@@ -108,7 +108,7 @@
                   <span class="sc-preset-title">${p.title}</span>
                   <span class="sc-preset-font">${p.font_label}</span>
                 </div>
-                <div class="sc-preset-sample" style="font-family:'as-${c.font}',sans-serif;color:${c.color};text-transform:${c.uppercase ? 'uppercase' : 'none'};background:${bg};text-shadow:${glow};-webkit-text-stroke:1px ${c.stroke_color};">
+                <div class="sc-preset-sample" style="font-family:'as-${c.font}',sans-serif;color:${c.color};text-transform:${c.uppercase ? 'uppercase' : 'none'};background:${bg};text-shadow:${glow};paint-order:stroke fill;-webkit-text-stroke:2px ${c.stroke_color};">
                   ${p.sample}
                 </div>
               </button>
@@ -135,11 +135,13 @@
         <div class="sc-section-label">Font Cards (Licence-Safe)</div>
         <div class="sc-font-grid">
           ${fonts.map((f) => {
-            const label = f.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+            const label = f.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()).replace(/\b2p\b/i, '2P');
+            const lic = licenses[f] || 'OFL-1.1';
             return `
-              <button type="button" class="sc-font-card" data-font="${f}" title="${label} (${licenses[f] || 'OFL'})">
+              <button type="button" class="sc-font-card" data-font="${f}" title="${label} (${lic})">
                 <span class="sc-font-sample" style="font-family:'as-${f}',sans-serif;">AaBb</span>
                 <span class="sc-font-name">${label}</span>
+                <span style="font-size:0.58rem;opacity:0.62;font-family:monospace;line-height:1;">${lic}</span>
               </button>
             `;
           }).join('')}

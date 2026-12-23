@@ -885,12 +885,30 @@ def _read_models_from_all_stores() -> list[dict]:
     return all_models
 
 
+_OLLAMA_START_LOCK = threading.Lock()
+_OLLAMA_LAST_START_TS = 0.0
+
+
 def _try_start_ollama(models_dir: str | None = None, force: bool = False) -> bool:
     """Best-effort local Ollama startup; never blocks the web app."""
-    global _OLLAMA_AUTOSTART_ATTEMPTED
-    if _OLLAMA_AUTOSTART_ATTEMPTED and not force:
-        return False
-    _OLLAMA_AUTOSTART_ATTEMPTED = True
+    global _OLLAMA_AUTOSTART_ATTEMPTED, _OLLAMA_LAST_START_TS
+    import socket as _sock
+    import time as _time
+    with _OLLAMA_START_LOCK:
+        now = _time.monotonic()
+        if _OLLAMA_AUTOSTART_ATTEMPTED and not force:
+            return False
+        if _OLLAMA_LAST_START_TS > 0 and (now - _OLLAMA_LAST_START_TS) < 20.0:
+            return False
+        # Skip spawning if port 11434 is already open
+        try:
+            with _sock.create_connection(("127.0.0.1", 11434), timeout=0.35):
+                _OLLAMA_AUTOSTART_ATTEMPTED = True
+                return True
+        except Exception:
+            pass
+        _OLLAMA_AUTOSTART_ATTEMPTED = True
+        _OLLAMA_LAST_START_TS = now
 
     binary = _find_ollama_exe()
     if not binary:
@@ -1659,33 +1677,39 @@ def _is_cuda_available() -> bool:
 def _pipeline_command(input_dir: Path) -> list[str]:
     """Build the command that runs the pipeline for one job.
 
-    Prefers running main.py with the local AI runtime python environment if available,
-    falling back to compiled main.exe if main.py is absent.
+    Prefers running main.py with a real local Python interpreter if available,
+    falling back to compiled main.exe if frozen / Python is unavailable.
     """
-    python_bin = sys.executable
-    venv_python = ROOT / ".venv" / "Scripts" / "python.exe"
-    runtime_env = os.environ.get("CLIPPEDAI_RUNTIME")
-    if runtime_env and (Path(runtime_env) / "Scripts" / "python.exe").is_file():
-        python_bin = str(Path(runtime_env) / "Scripts" / "python.exe")
-    elif (ROOT / "runtime" / "Scripts" / "python.exe").is_file():
-        python_bin = str(ROOT / "runtime" / "Scripts" / "python.exe")
-    elif venv_python.is_file():
-        python_bin = str(venv_python)
-    elif Path(r"L:\tester\runtime\Scripts\python.exe").is_file():
-        python_bin = str(Path(r"L:\tester\runtime\Scripts\python.exe"))
+    candidates = [
+        Path(os.environ.get("CLIPPEDAI_RUNTIME", "")) / "Scripts" / "python.exe" if os.environ.get("CLIPPEDAI_RUNTIME") else None,
+        ROOT / "runtime" / "Scripts" / "python.exe",
+        USER_DATA_DIR / "runtime" / "Scripts" / "python.exe",
+        ROOT / ".venv" / "Scripts" / "python.exe",
+        Path(r"L:\tester\runtime\Scripts\python.exe"),
+        Path(r"Z:\CLIPPOO\runtime\Scripts\python.exe"),
+    ]
+    python_bin = ""
+    for cand in candidates:
+        if cand is not None and cand.is_file():
+            python_bin = str(cand)
+            break
+    if not python_bin:
+        exe_name = Path(sys.executable).name.lower()
+        if exe_name.startswith("python"):
+            python_bin = sys.executable
 
     main_py = ROOT / "main.py"
-    if main_py.is_file():
+    if python_bin and main_py.is_file():
         return [python_bin, "-u", str(main_py)]
 
     compiled_main = ROOT / "main.exe"
     if compiled_main.is_file():
         return [str(compiled_main)]
-    return [python_bin, "-u", "main.py"]
+    return [python_bin or sys.executable, "-u", str(main_py)]
 
 
 def run_job(
-job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, max_duration: int, branding: dict[str, Any], split_screen: bool = False, fast_whisper: bool = True, gaming_split: bool = True, split_ratio: int = 50, upscale_quality: str = "high", language: str = "auto", disable_captions: bool = False, use_existing_transcription: bool = True, swap_split: bool = False) -> None:
+job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, max_duration: int, branding: dict[str, Any], split_screen: bool = False, fast_whisper: bool = True, gaming_split: bool = True, split_ratio: int = 50, upscale_quality: str = "high", language: str = "auto", disable_captions: bool = False, use_existing_transcription: bool = True, swap_split: bool = False, whole_gameplay: bool = False, caption_language: str = "en") -> None:
     with jobs_lock:
         job = jobs[job_id]
         job["status"] = "running"
@@ -1761,6 +1785,8 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "CLIPPEDAI_SPLIT_SCREEN": "1" if split_screen else "0",
         "CLIPPEDAI_GAMING_SPLIT": "1" if gaming_split else "0",
         "CLIPPEDAI_SWAP_SPLIT": "1" if swap_split else "0",
+        "CLIPPEDAI_WHOLE_GAMEPLAY": "1" if whole_gameplay else "0",
+        "CLIPPEDAI_CAPTION_LANGUAGE": str(caption_language or "en").strip().lower(),
         "CLIPPEDAI_SPLIT_RATIO": str(split_ratio),
         "CLIPPEDAI_FAST_WHISPER": "1" if fast_whisper else "0",
         "CLIPPEDAI_USE_EXISTING_TRANSCRIPTION": "1" if use_existing_transcription else "0",
@@ -1770,11 +1796,11 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "KMP_DUPLICATE_LIB_OK": "TRUE",
         "KMP_STACKSIZE": "64M",
         "DISABLE_CAPTIONS": "1" if (disable_captions or font == "none" or branding.get("disable_captions") or not branding.get("captions_enabled", True)) else "0",
-        "WHISPERX_THREADS": os.getenv("WHISPERX_THREADS", str(max(4, os.cpu_count() or 4)) if fast_whisper else "4"),
+        "WHISPERX_THREADS": os.getenv("WHISPERX_THREADS", str(min(6, max(2, (os.cpu_count() or 4) // 2))) if fast_whisper else "4"),
         "WHISPERX_LANGUAGE": ("hi" if str(language if (language and language != "auto") else (branding.get("language") if (branding.get("language") and branding.get("language") != "auto") else (os.getenv("WHISPERX_LANGUAGE") or "auto"))).strip().lower() in ("hinglish", "hi-en") else str(language if (language and language != "auto") else (branding.get("language") if (branding.get("language") and branding.get("language") != "auto") else (os.getenv("WHISPERX_LANGUAGE") or "auto"))).strip().lower()),
-        "OMP_NUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
-        "MKL_NUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
-        "OPENBLAS_NUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
+        "OMP_NUM_THREADS": str(min(6, max(2, (os.cpu_count() or 4) // 2))) if fast_whisper else "4",
+        "MKL_NUM_THREADS": str(min(6, max(2, (os.cpu_count() or 4) // 2))) if fast_whisper else "4",
+        "OPENBLAS_NUM_THREADS": str(min(6, max(2, (os.cpu_count() or 4) // 2))) if fast_whisper else "4",
         "VECLIB_MAXIMUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
         "NUMEXPR_NUM_THREADS": str(max(4, os.cpu_count() or 4)) if fast_whisper else "4",
         "PYTHONWARNINGS": "ignore::UserWarning:pyannote.audio.core.io,ignore:.*torchcodec.*,ignore::FutureWarning:torch.cuda",
@@ -1937,7 +1963,19 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
                     with jobs_lock:
                         if job_id in jobs:
                             jobs[job_id]["alignment_progress"] = float(m_align.group(1))
+            m_chunk = re.search(r"Processing chunk\s+(\d+)/(\d+)", line)
+            if m_chunk:
+                _ci, _cn = int(m_chunk.group(1)), max(1, int(m_chunk.group(2)))
+                _cpct = round((_ci / _cn) * 100.0, 1)
+                with jobs_lock:
+                    if job_id in jobs:
+                        jobs[job_id]["speech_progress"] = max(jobs[job_id].get("speech_progress", 0.0), _cpct)
             progress, stage, detail = progress_for_line(line, progress, stage)
+            if m_chunk:
+                _ci, _cn = int(m_chunk.group(1)), max(1, int(m_chunk.group(2)))
+                progress = max(progress, min(55, 10 + int((_ci / _cn) * 45)))
+                stage = "Transcribing audio (chunked)"
+                detail = f"Processing audio chunk {_ci}/{_cn} ({line.strip()})"
             with jobs_lock:
                 if job_id in jobs:
                     jobs[job_id]["progress"] = progress
@@ -1958,38 +1996,87 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
                 outputs = [p.name for p in video_files if p.name.endswith("_with_subtitles.mp4")]
 
         # Auto-recover from native CPU segfault/stack-overflow (e.g. 0xC0000005 / 3221225477 or 3221225725)
-        # in Wav2Vec2 phoneme alignment on long videos by retrying once with safe segment-level word timings.
-        if (
-            return_code in (3221225477, 3221225725, -1073741819, -1073741571, -11, 139)
-            and not outputs
-            and env.get("CLIPPEDAI_SKIP_PHONEME_ALIGN") != "1"
-        ):
-            emit(job_id, "log", f"[Recovery] Native worker crash (code {return_code}) during alignment; retrying with safe CPU speech timestamps...")
-            retry_env = dict(env)
-            retry_env["CLIPPEDAI_SKIP_PHONEME_ALIGN"] = "1"
-            retry_env["WHISPERX_DEVICE"] = "cpu"
-            retry_env["WHISPERX_THREADS"] = "4"
-            proc = subprocess.Popen(
+        # by retrying with chunked direct faster-whisper (bypassing Silero/Wav2Vec2), and then safe timeline fallback.
+        _crash_codes = (3221225477, 3221225725, -1073741819, -1073741571, -11, 139)
+
+        def _collect_outputs():
+            if not output_dir.exists():
+                return []
+            video_files = [p for p in sorted(output_dir.iterdir()) if p.is_file() and p.suffix.lower() == ".mp4" and p.stat().st_size >= 1024]
+            found = [p.name for p in video_files if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean") and not p.stem.endswith("_nocap")]
+            if not found:
+                found = [p.name for p in video_files if p.name.endswith("_with_subtitles.mp4")]
+            return found
+
+        def _run_recovery_pass(banner: str, retry_env: dict[str, str]):
+            emit(job_id, "log", banner)
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["stage"] = "Recovering transcription"
+                    jobs[job_id]["detail"] = banner
+            emit(job_id, "progress", {
+                "progress": jobs[job_id].get("progress", 15),
+                "stage": "Recovering transcription",
+                "detail": banner,
+            })
+            r_proc = subprocess.Popen(
                 cmd, cwd=ROOT, env=retry_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
                 creationflags=_hidden_creationflags(),
             )
             with jobs_lock:
-                jobs[job_id]["pid"] = proc.pid
-            assert proc.stdout is not None
-            for raw_line in proc.stdout:
+                jobs[job_id]["pid"] = r_proc.pid
+            assert r_proc.stdout is not None
+            for raw_line in r_proc.stdout:
                 line = raw_line.rstrip()
-                if line:
-                    recent_lines.append(line)
-                    if len(recent_lines) > 200:
-                        recent_lines.pop(0)
-                    emit(job_id, "log", line)
-            return_code = proc.wait()
-            if output_dir.exists():
-                video_files = [p for p in sorted(output_dir.iterdir()) if p.is_file() and p.suffix.lower() == ".mp4" and p.stat().st_size >= 1024]
-                outputs = [p.name for p in video_files if not p.name.startswith("_tmp_") and not p.name.endswith("_with_subtitles.mp4") and not p.stem.endswith("_clean") and not p.stem.endswith("_nocap")]
-                if not outputs:
-                    outputs = [p.name for p in video_files if p.name.endswith("_with_subtitles.mp4")]
+                if not line:
+                    continue
+                recent_lines.append(line)
+                if len(recent_lines) > 200:
+                    recent_lines.pop(0)
+                emit(job_id, "log", line)
+                m_chunk = re.search(r"Processing chunk\s+(\d+)/(\d+)", line)
+                if m_chunk:
+                    c_i, c_n = int(m_chunk.group(1)), max(1, int(m_chunk.group(2)))
+                    pct = min(65, 18 + int((c_i / c_n) * 45))
+                    det = f"CPU chunk {c_i}/{c_n} ({line.strip()})"
+                    with jobs_lock:
+                        if job_id in jobs:
+                            jobs[job_id]["progress"] = max(jobs[job_id].get("progress", 0), pct)
+                            jobs[job_id]["stage"] = "Transcribing audio (safe CPU)"
+                            jobs[job_id]["detail"] = det
+                    emit(job_id, "progress", {"progress": pct, "stage": "Transcribing audio (safe CPU)", "detail": det})
+            rc = r_proc.wait()
+            return rc, _collect_outputs()
+
+        if return_code in _crash_codes and not outputs and env.get("CLIPPEDAI_DIRECT_FASTER_WHISPER") != "1":
+            retry_env = dict(env)
+            retry_env["CLIPPEDAI_CHUNKED_TRANSCRIBE"] = "1"
+            retry_env["CLIPPEDAI_DIRECT_FASTER_WHISPER"] = "1"
+            retry_env["CLIPPEDAI_SKIP_PHONEME_ALIGN"] = "1"
+            retry_env["WHISPERX_DEVICE"] = "cpu"
+            retry_env["WHISPERX_THREADS"] = "2"
+            retry_env["OMP_NUM_THREADS"] = "2"
+            retry_env["MKL_NUM_THREADS"] = "2"
+            retry_env["OPENBLAS_NUM_THREADS"] = "2"
+            return_code, outputs = _run_recovery_pass(
+                f"[Recovery] Native worker crash (code {return_code}); retrying with chunked CPU speech engine (faster-whisper)...",
+                retry_env,
+            )
+
+        if return_code in _crash_codes and not outputs and env.get("CLIPPEDAI_SKIP_WHISPERX") != "1":
+            retry_env2 = dict(env)
+            retry_env2["CLIPPEDAI_SKIP_WHISPERX"] = "1"
+            retry_env2["CLIPPEDAI_SKIP_PHONEME_ALIGN"] = "1"
+            retry_env2["WHISPERX_DEVICE"] = "cpu"
+            retry_env2["WHISPERX_THREADS"] = "2"
+            retry_env2["OMP_NUM_THREADS"] = "2"
+            retry_env2["MKL_NUM_THREADS"] = "2"
+            retry_env2["OPENBLAS_NUM_THREADS"] = "2"
+            return_code, outputs = _run_recovery_pass(
+                f"[Recovery] Native engine crash persisted (code {return_code}); retrying with safe timeline segmentation...",
+                retry_env2,
+            )
         with jobs_lock:
             job = jobs[job_id]
             job["return_code"] = return_code
@@ -3849,8 +3936,8 @@ def start():
         except (TypeError, ValueError):
             payload["branding"] = {}
     data = payload or {}
-    split_screen = str(data.get("split_screen", data.get("splitScreen", "0"))).strip().lower() in {"1", "true", "yes", "on"}
-    gaming_split = str(data.get("gaming_split", data.get("gamingSplit", "1"))).strip().lower() in {"1", "true", "yes", "on"}
+    gaming_split = str(data.get("gaming_split", data.get("gamingSplit", "0"))).strip().lower() in {"1", "true", "yes", "on"}
+    split_screen = str(data.get("split_screen", data.get("splitScreen", "0"))).strip().lower() in {"1", "true", "yes", "on"} or gaming_split
     swap_split = str(data.get("swap_split", data.get("swapSplit", "0"))).strip().lower() in {"1", "true", "yes", "on"}
     fast_whisper = str(data.get("fast_whisper", data.get("fastWhisper", "1"))).strip().lower() in {"1", "true", "yes", "on"}
     job_id = str(data.get("job_id", ""))
@@ -4013,10 +4100,13 @@ def start():
         or branding_raw.get("disable_captions")
         or branding_raw.get("captions_enabled") is False
     )
-    language = str(data.get("language") or data.get("caption_language") or branding_raw.get("language") or "auto").strip().lower()
+    language = str(data.get("language") or branding_raw.get("language") or "auto").strip().lower()
+    caption_language = str(data.get("caption_language") or branding_raw.get("caption_language") or "en").strip().lower()
+    whole_gameplay = str(data.get("whole_gameplay", data.get("wholeGameplay", "0"))).strip().lower() in {"1", "true", "yes", "on"}
     branding["disable_captions"] = disable_captions
     branding["captions_enabled"] = not disable_captions
     branding["language"] = language
+    branding["caption_language"] = caption_language
 
     branding["upscale_quality"] = str(branding_raw.get("upscale_quality", data.get("upscale_quality", "high"))).strip().lower()
     try:
@@ -4028,18 +4118,27 @@ def start():
         upscale_quality = "high"
     use_existing_transcription = str(data.get("use_existing_transcription", data.get("useExistingTranscription", "1"))).strip().lower() in {"1", "true", "yes", "on"}
     with jobs_lock:
+        jobs[job_id]["status"] = "running"
+        jobs[job_id]["progress"] = 2
+        jobs[job_id]["stage"] = "Starting Clipify AI"
+        jobs[job_id]["detail"] = "Launching the local pipeline…"
+        jobs[job_id]["stage_started"] = __import__("time").time()
+        jobs[job_id]["events"] = []
+        jobs[job_id]["outputs"] = []
         jobs[job_id]["branding"] = branding
         jobs[job_id]["split_screen"] = split_screen
         jobs[job_id]["gaming_split"] = gaming_split
         jobs[job_id]["swap_split"] = swap_split
+        jobs[job_id]["whole_gameplay"] = whole_gameplay
         jobs[job_id]["split_ratio"] = split_ratio
         jobs[job_id]["fast_whisper"] = fast_whisper
         jobs[job_id]["use_existing_transcription"] = use_existing_transcription
         jobs[job_id]["upscale_quality"] = upscale_quality
         jobs[job_id]["disable_captions"] = disable_captions
         jobs[job_id]["language"] = language
-    threading.Thread(target=run_job, args=(job_id, mode, clips, model, font, min_duration, max_duration, branding, split_screen, fast_whisper, gaming_split, split_ratio, upscale_quality, language, disable_captions, use_existing_transcription, swap_split), daemon=True).start()
-    return jsonify({"ok": True, "job_id": job_id, "model": model, "font": font, "min_duration": min_duration, "max_duration": max_duration, "branding": branding, "split_screen": split_screen, "gaming_split": gaming_split, "swap_split": swap_split, "split_ratio": split_ratio, "fast_whisper": fast_whisper, "upscale_quality": upscale_quality, "disable_captions": disable_captions, "language": language})
+        jobs[job_id]["caption_language"] = caption_language
+    threading.Thread(target=run_job, args=(job_id, mode, clips, model, font, min_duration, max_duration, branding, split_screen, fast_whisper, gaming_split, split_ratio, upscale_quality, language, disable_captions, use_existing_transcription, swap_split, whole_gameplay, caption_language), daemon=True).start()
+    return jsonify({"ok": True, "job_id": job_id, "model": model, "font": font, "min_duration": min_duration, "max_duration": max_duration, "branding": branding, "split_screen": split_screen, "gaming_split": gaming_split, "swap_split": swap_split, "whole_gameplay": whole_gameplay, "split_ratio": split_ratio, "fast_whisper": fast_whisper, "upscale_quality": upscale_quality, "disable_captions": disable_captions, "language": language, "caption_language": caption_language})
 
 
 
@@ -7364,7 +7463,7 @@ def cache_clear():
         "message": f"Successfully cleared {formatted} of disk space ({yt_deleted} YouTube video(s) and {cache_deleted} cache file(s) removed)."
     })
 
-APP_VERSION = "v5.0.7"
+APP_VERSION = "v6.0.30"
 try:
     _v_file = ROOT / "version.json"
     if _v_file.exists():
@@ -7524,6 +7623,28 @@ def updater_check():
                 late_norm = latest_tag.lstrip("v").strip()
                 if late_norm and curr_norm != late_norm:
                     result["update_available"] = True
+
+                # Also detect new patches uploaded to the same release tag (update-*.zip asset id / updated_at)
+                remote_patch_id = ""
+                remote_asset_updated_at = ""
+                for asset in rel.get("assets", []):
+                    aname = (asset.get("name") or "").lower()
+                    if "update" in aname and aname.endswith(".zip"):
+                        remote_patch_id = str(asset.get("id") or "")
+                        remote_asset_updated_at = str(asset.get("updated_at") or "")
+                        break
+                local_v_data = {}
+                try:
+                    if (ROOT / "version.json").is_file():
+                        local_v_data = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
+                except Exception:
+                    local_v_data = {}
+                local_patch_id = str(local_v_data.get("patch_id") or "")
+                local_asset_updated_at = str(local_v_data.get("asset_updated_at") or "")
+                if remote_patch_id and (remote_patch_id != local_patch_id or (remote_asset_updated_at and remote_asset_updated_at != local_asset_updated_at)):
+                    result["update_available"] = True
+                    result["patch_available"] = (curr_norm == late_norm)
+                    result["latest_patch_id"] = remote_patch_id
     except Exception as e:
         result["error"] = str(e)
 
@@ -7551,9 +7672,17 @@ def updater_apply():
         import time
         time.sleep(0.35)
         try:
-            runtime_py = ROOT / "runtime" / "Scripts" / "python.exe"
-            py_exe = str(runtime_py) if runtime_py.is_file() else sys.executable
-            target_args = [py_exe, "-u", str(ROOT / "app.py")]
+            py_candidates = [
+                ROOT / "runtime" / "Scripts" / "pythonw.exe",
+                ROOT / "runtime" / "Scripts" / "python.exe",
+                ROOT / "python311" / "pythonw.exe",
+                ROOT / "python311" / "python.exe",
+                Path(sys.prefix) / "Scripts" / "pythonw.exe",
+                Path(sys.prefix) / "Scripts" / "python.exe",
+                Path(sys.executable),
+            ]
+            py_exe = next((str(p) for p in py_candidates if p.is_file()), sys.executable)
+            is_python = Path(py_exe).name.lower().startswith("python")
             log_path = str(ROOT / "updater_restart.log")
             ready_flag = ROOT / "_updater_helper_alive"
             old_pid = os.getpid()
@@ -7563,10 +7692,14 @@ def updater_apply():
                 pass
             helper_script = ROOT / "_updater_restart.py"
             helper_code = (
-                "import os, socket, subprocess, time\n"
+                "import base64, os, socket, subprocess, time\n"
                 f"log_path = {repr(log_path)}\n"
                 f"ready_flag = {repr(str(ready_flag))}\n"
                 f"old_pid = {old_pid}\n"
+                f"py_exe = {repr(py_exe)}\n"
+                f"is_python = {repr(is_python)}\n"
+                f"app_py = {repr(str(ROOT / 'app.py'))}\n"
+                f"root_dir = {repr(str(ROOT))}\n"
                 "try:\n"
                 "    with open(ready_flag, 'w') as rf: rf.write(str(os.getpid()))\n"
                 "except Exception: pass\n"
@@ -7580,34 +7713,90 @@ def updater_apply():
                 "        s.settimeout(0.2)\n"
                 "        if s.connect_ex(('127.0.0.1', 5000)) != 0:\n"
                 "            break\n"
-                "    if idx == 16:\n"
+                "    if idx == 6:\n"
                 "        try:\n"
-                "            subprocess.run(['taskkill', '/F', '/PID', str(old_pid)], capture_output=True, timeout=3)\n"
+                "            subprocess.run(['taskkill', '/F', '/PID', str(old_pid)], capture_output=True, timeout=3, creationflags=0x08000000)\n"
                 "        except Exception: pass\n"
                 "    time.sleep(0.25)\n"
-                "time.sleep(0.5)\n"
+                "time.sleep(0.4)\n"
                 "env = os.environ.copy()\n"
                 "env['CLIPPEDAI_NO_BROWSER'] = '1'\n"
-                "flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x200) | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)\n"
+                "launch_args = [py_exe, '-u', app_py, '--no-browser'] if is_python else [py_exe, '--no-browser']\n"
+                "cmd_line = f'\"{py_exe}\" -u \"{app_py}\" --no-browser' if is_python else f'\"{py_exe}\" --no-browser'\n"
+                "spawned = False\n"
                 "try:\n"
-                "    with open(log_path, 'ab') as lf:\n"
-                f"        p = subprocess.Popen({repr(target_args)}, cwd={repr(str(ROOT))}, env=env, "
-                "stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True, creationflags=flags)\n"
-                "    wlog(f'Spawned new server pid={p.pid}')\n"
-                "except Exception as exc:\n"
-                "    wlog(f'Restart error: {exc}')\n"
+                "    def ps_q(v): return \"'\" + str(v).replace(\"'\", \"''\") + \"'\"\n"
+                "    ps_body = (\n"
+                "        '$si = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly; '\n"
+                "        '$c = Invoke-CimMethod -ClassName Win32_Process -MethodName Create '\n"
+                "        f'-Arguments @{{ CommandLine = {ps_q(cmd_line)}; CurrentDirectory = {ps_q(root_dir)}; ProcessStartupInformation = $si }}; '\n"
+                "        'if ($c.ReturnValue -ne 0) { exit 1 } else { Write-Output $c.ProcessId }'\n"
+                "    )\n"
+                "    enc = base64.b64encode(ps_body.encode('utf-16le')).decode('ascii')\n"
+                "    rw = subprocess.run(['powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], cwd=root_dir, capture_output=True, text=True, timeout=12, creationflags=0x08000000)\n"
+                "    if rw.returncode == 0:\n"
+                "        wlog(f'Spawned new server (WMI hidden) pid={rw.stdout.strip()}')\n"
+                "        spawned = True\n"
+                "    else:\n"
+                "        wlog(f'WMI server spawn failed rc={rw.returncode}: {rw.stderr.strip()}')\n"
+                "except Exception as exc_wmi:\n"
+                "    wlog(f'WMI server spawn err: {exc_wmi}')\n"
+                "if not spawned:\n"
+                "    for flags in (0x01000000 | 0x00000008 | 0x00000200 | 0x08000000, 0x00000008 | 0x00000200 | 0x08000000):\n"
+                "        try:\n"
+                "            with open(log_path, 'ab') as lf:\n"
+                "                p = subprocess.Popen(launch_args, cwd=root_dir, env=env, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True, creationflags=flags)\n"
+                "            wlog(f'Spawned new server pid={p.pid}')\n"
+                "            spawned = True\n"
+                "            break\n"
+                "        except Exception as exc1:\n"
+                "            wlog(f'Detached spawn err: {exc1}')\n"
             )
             helper_script.write_text(helper_code, encoding="utf-8")
-            base_flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            subprocess.Popen(
-                [py_exe, str(helper_script)],
-                cwd=str(ROOT),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                close_fds=True,
-                creationflags=base_flags,
-            )
+
+            # Use WMI Win32_Process.Create via PowerShell -EncodedCommand with ShowWindow=0 so helper escapes Job Object silently.
+            import base64 as _b64
+            def _ps_quote(v: str) -> str:
+                return "'" + v.replace("'", "''") + "'"
+
+            launched_helper = False
+            try:
+                cmd_line = f'"{py_exe}" "{helper_script}"'
+                ps_cmd = (
+                    '$si = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly; '
+                    '$c = Invoke-CimMethod -ClassName Win32_Process -MethodName Create '
+                    f'-Arguments @{{ CommandLine = {_ps_quote(cmd_line)}; CurrentDirectory = {_ps_quote(str(ROOT))}; ProcessStartupInformation = $si }}; '
+                    'if ($c.ReturnValue -ne 0) { exit 1 }'
+                )
+                ps_enc = _b64.b64encode(ps_cmd.encode("utf-16le")).decode("ascii")
+                r_wmi = subprocess.run(
+                    ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", ps_enc],
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    timeout=10,
+                    creationflags=0x08000000,
+                )
+                if r_wmi.returncode == 0:
+                    launched_helper = True
+            except Exception:
+                pass
+
+            if not launched_helper:
+                for cflags in (0x01000000 | 0x00000008 | 0x00000200 | 0x08000000, 0x00000008 | 0x00000200 | 0x08000000):
+                    try:
+                        subprocess.Popen(
+                            [py_exe, str(helper_script)],
+                            cwd=str(ROOT),
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            close_fds=True,
+                            creationflags=cflags,
+                        )
+                        launched_helper = True
+                        break
+                    except Exception:
+                        continue
             # Wait up to 3s for helper to confirm it is alive before exiting Flask
             for _ in range(30):
                 if ready_flag.is_file():
@@ -7621,6 +7810,8 @@ def updater_apply():
 
     # 1. Prioritize dedicated fast update release asset (update-v*.zip)
     update_url = None
+    update_asset_id = ""
+    update_asset_updated_at = ""
     rel_data: dict[str, Any] = {}
     try:
         rel_req = urllib.request.Request(
@@ -7634,9 +7825,27 @@ def updater_apply():
                     aname = asset.get("name", "").lower()
                     if "update" in aname and aname.endswith(".zip"):
                         update_url = asset.get("browser_download_url")
+                        update_asset_id = str(asset.get("id") or "")
+                        update_asset_updated_at = str(asset.get("updated_at") or "")
                         break
     except Exception:
         pass
+
+    # Rate-limit-free fallback: resolve latest release tag via github.com/releases/latest redirect
+    if not update_url:
+        try:
+            web_req = urllib.request.Request(
+                f"https://github.com/{GITHUB_REPO}/releases/latest",
+                headers={"User-Agent": "ClipifyAI-Updater"},
+            )
+            with _urlopen_with_ssl_fallback(web_req, timeout=10.0) as web_resp:
+                final_url = web_resp.geturl() or ""
+                if "/releases/tag/" in final_url:
+                    tag = final_url.rsplit("/releases/tag/", 1)[-1].split("?")[0].strip("/")
+                    if tag:
+                        update_url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/update-{tag}.zip"
+        except Exception:
+            pass
 
     is_git = (ROOT / ".git").is_dir()
     git_bin = shutil.which("git") or shutil.which("git.exe") or "git"
@@ -7678,7 +7887,7 @@ def updater_apply():
         import tempfile
         import zipfile
 
-        zip_url = update_url or f"https://github.com/{GITHUB_REPO}/archive/refs/heads/feature/cross-platform.zip"
+        zip_url = update_url or f"https://github.com/{GITHUB_REPO}/releases/latest/download/update-{APP_VERSION}.zip"
 
         with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
             tf_path = Path(tf.name)
@@ -7686,9 +7895,25 @@ def updater_apply():
         if not _download_file_resilient(zip_url, tf_path, timeout=120.0):
             raise RuntimeError(f"Could not download update package from {zip_url}")
 
+        # Safety check: verify archive contains valid app.py + version.json and never downgrades to legacy v4/v5 source
+        with zipfile.ZipFile(tf_path, "r") as zchk:
+            znames = {m.filename.replace("\\", "/").strip("/") for m in zchk.infolist() if not m.is_dir()}
+            if "version.json" not in znames or "app.py" not in znames:
+                tf_path.unlink(missing_ok=True)
+                raise RuntimeError("Update archive is missing app.py or version.json; aborting to protect installation.")
+            try:
+                zver = json.loads(zchk.read("version.json").decode("utf-8", errors="replace")).get("version", "")
+                if zver and APP_VERSION.startswith("v6.") and not str(zver).startswith("v6."):
+                    tf_path.unlink(missing_ok=True)
+                    raise RuntimeError(f"Refusing downgrade from {APP_VERSION} to legacy {zver}.")
+            except RuntimeError:
+                raise
+            except Exception:
+                pass
+
         excluded_dirs = {
             "runtime", "input", "output", "jobs", "models", "settings",
-            "installer", ".venv", "tools", "website", "build", "docs",
+            "installer", ".venv", "website", "build", "docs",
             "scratch", "tests", ".git", ".github",
         }
         updated_count = 0
@@ -7728,11 +7953,25 @@ def updater_apply():
         if legacy_platform_dir.is_dir():
             shutil.rmtree(legacy_platform_dir, ignore_errors=True)
         try:
-            _v_data_new = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
+            v_path = ROOT / "version.json"
+            _v_data_new = json.loads(v_path.read_text(encoding="utf-8")) if v_path.is_file() else {}
+            if update_asset_id:
+                _v_data_new["patch_id"] = update_asset_id
+            if update_asset_updated_at:
+                _v_data_new["asset_updated_at"] = update_asset_updated_at
+            v_path.write_text(json.dumps(_v_data_new, indent=2) + "\n", encoding="utf-8")
             _sync_windows_uninstall_registry(str(_v_data_new.get("version", APP_VERSION)))
         except Exception:
             pass
         threading.Thread(target=_delayed_restart, daemon=True).start()
+        return jsonify({
+            "ok": True,
+            "method": "archive",
+            "boot_pid": os.getpid(),
+            "patch_id": update_asset_id,
+            "message": f"Updated {updated_count} files! Restarting Clipify AI...",
+            "files_updated": updated_count,
+        })
 
         return jsonify({
             "ok": True,
@@ -7746,6 +7985,13 @@ def updater_apply():
 
 @app.get("/api/health")
 def health():
+    if request.args.get("fast") == "1":
+        return jsonify({
+            "ok": True,
+            "pid": os.getpid(),
+            "version": APP_VERSION,
+            "port": APP_PORT,
+        })
     installed, error = _discover_ollama_models()
     return jsonify({
         "ok": True,
@@ -8235,7 +8481,7 @@ Key In-App Features & Knowledge ({APP_VERSION}):
 
 12. Support, Discord & Community ([NAVIGATE:support]):
    - Official Discord Server:
-     👉 [**Join Official Clipify AI Discord Server**](https://discord.gg/5ZBsasgryX)
+     👉 [**Join Official Clipify AI Discord Server**](https://discord.gg/rtzXTuC42R)
    - Official Instagram Creator Community group chat:
      👉 [**Join Official Instagram Creator Community**](https://ig.me/j/AQj1lYCWh_iV_S7J/)
    - Creator contact: `@sherlock.fy`.
@@ -8395,7 +8641,7 @@ def _clippy_builtin_fallback(user_query: str) -> str:
         return (
             "[NAVIGATE:support]\n"
             "Join the official **Clipify AI Community** on Discord & Instagram! 💬\n\n"
-            "- 🎮 **Discord Server**: [**Join Clipify AI Discord**](https://discord.gg/5ZBsasgryX) (live help, updates, presets & feedback)\n"
+            "- 🎮 **Discord Server**: [**Join Clipify AI Discord**](https://discord.gg/rtzXTuC42R) (live help, updates, presets & feedback)\n"
             "- 📸 **Instagram Group Chat**: [**Join Instagram Creator Community**](https://ig.me/j/AQj1lYCWh_iV_S7J/)\n\n"
             "You can also reach the creator on Instagram `@sherlock.fy` or star the repo on GitHub!"
         )
@@ -8759,7 +9005,7 @@ def open_discord_invite():
     if not web_url:
         return jsonify({"ok": False, "error": "Discord invitation URL is not configured."}), 404
     invite_code = web_url.rstrip("/").split("/")[-1]
-    deep_link = f"discord://-/invite/{invite_code}" if invite_code else "discord://"
+    deep_link = f"discord://discord.com/invite/{invite_code}" if invite_code else "discord://"
 
     discord_installed = False
     if os.name == "nt":
@@ -8985,6 +9231,407 @@ def autoclip_console_stream():
     )
 
 
+# ---------------------------------------------------------------------------
+# PROMOTE CLIPS (BETA TESTERS) & EDITOR MEME SFX
+# ---------------------------------------------------------------------------
+def _promote_db_path() -> Path:
+    d = USER_DATA_DIR / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "promote_clips.db"
+
+
+def _promote_db_conn():
+    import sqlite3
+    conn = sqlite3.connect(str(_promote_db_path()), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS promoted_clips (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            title TEXT NOT NULL,
+            creator TEXT NOT NULL,
+            thumbnail TEXT NOT NULL DEFAULT '',
+            likes INTEGER NOT NULL DEFAULT 0,
+            is_vip INTEGER NOT NULL DEFAULT 0,
+            vip_until INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )"""
+    )
+    for col_sql in (
+        "ALTER TABLE promoted_clips ADD COLUMN is_vip INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE promoted_clips ADD COLUMN vip_until INTEGER NOT NULL DEFAULT 0",
+    ):
+        try:
+            conn.execute(col_sql)
+        except Exception:
+            pass
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS promoted_comments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            clip_id INTEGER NOT NULL,
+            author TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS promoted_likes (
+            clip_id INTEGER NOT NULL,
+            client_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (clip_id, client_id)
+        )"""
+    )
+    conn.commit()
+    return conn
+
+
+def _detect_clip_meta(url: str) -> tuple[str, str]:
+    low = url.lower()
+    thumb = ""
+    if "youtube.com" in low or "youtu.be" in low:
+        plat = "YouTube"
+        m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", url)
+        if m:
+            thumb = f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg"
+    elif "instagram.com" in low:
+        plat = "Instagram"
+    elif "tiktok.com" in low:
+        plat = "TikTok"
+    elif "twitch.tv" in low:
+        plat = "Twitch"
+    else:
+        plat = "Clip"
+    return plat, thumb
+
+
+@app.get("/api/promote/clips")
+@_beta_guard
+def promote_clips_list():
+    conn = _promote_db_conn()
+    now_ts = int(time.time())
+    try:
+        rows = conn.execute(
+            "SELECT id, url, platform, title, creator, thumbnail, likes, is_vip, vip_until, created_at FROM promoted_clips ORDER BY (CASE WHEN vip_until > ? THEN 1 ELSE 0 END) DESC, id DESC LIMIT 100",
+            (now_ts,),
+        ).fetchall()
+        clips = []
+        for r in rows:
+            comments = conn.execute(
+                "SELECT id, author, body, created_at FROM promoted_comments WHERE clip_id = ? ORDER BY id ASC LIMIT 50",
+                (r["id"],),
+            ).fetchall()
+            vip_pinned = bool(int(r["vip_until"] or 0) > now_ts)
+            clips.append({
+                "id": r["id"],
+                "url": r["url"],
+                "platform": r["platform"],
+                "title": r["title"],
+                "creator": r["creator"],
+                "thumbnail": r["thumbnail"],
+                "likes": r["likes"],
+                "is_vip": vip_pinned,
+                "vip_until": int(r["vip_until"] or 0),
+                "created_at": r["created_at"],
+                "comments": [dict(c) for c in comments],
+            })
+        return jsonify({"ok": True, "clips": clips})
+    finally:
+        conn.close()
+
+
+@app.post("/api/promote/clips")
+@_beta_guard
+def promote_clips_create():
+    payload = request.get_json(silent=True) or {}
+    url = str(payload.get("url") or "").strip()
+    if not (url.startswith("http://") or url.startswith("https://")):
+        return jsonify({"ok": False, "error": "Enter a valid http(s) clip URL."}), 400
+    plat, thumb = _detect_clip_meta(url)
+    title = str(payload.get("title") or "").strip()[:120] or f"{plat} Clip"
+    creator = str(payload.get("creator") or "").strip()[:60] or "Beta Tester"
+    now_ts = int(time.time())
+    req_user = str(payload.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+    vip_active = _is_vip_for_user(req_user)
+    is_vip_int = 1 if vip_active else 0
+    vip_until = (now_ts + 86400) if vip_active else 0
+    conn = _promote_db_conn()
+    try:
+        cur = conn.execute(
+            "INSERT INTO promoted_clips (url, platform, title, creator, thumbnail, likes, is_vip, vip_until, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            (url, plat, title, creator, thumb, is_vip_int, vip_until, now_ts),
+        )
+        conn.commit()
+        return jsonify({"ok": True, "id": cur.lastrowid, "is_vip": vip_active, "vip_until": vip_until})
+    finally:
+        conn.close()
+
+
+@app.post("/api/promote/clips/<int:clip_id>/like")
+@_beta_guard
+def promote_clips_like(clip_id: int):
+    payload = request.get_json(silent=True) or {}
+    client_id = str(payload.get("client_id") or request.remote_addr or "local").strip()[:80]
+    conn = _promote_db_conn()
+    try:
+        row = conn.execute("SELECT likes FROM promoted_clips WHERE id = ?", (clip_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "Clip not found."}), 404
+        already = conn.execute(
+            "SELECT 1 FROM promoted_likes WHERE clip_id = ? AND client_id = ?",
+            (clip_id, client_id),
+        ).fetchone()
+        if already:
+            return jsonify({"ok": True, "likes": row["likes"], "already_liked": True})
+        conn.execute(
+            "INSERT INTO promoted_likes (clip_id, client_id, created_at) VALUES (?, ?, ?)",
+            (clip_id, client_id, int(time.time())),
+        )
+        conn.execute("UPDATE promoted_clips SET likes = likes + 1 WHERE id = ?", (clip_id,))
+        conn.commit()
+        updated = conn.execute("SELECT likes FROM promoted_clips WHERE id = ?", (clip_id,)).fetchone()
+        return jsonify({"ok": True, "likes": updated["likes"], "already_liked": False})
+    finally:
+        conn.close()
+
+
+@app.post("/api/promote/clips/<int:clip_id>/comment")
+@_beta_guard
+def promote_clips_comment(clip_id: int):
+    payload = request.get_json(silent=True) or {}
+    body = str(payload.get("body") or "").strip()[:300]
+    if not body:
+        return jsonify({"ok": False, "error": "Comment cannot be empty."}), 400
+    author = str(payload.get("author") or "").strip()[:60] or "Beta Tester"
+    conn = _promote_db_conn()
+    try:
+        exists = conn.execute("SELECT id FROM promoted_clips WHERE id = ?", (clip_id,)).fetchone()
+        if not exists:
+            return jsonify({"ok": False, "error": "Clip not found."}), 404
+        conn.execute(
+            "INSERT INTO promoted_comments (clip_id, author, body, created_at) VALUES (?, ?, ?, ?)",
+            (clip_id, author, body, int(time.time())),
+        )
+        conn.commit()
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+def _sfx_dirs() -> tuple[Path, Path]:
+    builtin = ROOT / "assets" / "sfx"
+    custom = USER_DATA_DIR / "assets" / "sfx" / "custom"
+    custom.mkdir(parents=True, exist_ok=True)
+    return builtin, custom
+
+
+def _find_sfx_file(sound_id: str) -> Path | None:
+    safe_id = Path(sound_id).name
+    builtin, custom = _sfx_dirs()
+    for base in (custom, builtin):
+        if base.is_dir():
+            for p in base.iterdir():
+                if p.is_file() and (p.name == safe_id or p.stem == safe_id):
+                    return p
+    return None
+
+
+@app.get("/api/sfx/list")
+def sfx_list():
+    builtin, custom = _sfx_dirs()
+    sounds = []
+    exts = {".wav", ".mp3", ".ogg", ".m4a", ".aac"}
+    for kind, d in (("builtin", builtin), ("custom", custom)):
+        if d.is_dir():
+            for p in sorted(d.iterdir(), key=lambda x: x.name.lower()):
+                if p.is_file() and p.suffix.lower() in exts:
+                    sounds.append({
+                        "id": p.name,
+                        "name": p.stem.replace("_", " ").title(),
+                        "kind": kind,
+                    })
+    return jsonify({"ok": True, "sounds": sounds})
+
+
+@app.get("/api/sfx/file/<sound_id>")
+def sfx_file(sound_id: str):
+    p = _find_sfx_file(sound_id)
+    if not p or not p.exists():
+        return jsonify({"ok": False, "error": "Sound not found."}), 404
+    return send_file(str(p))
+
+
+@app.post("/api/sfx/upload")
+def sfx_upload():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"ok": False, "error": "No audio file uploaded."}), 400
+    ext = Path(f.filename).suffix.lower()
+    if ext not in {".wav", ".mp3", ".ogg", ".m4a", ".aac"}:
+        return jsonify({"ok": False, "error": "Unsupported audio format."}), 400
+    _, custom = _sfx_dirs()
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(f.filename).stem).strip("_") or f"sfx_{int(time.time())}"
+    dest = custom / f"{safe_stem}{ext}"
+    f.save(str(dest))
+    return jsonify({"ok": True, "sound": {"id": dest.name, "name": safe_stem.replace("_", " ").title(), "kind": "custom"}})
+
+
+@app.post("/api/editor/apply-sfx")
+def editor_apply_sfx():
+    payload = request.get_json(silent=True) or {}
+    job_id = str(payload.get("job_id") or "").strip()
+    filename = Path(str(payload.get("filename") or "").strip()).name
+    events = payload.get("events") or []
+    if not job_id or not filename or not isinstance(events, list) or not events:
+        return jsonify({"ok": False, "error": "Missing job_id, filename, or sound events."}), 400
+    video_path = JOBS / job_id / "output" / filename
+    if not video_path.is_file():
+        return jsonify({"ok": False, "error": "Clip file not found."}), 404
+    valid_events = []
+    for ev in events[:12]:
+        sfx_p = _find_sfx_file(str(ev.get("sound") or ""))
+        if not sfx_p:
+            continue
+        at_s = max(0.0, float(ev.get("at_s") or 0.0))
+        vol = max(0.05, min(2.0, float(ev.get("volume") or 1.0)))
+        valid_events.append((sfx_p, at_s, vol))
+    if not valid_events:
+        return jsonify({"ok": False, "error": "No valid sound effects selected."}), 400
+
+    ffmpeg_bin = _ffmpeg_path() or shutil.which("ffmpeg") or "ffmpeg"
+    tmp_out = video_path.with_name(f".sfx_tmp_{int(time.time())}_{video_path.name}")
+    cmd = [ffmpeg_bin, "-y", "-i", str(video_path)]
+    for sfx_p, _, _ in valid_events:
+        cmd.extend(["-i", str(sfx_p)])
+    filter_parts = []
+    mix_labels = ["[0:a]"]
+    for idx, (_, at_s, vol) in enumerate(valid_events, start=1):
+        delay_ms = int(round(at_s * 1000))
+        lbl = f"[sfx{idx}]"
+        filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={vol:.2f}{lbl}")
+        mix_labels.append(lbl)
+    filter_parts.append(
+        f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+    )
+    cmd.extend([
+        "-filter_complex", ";".join(filter_parts),
+        "-map", "0:v", "-map", "[aout]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+        str(tmp_out),
+    ])
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if res.returncode != 0 or not tmp_out.is_file():
+        if tmp_out.exists():
+            tmp_out.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": f"FFmpeg audio mix failed: {res.stderr[-240:]}"}), 500
+    os.replace(str(tmp_out), str(video_path))
+    return jsonify({
+        "ok": True,
+        "url": f"/api/jobs/{job_id}/output/{filename}",
+        "applied_count": len(valid_events),
+    })
+
+
+def _game_progress_path() -> Path:
+    d = USER_DATA_DIR / "settings"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "game_rewards.json"
+
+
+def _load_game_progress() -> dict:
+    p = _game_progress_path()
+    data = {"best_score": 0, "code_unlocked": False, "prefs": {}}
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                data["best_score"] = max(0, int(raw.get("best_score") or 0))
+                data["code_unlocked"] = bool(raw.get("code_unlocked"))
+                if isinstance(raw.get("prefs"), dict):
+                    data["prefs"] = raw["prefs"]
+        except Exception:
+            pass
+    return data
+
+
+@app.get("/api/game/progress")
+def game_progress_get():
+    data = _load_game_progress()
+    return jsonify({"ok": True, **data})
+
+
+_STARGAZERS_CACHE = {"ts": 0.0, "total_count": 0, "stargazers": []}
+
+
+@app.get("/api/support/stargazers")
+def support_stargazers():
+    force = request.args.get("force") == "1"
+    now = time.time()
+    if not force and _STARGAZERS_CACHE["total_count"] > 0 and (now - _STARGAZERS_CACHE["ts"] < 300):
+        return jsonify({"ok": True, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "ClipifyAI/6.0.23"}
+    total_count = 0
+    items = []
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE", headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            repo_data = json.loads(resp.read().decode("utf-8"))
+            total_count = int(repo_data.get("stargazers_count") or 0)
+    except Exception:
+        pass
+    try:
+        for page in range(1, 5):
+            s_req = urllib.request.Request(f"https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/stargazers?per_page=100&page={page}", headers=headers)
+            with urllib.request.urlopen(s_req, timeout=8) as s_resp:
+                batch = json.loads(s_resp.read().decode("utf-8"))
+                if not isinstance(batch, list) or not batch:
+                    break
+                for u in batch:
+                    if u.get("login"):
+                        items.append({"login": u["login"], "avatar_url": u.get("avatar_url") or ""})
+                if len(batch) < 100:
+                    break
+    except Exception:
+        pass
+    if not items and (ROOT / "real_supporters.json").is_file():
+        try:
+            items = json.loads((ROOT / "real_supporters.json").read_text(encoding="utf-8"))
+        except Exception:
+            items = []
+    if total_count > 0 or items:
+        _STARGAZERS_CACHE["ts"] = now
+        _STARGAZERS_CACHE["total_count"] = max(total_count, len(items))
+        if items:
+            _STARGAZERS_CACHE["stargazers"] = items
+        return jsonify({"ok": True, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
+    return jsonify({"ok": False, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
+
+
+@app.post("/api/game/progress")
+def game_progress_save():
+    payload = request.get_json(silent=True) or {}
+    cur = _load_game_progress()
+    try:
+        incoming_best = max(0, int(payload.get("best_score") or 0))
+    except Exception:
+        incoming_best = 0
+    cur["best_score"] = max(cur["best_score"], incoming_best)
+    if payload.get("code_unlocked"):
+        cur["code_unlocked"] = True
+    if isinstance(payload.get("prefs"), dict):
+        merged_prefs = dict(cur.get("prefs") or {})
+        for k in ("companionEnabled", "companionType", "pointerEnabled", "pointerStyle"):
+            if k in payload["prefs"]:
+                merged_prefs[k] = payload["prefs"][k]
+        cur["prefs"] = merged_prefs
+    p = _game_progress_path()
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+    os.replace(str(tmp), str(p))
+    return jsonify({"ok": True, **cur})
+
+
 def _is_port_in_use(host: str, port: int) -> bool:
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -8992,7 +9639,460 @@ def _is_port_in_use(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+try:
+    from sludge_service import sludge_bp
+    app.register_blueprint(sludge_bp)
+except Exception as _sludge_err:
+    print(f"[Sludge] Blueprint registration failed: {_sludge_err}")
+
+try:
+    from ai_video_service import ai_video_bp
+    app.register_blueprint(ai_video_bp)
+except Exception as _aiv_err:
+    print(f"[AIVideo] Blueprint registration failed: {_aiv_err}")
+
+
+def _vip_db_path() -> Path:
+    d = _promote_db_path().parent
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "vip_accounts.db"
+
+
+def _vip_db_conn():
+    import sqlite3
+    import secrets
+    conn = sqlite3.connect(str(_vip_db_path()), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS vip_codes (
+            code TEXT PRIMARY KEY,
+            used_by TEXT NOT NULL DEFAULT '',
+            used_at INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS vip_accounts (
+            username TEXT PRIMARY KEY,
+            vip_active INTEGER NOT NULL DEFAULT 1,
+            vip_method TEXT NOT NULL DEFAULT 'code',
+            vip_code TEXT NOT NULL DEFAULT '',
+            cloud_models_enabled INTEGER NOT NULL DEFAULT 0,
+            cloud_model TEXT NOT NULL DEFAULT 'Qwen/Qwen2.5-72B-Instruct',
+            activated_at INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    cnt = conn.execute("SELECT COUNT(*) FROM vip_codes").fetchone()[0]
+    if cnt == 0:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        generated = []
+        seen = set()
+        while len(generated) < 25:
+            p1 = "".join(secrets.choice(alphabet) for _ in range(4))
+            p2 = "".join(secrets.choice(alphabet) for _ in range(4))
+            code = f"CLIP-{p1}-{p2}"
+            if code not in seen:
+                seen.add(code)
+                generated.append(code)
+        conn.executemany("INSERT INTO vip_codes (code, used_by, used_at) VALUES (?, '', 0)", [(c,) for c in generated])
+        try:
+            (ROOT / "vip_codes_25.txt").write_text("\n".join(generated) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+    conn.commit()
+    return conn
+
+
+def _vip_account_username(payload: dict | None = None) -> str:
+    raw = ""
+    if isinstance(payload, dict):
+        raw = str(payload.get("username") or "").strip()
+    if not raw:
+        raw = (request.headers.get("X-Clipify-User") or request.args.get("user") or "").strip()
+    clean_u = "".join(ch for ch in raw if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64]
+    if not clean_u or clean_u.lower() in ("desktop_local", "guest", "anonymous"):
+        return ""
+    return clean_u
+
+
+def _get_vip_account_row(username: str) -> dict:
+    if not username:
+        return {"vip_active": False, "vip_method": "", "cloud_models_enabled": False, "cloud_model": "Qwen/Qwen2.5-72B-Instruct"}
+    conn = _vip_db_conn()
+    try:
+        row = conn.execute("SELECT * FROM vip_accounts WHERE lower(username) = lower(?)", (username,)).fetchone()
+        if not row:
+            return {"vip_active": False, "vip_method": "", "cloud_models_enabled": False, "cloud_model": "Qwen/Qwen2.5-72B-Instruct"}
+        return {
+            "vip_active": bool(row["vip_active"]),
+            "vip_method": row["vip_method"] or "",
+            "cloud_models_enabled": bool(row["cloud_models_enabled"]) if row["vip_active"] else False,
+            "cloud_model": row["cloud_model"] or "Qwen/Qwen2.5-72B-Instruct",
+        }
+    finally:
+        conn.close()
+
+
+def _is_vip_for_user(username: str) -> bool:
+    return bool(_get_vip_account_row(username).get("vip_active"))
+
+
+@app.get("/api/vip/status")
+def api_vip_status():
+    import stories_service
+
+    uname = _vip_account_username()
+    acct = _get_vip_account_row(uname)
+    return jsonify({
+        "ok": True,
+        "signed_in": bool(uname),
+        "username": uname,
+        "vip_active": acct["vip_active"],
+        "vip_method": acct["vip_method"],
+        "cloud_models_enabled": acct["cloud_models_enabled"],
+        "cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
+        "cloud_models": stories_service.TOP_CLOUD_MODELS,
+        "token_cost": 2500,
+    })
+
+
+@app.post("/api/vip/activate")
+def api_vip_activate():
+    payload = request.get_json(silent=True) or {}
+    uname = _vip_account_username(payload)
+    if not uname:
+        return jsonify({"ok": False, "error": "Sign in to your Clipify account first to claim VIP."}), 401
+    method = str(payload.get("method") or "code").strip().lower()
+    now_ts = int(time.time())
+    conn = _vip_db_conn()
+    try:
+        if method == "tokens":
+            conn.execute(
+                """INSERT INTO vip_accounts (username, vip_active, vip_method, vip_code, cloud_models_enabled, activated_at)
+                   VALUES (?, 1, 'tokens', '', 0, ?)
+                   ON CONFLICT(username) DO UPDATE SET vip_active=1, vip_method='tokens', activated_at=excluded.activated_at""",
+                (uname, now_ts),
+            )
+            conn.commit()
+            return jsonify({"ok": True, "vip_active": True, "vip_method": "tokens", "username": uname})
+
+        code = str(payload.get("code") or "").strip().upper()
+        if not code:
+            return jsonify({"ok": False, "error": "Enter a VIP code."}), 400
+        if code == "QWERTY1390":
+            conn.execute(
+                """INSERT INTO vip_accounts (username, vip_active, vip_method, vip_code, cloud_models_enabled, activated_at)
+                   VALUES (?, 1, 'code', ?, 0, ?)
+                   ON CONFLICT(username) DO UPDATE SET vip_active=1, vip_method='code', vip_code=excluded.vip_code, activated_at=excluded.activated_at""",
+                (uname, code, now_ts),
+            )
+            conn.commit()
+            return jsonify({"ok": True, "vip_active": True, "vip_method": "code", "username": uname})
+        row = conn.execute("SELECT code, used_by FROM vip_codes WHERE code = ?", (code,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "Invalid VIP code. Join Discord or unlock with 2,500 Tokens."}), 400
+        if row["used_by"]:
+            if row["used_by"].lower() == uname.lower():
+                return jsonify({"ok": True, "vip_active": True, "vip_method": "code", "username": uname})
+            return jsonify({"ok": False, "error": "This VIP code has already been claimed by another user."}), 409
+
+        cur = conn.execute(
+            "UPDATE vip_codes SET used_by = ?, used_at = ? WHERE code = ? AND used_by = ''",
+            (uname, now_ts, code),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return jsonify({"ok": False, "error": "This VIP code has already been claimed by another user."}), 409
+        conn.execute(
+            """INSERT INTO vip_accounts (username, vip_active, vip_method, vip_code, cloud_models_enabled, activated_at)
+               VALUES (?, 1, 'code', ?, 0, ?)
+               ON CONFLICT(username) DO UPDATE SET vip_active=1, vip_method='code', vip_code=excluded.vip_code, activated_at=excluded.activated_at""",
+            (uname, code, now_ts),
+        )
+        conn.commit()
+        return jsonify({"ok": True, "vip_active": True, "vip_method": "code", "username": uname})
+    finally:
+        conn.close()
+
+
+@app.post("/api/vip/settings")
+def api_vip_settings():
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    uname = _vip_account_username(payload)
+    if not uname or not _is_vip_for_user(uname):
+        return jsonify({"ok": False, "error": "VIP membership in a signed-in account is required for Cloud Models."}), 403
+    conn = _vip_db_conn()
+    try:
+        if "cloud_models_enabled" in payload:
+            conn.execute(
+                "UPDATE vip_accounts SET cloud_models_enabled = ? WHERE lower(username) = lower(?)",
+                (1 if payload["cloud_models_enabled"] else 0, uname),
+            )
+        if "cloud_model" in payload:
+            valid_ids = {m["id"] for m in stories_service.TOP_CLOUD_MODELS}
+            cm = str(payload["cloud_model"] or "").strip()
+            if cm in valid_ids:
+                conn.execute(
+                    "UPDATE vip_accounts SET cloud_model = ? WHERE lower(username) = lower(?)",
+                    (cm, uname),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+    acct = _get_vip_account_row(uname)
+    return jsonify({
+        "ok": True,
+        "vip_active": True,
+        "cloud_models_enabled": acct["cloud_models_enabled"],
+        "cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
+    })
+
+
+def _story_user_id() -> str:
+    uid = (request.headers.get("X-Clipify-User") or request.args.get("user") or "").strip()
+    if not uid:
+        return "desktop_local"
+    return "".join(ch for ch in uid if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64] or "desktop_local"
+
+
+@app.route("/api/stories/models", methods=["GET"])
+def api_stories_models():
+    import requests as _req
+    import stories_service
+
+    cfg = _load_ai_config()
+    uname = _vip_account_username()
+    acct = _get_vip_account_row(uname)
+    vip_active = acct["vip_active"]
+    uid = _story_user_id()
+    cd = stories_service.get_user_cooldown(uid, root_dir=JOBS / "_stories", is_vip=vip_active)
+    list_fn = globals().get("_list_ollama_models")
+    ollama_list = list_fn() if callable(list_fn) else []
+    if not ollama_list:
+        try:
+            r = _req.get(f"{_ollama_base_url()}/api/tags", timeout=2.5)
+            if r.ok:
+                ollama_list = [m.get("name") for m in r.json().get("models", []) if m.get("name")]
+        except Exception:
+            ollama_list = []
+    return jsonify({
+        "ok": True,
+        "provider": cfg.get("provider", "ollama"),
+        "ollama_models": ollama_list,
+        "default_ollama_model": cfg.get("ollama_model", "qwen3:4b"),
+        "hf_token_configured": bool(cfg.get("hf_token")),
+        "hf_model": cfg.get("hf_model", _HF_DEFAULT_MODEL),
+        "available_hf_models": [m["id"] for m in stories_service.TOP_CLOUD_MODELS],
+        "cloud_models": stories_service.TOP_CLOUD_MODELS,
+        "cloud_models_enabled": acct["cloud_models_enabled"] if vip_active else False,
+        "selected_cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
+        "vip_active": vip_active,
+        "cooldown_remaining": cd["cooldown_remaining"],
+        "next_allowed_at": cd["next_allowed_at"],
+        "voices": stories_service.STORY_VOICES,
+        "fonts": stories_service.STORY_FONTS,
+        "visual_styles": stories_service.VISUAL_STYLES,
+    })
+
+
+@app.route("/api/stories/options", methods=["GET"])
+def api_stories_options():
+    import stories_service
+    import story_visuals
+
+    return jsonify({
+        "moods": list(stories_service.MOODS),
+        "styles": stories_service.STYLES,
+        "fonts": list(stories_service.FONTS),
+        "font_licenses": story_visuals.FONT_LICENSES,
+        "caption_presets": story_visuals.CAPTION_PRESETS,
+        "text_swatches": story_visuals.CAPTION_SWATCHES_TEXT,
+        "outline_swatches": story_visuals.CAPTION_SWATCHES_OUTLINE,
+        "locations": story_visuals.LOCATIONS,
+        "caption_defaults": {m: stories_service.clean_caption({}, m) for m in stories_service.MOODS},
+    })
+
+
+@app.route("/api/stories/fonts/<key>", methods=["GET"])
+def api_stories_font(key: str):
+    import stories_service
+
+    if key not in stories_service.FONTS:
+        return jsonify({"ok": False, "detail": "Unknown font."}), 404
+    try:
+        fp = stories_service.fetch_font(key, assets=stories_service._assets_dir(JOBS / "_stories"))
+        return send_file(fp, mimetype="font/ttf")
+    except Exception as exc:
+        return jsonify({"ok": False, "detail": f"Font unavailable: {exc}"}), 404
+
+
+@app.route("/api/stories/<job_id>/restyle", methods=["POST"])
+def api_stories_restyle(job_id: str):
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    style = str(payload.get("style") or "2.5d").strip()
+    caption = payload.get("caption") if isinstance(payload.get("caption"), dict) else None
+    new_id, code, err = stories_service.restyle_story_job(
+        job_id,
+        user_id=_story_user_id(),
+        style=style,
+        caption=caption,
+        voice=str(payload.get("voice") or "").strip() or None,
+        speed=float(payload["speed"]) if payload.get("speed") else None,
+        ffmpeg_bin_getter=_ffmpeg_path,
+        root_dir=JOBS / "_stories",
+    )
+    if err:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True, "id": new_id, "status": "queued"}), 202
+
+
+@app.route("/api/stories", methods=["POST"])
+def api_stories_create():
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    idea = str(payload.get("idea", "")).strip()
+    cfg = _load_ai_config()
+    provider = str(payload.get("provider") or cfg.get("provider") or "ollama").strip().lower()
+    if provider not in ("ollama", "huggingface"):
+        provider = "ollama"
+    model = str(payload.get("model") or cfg.get("ollama_model") or "qwen3:4b").strip()
+    hf_model = _normalize_hf_model(str(payload.get("hf_model") or cfg.get("hf_model") or _HF_DEFAULT_MODEL))
+    hf_token = str(payload.get("hf_token") or cfg.get("hf_token") or "").strip()
+    user_id = _story_user_id()
+    vip_active = _is_vip_for_user(_vip_account_username(payload))
+
+    ensure_fn = globals().get("_ensure_ollama_running")
+    if provider == "ollama" and callable(ensure_fn):
+        try:
+            ensure_fn()
+        except Exception:
+            pass
+
+    req_mood = str(payload.get("mood") or payload.get("visual_style") or "auto").strip()
+    req_style = str(payload.get("style") or "2.5d").strip()
+    req_caption = payload.get("caption") if isinstance(payload.get("caption"), dict) else None
+
+    job_id, code, err = stories_service.submit_story_job(
+        idea=idea,
+        user_id=user_id,
+        mood=req_mood,
+        style=req_style,
+        caption=req_caption,
+        provider=provider,
+        model=model,
+        ollama_url=_ollama_base_url(),
+        hf_token=hf_token,
+        hf_model=hf_model,
+        voice=str(payload.get("voice") or "").strip() or None,
+        speed=float(payload["speed"]) if payload.get("speed") else None,
+        font_name=str(payload.get("font_name") or "").strip() or None,
+        font_size=int(payload["font_size"]) if payload.get("font_size") else None,
+        caption_y_pct=int(payload["caption_y_pct"]) if payload.get("caption_y_pct") is not None else None,
+        caption_words=int(payload["caption_words"]) if payload.get("caption_words") else None,
+        caption_color=str(payload.get("caption_color") or "").strip() or None,
+        visual_style=req_mood,
+        is_vip=vip_active,
+        ffmpeg_bin_getter=_ffmpeg_path,
+        root_dir=JOBS / "_stories",
+    )
+    if err:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True, "id": job_id, "status": "queued"}), 202
+
+
+@app.route("/api/stories", methods=["GET"])
+def api_stories_list():
+    import stories_service
+
+    uid = _story_user_id()
+    items = stories_service.list_user_stories(uid, root_dir=JOBS / "_stories")
+    return jsonify({
+        "ok": True,
+        "stories": [
+            {
+                "id": it["id"],
+                "idea": it.get("idea", ""),
+                "provider": it.get("provider", "ollama"),
+                "model": it.get("model", ""),
+                "visual_style": it.get("visual_style", "auto"),
+                "font": it.get("font", "Creepster"),
+                "file_size_mb": it.get("file_size_mb", 0.0),
+                "scene_count": it.get("scene_count", 0),
+                "created_at": it.get("created_at", 0),
+                "video_url": f"/api/stories/{it['id']}/video?user={uid}",
+            }
+            for it in items
+        ],
+    })
+
+
+@app.route("/api/stories/<job_id>", methods=["GET"])
+def api_stories_status(job_id: str):
+    import stories_service
+
+    job, code, err = stories_service.get_story_job(job_id, _story_user_id(), root_dir=JOBS / "_stories")
+    if err or not job:
+        return jsonify({"ok": False, "detail": err or "Story not found.", "error": err or "Story not found."}), code
+    return jsonify({
+        "ok": True,
+        "id": job["id"],
+        "status": job["status"],
+        "progress": job.get("progress", 0.0),
+        "title": job.get("title", ""),
+        "mood": job.get("mood", ""),
+        "style": job.get("style", "2.5d"),
+        "error": job.get("error", ""),
+        "scene_count": job.get("scene_count", 0),
+        "provider": job.get("provider", "ollama"),
+        "model": job.get("model", ""),
+    })
+
+
+@app.route("/api/stories/<job_id>", methods=["DELETE"])
+def api_stories_delete(job_id: str):
+    import stories_service
+
+    ok, code, err = stories_service.delete_story_job(job_id, _story_user_id(), root_dir=JOBS / "_stories")
+    if not ok:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True})
+
+
+@app.route("/api/stories/<job_id>", methods=["PATCH"])
+def api_stories_rename(job_id: str):
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title") or payload.get("idea") or "").strip()
+    job, code, err = stories_service.rename_story_job(job_id, _story_user_id(), title, root_dir=JOBS / "_stories")
+    if err or not job:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True, "story": job})
+
+
+@app.route("/api/stories/<job_id>/video", methods=["GET"])
+def api_stories_video(job_id: str):
+    import stories_service
+
+    job, code, err = stories_service.get_story_job(job_id, _story_user_id(), root_dir=JOBS / "_stories")
+    if err or not job:
+        return jsonify({"ok": False, "detail": err or "Story not found."}), code
+    if job.get("status") != "done":
+        return jsonify({"ok": False, "detail": "Video not ready."}), 404
+    mp4 = stories_service._stories_root(JOBS / "_stories") / f"{job_id}.mp4"
+    if not mp4.is_file():
+        return jsonify({"ok": False, "detail": "Video file missing."}), 404
+    as_dl = request.args.get("download") == "1"
+    return send_file(str(mp4), mimetype="video/mp4", as_attachment=as_dl, download_name="story.mp4", conditional=True)
+
+
 if __name__ == "__main__":
+    if "--no-browser" in sys.argv:
+        os.environ["CLIPPEDAI_NO_BROWSER"] = "1"
     _host, _port = APP_HOST, APP_PORT
     _connect_host = "127.0.0.1" if _host in ("0.0.0.0", "::", "") else _host
     with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:

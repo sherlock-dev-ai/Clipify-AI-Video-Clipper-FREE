@@ -36,6 +36,9 @@ _EXCITEMENT_WORDS = {
     "never", "always", "unbelievable", "actually", "literally", "shocking",
     "watch", "truth", "hack", "mistake", "wow", "damn", "holy", "win",
 }
+_SPONSOR_PENALTY_WORDS = {
+    ".com", "sponsor", "promo", "discount", "code", "merch", "subscribe", "patreon", "link below",
+}
 
 
 def find_tool(name: str) -> str:
@@ -142,59 +145,61 @@ def compute_audio_features(video_path: Path, duration: float, bin_sec: float = 1
 
 
 def compute_scene_changes(video_path: Path, duration: float, sample_fps: float = 0.5) -> list[float]:
-    """Detect visual scene transitions using OpenCV grayscale histogram correlation."""
+    """Detect visual scene transitions rapidly via FFmpeg keyframe-only scene filter (bounded timeout)."""
+    ffmpeg = find_tool("ffmpeg")
+    scan_dur = min(max(30.0, duration), 300.0)
+    cmd = [
+        ffmpeg, "-v", "info", "-threads", "2", "-skip_frame", "nokey", "-t", f"{scan_dur:.0f}",
+        "-i", str(video_path),
+        "-vf", "scale=64:36,select='gt(scene,0.28)',showinfo",
+        "-an", "-f", "null", "-",
+    ]
+    kw: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE, "text": True, "timeout": 18}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW
     try:
-        import cv2
-    except Exception:
-        return []
-    cap = cv2.VideoCapture(str(video_path))
-    if not cap.isOpened():
-        return []
-    try:
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        stride = max(1, int(round(fps / max(0.2, sample_fps))))
-        # Cap total sampled frames so very long videos finish quickly
-        total_est = int(max(1, duration) * fps)
-        if total_est // stride > 240:
-            stride = max(1, total_est // 240)
-        prev_hist = None
-        cuts: list[float] = []
-        idx = 0
-        while True:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
-            ok, frame = cap.read()
-            if not ok or frame is None:
-                break
-            small = cv2.resize(frame, (128, 72))
-            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-            hist = cv2.calcHist([gray], [0], None, [32], [0, 256])
-            cv2.normalize(hist, hist)
-            if prev_hist is not None:
-                corr = float(cv2.compareHist(prev_hist, hist, cv2.HISTCMP_CORREL))
-                if corr < 0.72:
-                    cuts.append(round(idx / fps, 2))
-            prev_hist = hist
-            idx += stride
+        proc = subprocess.run(cmd, **kw)
+        log = proc.stderr or ""
+        cuts = [round(float(m.group(1)), 2) for m in re.finditer(r"pts_time:([0-9.]+)", log)]
         return cuts
     except Exception:
         return []
-    finally:
-        cap.release()
 
 
 def transcribe_segments(video_path: Path, model_size: str = "tiny") -> list[dict[str, Any]]:
-    """Transcribe word & segment timestamps via faster_whisper if installed."""
+    """Transcribe word & segment timestamps via faster_whisper using a fast 16kHz mono WAV."""
     try:
         from faster_whisper import WhisperModel
     except Exception:
         return []
+    import tempfile
+
+    ffmpeg = find_tool("ffmpeg")
+    wav_path: Path | None = None
     try:
-        model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+            wav_path = Path(tf.name)
+        cmd = [
+            ffmpeg, "-y", "-v", "error", "-i", str(video_path),
+            "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", str(wav_path),
+        ]
+        kw: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "timeout": 90}
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+        subprocess.run(cmd, **kw)
+        src = str(wav_path) if wav_path.is_file() and wav_path.stat().st_size > 1000 else str(video_path)
+
+        try:
+            model = WhisperModel(model_size, device="cpu", compute_type="int8", local_files_only=True)
+        except Exception:
+            model = WhisperModel(model_size, device="cpu", compute_type="int8")
+
         segs_iter, _ = model.transcribe(
-            str(video_path),
+            src,
             word_timestamps=True,
             vad_filter=True,
             beam_size=1,
+            condition_on_previous_text=False,
         )
         out: list[dict[str, Any]] = []
         for s in segs_iter:
@@ -215,6 +220,12 @@ def transcribe_segments(video_path: Path, model_size: str = "tiny") -> list[dict
         return out
     except Exception:
         return []
+    finally:
+        if wav_path and wav_path.is_file():
+            try:
+                wav_path.unlink()
+            except Exception:
+                pass
 
 
 def _nearest_silence_cut(t: float, silences: list[tuple[float, float]], lo: float, hi: float, prefer: str = "mid") -> float | None:
@@ -460,6 +471,8 @@ def find_best_highlights(
         words = re.findall(r"[a-zA-Z']+", text.lower())
         wps = len(words) / cdur
         excite_hits = sum(1 for w in words if w in _EXCITEMENT_WORDS) + text.count("!") + text.count("?")
+        lower_txt = text.lower()
+        sponsor_hits = sum(1 for kw in _SPONSOR_PENALTY_WORDS if kw in lower_txt)
 
         # Weighted composite score (0..100 scale clamped for readability)
         comp = (
@@ -469,6 +482,7 @@ def find_best_highlights(
             + min(0.5, s_rate) * 32.0
             + min(8, excite_hits) * 2.4
             + (4.0 if snapped else 0.0)
+            - min(2, sponsor_hits) * 14.0
         )
         # Mode nuance: sludge favors punchy faster reaction clips; instant favors clean hook pacing
         if mode.lower() == "sludge" and cdur <= 48.0:

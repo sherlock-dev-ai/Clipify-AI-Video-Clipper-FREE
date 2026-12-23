@@ -176,5 +176,6 @@ def test_sidebar_v7_badges_and_routes():
         assert "v7_features.js" in html
         # Promote Clips must NOT carry BETA tag next to navPromoteLink
         assert '<span>Promote Clips</span> <span class="nav-beta-tag">BETA</span>' not in html
-        # Auto Clipping MUST keep BETA tag
+        # Auto Clipping & AI Video MUST carry BETA tag
         assert '<span>Auto Clipping</span> <span class="nav-beta-tag"' in html
+        assert '<span>AI Video</span> <span class="nav-beta-tag"' in html

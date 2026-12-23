@@ -1,6 +1,6 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798052879,
+  "generated_at": 1798053705,
   "file_count": 112,
   "files": {
     "app.py": {
@@ -44,8 +44,8 @@
       "size": 133
     },
     "templates/_sidebar_nav.html": {
-      "sha256": "62fc1c600168763d44eecceab08355a8942cc9f06a19fd72930aec6ea243659c",
-      "size": 10137
+      "sha256": "0b163abdc933fa7c94a30f46454b9c4319d9d498fe59afd18c7eea88d10d11f1",
+      "size": 10205
     },
     "templates/index.html": {
       "sha256": "836c06e39bc953b7304ec0965ec8b5a3b952e462b8d2d0c05d21beb497e0b5bd",
@@ -420,12 +420,12 @@
       "size": 48855
     },
     "static/v7_features.css": {
-      "sha256": "e1811f5da407ff237c6d5319757a0ecae46847f29c338f6a414bf78ec7dc329a",
-      "size": 8639
+      "sha256": "ac4d9d44bb6a3f1f2c1ecbb8032d4b7bc32669e620f1f3fa788e8d9fc237babb",
+      "size": 9704
     },
     "static/v7_features.js": {
-      "sha256": "99c19481463795113f133d39ab37fbadd1b0a0205a4c63b971ef49bbd1891e7b",
-      "size": 26924
+      "sha256": "b79dd06954380bce738a6b3e1c1e66e5db61706fb8c8b7c5c627ccb0d542f236",
+      "size": 32451
     },
     "static/vip.js": {
       "sha256": "ca23ccd17bb2a09b98d1006dab0c0becf9c6aca582ad10f0b91feeaafc4d0b94",

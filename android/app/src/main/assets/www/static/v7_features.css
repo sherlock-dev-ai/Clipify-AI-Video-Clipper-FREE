@@ -426,3 +426,52 @@
   background: rgba(49, 46, 129, 0.25) !important;
   color: #e0e7ff !important;
 }
+
+/* AI Video BETA Lock Overlay (matches Auto Clipping gate) */
+#ai-video.v7-aiv-locked {
+  position: relative !important;
+}
+#ai-video.v7-aiv-locked > *:not(#v7AiVideoBetaOverlay) {
+  filter: blur(11px);
+  pointer-events: none;
+  user-select: none;
+}
+#v7AiVideoBetaOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 20px;
+  background: rgba(5, 5, 8, 0.56);
+  backdrop-filter: blur(4px);
+}
+#v7AiVideoBetaOverlay[hidden] {
+  display: none !important;
+}
+.v7-aiv-beta-card {
+  width: min(540px, 100%);
+  background: #0d0d12;
+  border: 1px solid #2e2e36;
+  border-radius: 18px;
+  padding: 26px;
+  color: #fafafa;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.v7-aiv-feat-list {
+  margin: 0;
+  padding: 12px 14px 12px 30px;
+  background: #070709;
+  border: 1px solid #23232b;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  color: #d4d4d8;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}

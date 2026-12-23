@@ -534,9 +534,114 @@
     });
   }
 
+  // -------------------------------------------------------------------------
+  // AI Video BETA Lock Overlay (same backend code gate as Auto Clipping)
+  // -------------------------------------------------------------------------
+  function initAiVideoBetaLock() {
+    const section = document.getElementById('ai-video');
+    if (!section || document.getElementById('v7AiVideoBetaOverlay')) return;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'v7AiVideoBetaOverlay';
+    overlay.hidden = true;
+    overlay.innerHTML = `
+      <div class="v7-aiv-beta-card" role="dialog" aria-labelledby="v7AivBetaTitle">
+        <span class="autoclip-beta-badge" style="align-self:flex-start;">BETA ACCESS</span>
+        <h2 id="v7AivBetaTitle" style="margin:0;font-size:1.35rem;letter-spacing:-0.02em;">CLIPIFY AI VIDEO</h2>
+        <p style="margin:0;font-size:0.86rem;color:#a1a1aa;line-height:1.45;">
+          Generate real multi-shot AI videos directly inside Clipify AI 7 — choose between local open-weight models or cloud adapters.
+        </p>
+        <ul class="v7-aiv-feat-list">
+          <li><strong>Local Models (Wan 2.1 / 2.2)</strong> — open-weight T2V &amp; I2V with VRAM checks and resumable Model Manager.</li>
+          <li><strong>Cloud Mode (Agnes / BYOK)</strong> — fast cloud video generation with optional custom gateway routing.</li>
+          <li><strong>AI Shot-List Planner</strong> — expands one prompt into 3–8 directed shots stitched into a 9:16 MP4.</li>
+          <li><strong>OS-Encrypted HF Token &amp; Live Console</strong> — secure token storage, real-time logs, copy/export &amp; retry controls.</li>
+        </ul>
+        <label class="autoclip-code-label" style="display:flex;flex-direction:column;gap:6px;font-size:0.78rem;color:#d4d4d8;">
+          Enter code to access beta features (join Discord for code)
+          <div style="display:flex;gap:6px;">
+            <input type="password" id="v7AivBetaInput" class="autoclip-code-input" placeholder="Enter private beta access code" autocomplete="off" style="flex:1;height:40px;padding:0 12px;border-radius:9px;background:#060608;border:1px solid #333338;color:#fafafa;">
+            <button type="button" id="v7AivBetaShow" class="autoclip-eye-btn" style="height:40px;padding:0 12px;border-radius:9px;background:#18181b;border:1px solid #333338;color:#fafafa;cursor:pointer;">Show</button>
+          </div>
+        </label>
+        <div id="v7AivBetaErr" style="font-size:0.78rem;color:#f87171;" hidden></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="v7AivBetaUnlock" style="flex:1;min-height:42px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Unlock Beta</button>
+          <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer" style="flex:1;min-height:42px;border-radius:9px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">Join Discord for Code</a>
+        </div>
+      </div>
+    `;
+    section.appendChild(overlay);
+
+    const setState = (unlocked) => {
+      section.classList.toggle('v7-aiv-locked', !unlocked);
+      overlay.hidden = !!unlocked;
+    };
+
+    const syncStatus = () => {
+      fetch('/api/autoclip/beta/status', { headers: apiHeaders() })
+        .then((r) => (r.ok ? r.json() : { unlocked: false }))
+        .then((d) => setState(!!d.unlocked))
+        .catch(() => setState(false));
+    };
+
+    const inp = overlay.querySelector('#v7AivBetaInput');
+    const showBtn = overlay.querySelector('#v7AivBetaShow');
+    const errEl = overlay.querySelector('#v7AivBetaErr');
+    const unlockBtn = overlay.querySelector('#v7AivBetaUnlock');
+
+    showBtn?.addEventListener('click', () => {
+      const isPw = inp.type === 'password';
+      inp.type = isPw ? 'text' : 'password';
+      showBtn.textContent = isPw ? 'Hide' : 'Show';
+    });
+
+    const doUnlock = async () => {
+      const code = (inp?.value || '').trim();
+      if (!code) {
+        errEl.textContent = 'Please enter a beta access code.';
+        errEl.hidden = false;
+        return;
+      }
+      unlockBtn.disabled = true;
+      unlockBtn.textContent = 'Validating…';
+      errEl.hidden = true;
+      try {
+        const r = await fetch('/api/autoclip/beta/unlock', {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ code }),
+        });
+        const d = await r.json();
+        if (r.ok && d.unlocked) {
+          inp.value = '';
+          setState(true);
+          // Also unlock Auto Clipping UI if open in same session
+          const acBtn = document.getElementById('acBetaUnlockBtn');
+          if (acBtn) document.getElementById('navAutoclipLink')?.dispatchEvent(new Event('v7-beta-unlocked'));
+        } else {
+          errEl.textContent = d.error || 'Invalid beta access code.';
+          errEl.hidden = false;
+        }
+      } catch (_) {
+        errEl.textContent = 'Could not verify code right now.';
+        errEl.hidden = false;
+      } finally {
+        unlockBtn.disabled = false;
+        unlockBtn.textContent = 'Unlock Beta';
+      }
+    };
+
+    unlockBtn?.addEventListener('click', doUnlock);
+    inp?.addEventListener('keydown', (e) => { if (e.key === 'Enter') doUnlock(); });
+    document.getElementById('navAiVideoLink')?.addEventListener('click', () => setTimeout(syncStatus, 80));
+    syncStatus();
+  }
+
   function boot() {
     initPromoteV7();
     initAutoClipDirectLinks();
+    initAiVideoBetaLock();
     initMasterFixFiles();
     syncAdminVisibility();
     // Re-evaluate admin visibility whenever account session updates

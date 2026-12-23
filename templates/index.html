@@ -1435,6 +1435,14 @@
           <p>Local projects survive browser refreshes because they are read from the jobs folder.</p>
         </div><button class="ghost" id="refreshProjects">↻ Refresh</button>
       </header>
+      <div class="projects-hub-wrap" aria-label="Project categories">
+        <div class="projects-hub-head">
+          <span class="projects-hub-label">Categories</span>
+          <button type="button" class="projects-hub-clear" id="projectsHubClearBtn" style="display:none;">Show All</button>
+        </div>
+        <div class="projects-hub-grid" id="projectsHubGrid"></div>
+      </div>
+      <div id="projectsHubFilteredWrap" style="display:none;"></div>
       <div class="projects-subtabs">
         <button type="button" class="projects-subtab active" data-proj-subtab="standard">All Clips</button>
         <button type="button" class="projects-subtab" data-proj-subtab="sludge">Sludge Clips</button>
@@ -4270,6 +4278,8 @@
   <script src="{{ url_for('static', filename='account_tokens.js', v='6.0.23.6') }}"></script>
   <script src="{{ url_for('static', filename='sludge.js', v='6.0.30.1') }}"></script>
   <script src="{{ url_for('static', filename='animated_stories.js', v='6.0.52') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='projects_hub.css', v='1.0.0') }}">
+  <script src="{{ url_for('static', filename='projects_hub.js', v='1.0.0') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='ai_video_creation.css', v='1.0.2') }}">
   <script src="{{ url_for('static', filename='ai_video_creation.js', v='1.0.2') }}"></script>
   <script src="{{ url_for('static', filename='vip.js', v='6.0.50') }}"></script>

@@ -2127,7 +2127,7 @@ async function start() {
 
   form.append(
     'split_screen',
-    $('#splitScreenToggle')?.checked ? '1' : '0'
+    ($('#splitScreenToggle')?.checked || $('#gamingSplitToggle')?.checked) ? '1' : '0'
   );
 
   form.append(
@@ -2172,7 +2172,9 @@ async function start() {
   if ($('#betaSplitRatio')?.value) {
     form.append('split_ratio', $('#betaSplitRatio').value);
   }
-  form.append('swap_split', window._clipifySwapSplit ? '1' : '0');
+  const swapVal = ($('#createSwapSplitToggle')?.checked || window._clipifySwapSplit) ? '1' : '0';
+  form.append('swap_split', swapVal);
+  form.append('whole_gameplay', $('#wholeGameplayToggle')?.checked ? '1' : '0');
   if ($('#betaCaptionsToggle') && !$('#betaCaptionsToggle').checked) {
     form.append('disable_captions', '1');
     form.append('captions_enabled', '0');
@@ -2184,8 +2186,9 @@ async function start() {
   );
 
   const selectedCreateLang = $('#createLanguageSelect')?.value || 'auto';
+  const selectedCaptionLang = $('#createCaptionLanguageSelect')?.value || 'en';
   form.append('language', selectedCreateLang);
-  form.append('caption_language', selectedCreateLang);
+  form.append('caption_language', selectedCaptionLang);
 
   form.append(
     'branding',
@@ -2268,6 +2271,7 @@ async function start() {
     alert(error.message);
 
     create.disabled = false;
+    create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
   } finally {
     state.starting = false;
   }
@@ -2400,6 +2404,7 @@ async function watchJob(jobId) {
         addLog('[Error] ' + detail);
         setPipelineFailure(detail);
         create.disabled = false;
+        create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
       }
     } catch (_) {}
   }, 800);
@@ -2424,6 +2429,7 @@ async function watchJob(jobId) {
           stream.close();
           if (state.es === stream) state.es = null;
           create.disabled = false;
+          create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
           return;
         }
         if (succeeded) {
@@ -2499,12 +2505,11 @@ async function loadJobResult(jobId) {
       }, 700);
 
     } else {
-
-      addLog(
-        '[Done] Job completed but no output files were returned.'
-      );
-
+      const errDetail = d.detail || d.error || 'No Short clips were produced. Check that the local AI/WhisperX runtime is available.';
+      addLog('[Error] ' + errDetail);
+      setPipelineFailure(errDetail);
       create.disabled = false;
+      create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
     }
 
   } catch (error) {
@@ -2514,6 +2519,7 @@ async function loadJobResult(jobId) {
     );
 
     create.disabled = false;
+    create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
   }
 }
 
@@ -2811,6 +2817,8 @@ async function loadResults(outputs, jobId = state.jobId) {
 
   updateEditorClipSwitcher();
   create.disabled = false;
+  create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
+  if (progressPanel) progressPanel.hidden = true;
   if (state.outputs.length && typeof loadProjects === 'function') {
     loadProjects().catch(() => {});
   }
@@ -3665,7 +3673,13 @@ $('#newBtn')
   };
 
 if (create) {
-  create.addEventListener('click', start);
+  create.addEventListener('click', () => {
+    if (typeof window.clipifyRequireClipGate === 'function') {
+      window.clipifyRequireClipGate(start);
+    } else {
+      start();
+    }
+  });
 }
 
 function navigateTo(id) {
@@ -3698,6 +3712,10 @@ function navigateTo(id) {
     if (target === 'campaigns' && window.showCampaignsModal) window.showCampaignsModal();
     return;
   }
+  const scrollToEditor = (target === 'editor');
+  if (scrollToEditor) {
+    target = 'projects';
+  }
   if (location.hash.slice(1) !== target) {
     location.hash = target;
   }
@@ -3717,19 +3735,32 @@ function navigateTo(id) {
   $$('[data-nav]').forEach(a =>
     a.classList.toggle('active', a.dataset.nav === activeSectionId)
   );
-  if (target === 'projects') loadProjects();
-  if (target === 'storage') loadStorageConfig();
-  if (target === 'assets') loadProjects().then(loadAssets);
-  if (target === 'editor') {
+  if (scrollToEditor) {
+    setTimeout(() => {
+      const ed = document.getElementById('editor');
+      if (ed) ed.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  }
+  if (target === 'projects') {
+    loadProjects();
+    if (typeof window.refreshProjectsHub === 'function') window.refreshProjectsHub();
     if (typeof renderEditorShortsTray === 'function') {
       requestAnimationFrame(() => renderEditorShortsTray());
     }
   }
+  if (target === 'storage') loadStorageConfig();
+  if (target === 'stories' && typeof window.initAnimatedStoriesView === 'function') window.initAnimatedStoriesView();
+  if (target === 'ai-video' && typeof window.initAiVideoCreation === 'function') window.initAiVideoCreation();
+  if (target === 'vip' && typeof window.initVipView === 'function') window.initVipView();
+  if (target === 'assets') loadProjects().then(loadAssets);
   if (target === 'trending') {
     if (typeof window.loadTrending === 'function') window.loadTrending();
   }
   if (target === 'autoclip') {
     if (typeof window.initAutoClippingView === 'function') window.initAutoClippingView();
+  }
+  if (target === 'promote') {
+    if (typeof window.initPromoteClipsView === 'function') window.initPromoteClipsView();
   }
   if (window.scrollY > 120) {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -6696,11 +6727,128 @@ async function saveStorageLocation(key, resetDefault) {
   if (!steps.length) return;
   let activeIdx = 0;
   setInterval(() => {
+    if (document.hidden) return;
+    const createEl = document.getElementById('create');
+    if (createEl && !createEl.classList.contains('visible')) return;
     if (window.state && (window.state.starting || window.state.running)) return;
     activeIdx = (activeIdx + 1) % steps.length;
     steps.forEach((s, i) => s.classList.toggle('active', i === activeIdx));
   }, 2600);
 })();
+
+// Keep Enable 2-panel split screen, Gaming Split-Screen Layout, Whole Gameplay & Swap Panels synchronized
+(function initLanguageSearchFilters() {
+  function bindLangSearch(inputId, selectId, keepValue) {
+    const inp = document.getElementById(inputId);
+    const sel = document.getElementById(selectId);
+    if (!inp || !sel) return;
+    const allOpts = Array.from(sel.options).map((o) => ({ value: o.value, text: o.text }));
+    inp.addEventListener('input', () => {
+      const q = inp.value.trim().toLowerCase();
+      const prev = sel.value;
+      const filtered = allOpts.filter((o) => !q || o.value === keepValue || o.text.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
+      sel.innerHTML = filtered.map((o) => `<option value="${o.value}">${o.text}</option>`).join('');
+      if (filtered.some((o) => o.value === prev)) {
+        sel.value = prev;
+      } else if (filtered.length > 1 && q) {
+        const nonPinned = filtered.find((o) => o.value !== keepValue);
+        if (nonPinned) sel.value = nonPinned.value;
+      }
+    });
+  }
+  bindLangSearch('createLanguageSearch', 'createLanguageSelect', 'auto');
+  bindLangSearch('createCaptionLanguageSearch', 'createCaptionLanguageSelect', 'en');
+})();
+
+(function initSplitScreenSync() {
+  const splitEl = document.getElementById('splitScreenToggle');
+  const gamingEl = document.getElementById('gamingSplitToggle');
+  const wholeEl = document.getElementById('wholeGameplayToggle');
+  const swapEl = document.getElementById('createSwapSplitToggle');
+  if (!splitEl || !gamingEl) return;
+  gamingEl.addEventListener('change', () => {
+    if (gamingEl.checked && !splitEl.checked) {
+      splitEl.checked = true;
+    }
+  });
+  if (wholeEl) {
+    wholeEl.addEventListener('change', () => {
+      if (wholeEl.checked) {
+        if (!gamingEl.checked) gamingEl.checked = true;
+        if (!splitEl.checked) splitEl.checked = true;
+      }
+    });
+  }
+  if (swapEl) {
+    swapEl.addEventListener('change', () => {
+      window._clipifySwapSplit = !!swapEl.checked;
+      if (swapEl.checked) {
+        if (!gamingEl.checked) gamingEl.checked = true;
+        if (!splitEl.checked) splitEl.checked = true;
+      }
+    });
+  }
+  splitEl.addEventListener('change', () => {
+    if (!splitEl.checked) {
+      if (gamingEl.checked) gamingEl.checked = false;
+      if (wholeEl && wholeEl.checked) wholeEl.checked = false;
+      if (swapEl && swapEl.checked) { swapEl.checked = false; window._clipifySwapSplit = false; }
+    }
+  });
+})();
+
+// 4K / 8K Quality Warning Modal (Clipify monochrome theme)
+function show4kQualityWarningModal() {
+  let modal = document.getElementById('clipify4kWarningModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'clipify4kWarningModal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:99998',
+      'display:flex', 'align-items:center', 'justify-content:center', 'padding:16px',
+      'background:rgba(0,0,0,0.72)'
+    ].join(';');
+    modal.innerHTML = `
+      <div style="width:100%;max-width:410px;background:#121215;border:1px solid #27272a;border-radius:14px;padding:20px 22px;color:#fafafa;box-shadow:0 20px 60px rgba(0,0,0,0.65);font-family:inherit;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#a1a1aa;">Video Quality Notice</span>
+        </div>
+        <h3 style="margin:0 0 8px;font-size:16px;font-weight:700;color:#fafafa;">4K / 8K Quality Selected</h3>
+        <p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#a1a1aa;">
+          Choosing 4K / 8K videos might make the video pixelated after vertical scaling and can use up to 10x more storage than 1080p.
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" id="clipify4kUse1080Btn" style="padding:8px 14px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#a1a1aa;font-size:13px;font-weight:600;cursor:pointer;">Use 1080p</button>
+          <button type="button" id="clipify4kOkBtn" style="padding:8px 18px;border-radius:8px;border:none;background:#fafafa;color:#09090b;font-size:13px;font-weight:700;cursor:pointer;">OK</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const close = () => { modal.style.display = 'none'; };
+    modal.querySelector('#clipify4kOkBtn')?.addEventListener('click', close);
+    modal.querySelector('#clipify4kUse1080Btn')?.addEventListener('click', () => {
+      const q1 = document.getElementById('youtubeQuality');
+      const q2 = document.getElementById('proYtQualitySelect');
+      if (q1 && q1.value === '4320') { q1.value = '1080'; q1.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (q2 && q2.value === '4320') { q2.value = '1080'; q2.dispatchEvent(new Event('change', { bubbles: true })); }
+      close();
+    });
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  }
+  modal.style.display = 'flex';
+}
+
+['youtubeQuality', 'proYtQualitySelect'].forEach((id) => {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  sel.addEventListener('change', () => {
+    if (String(sel.value) === '4320') {
+      show4kQualityWarningModal();
+    }
+  });
+});
 
 // Auto-save & Reset Create Section Preferences (watermark, split screen, captions, duration, etc.)
 (function initCreatePreferencesPersistence() {

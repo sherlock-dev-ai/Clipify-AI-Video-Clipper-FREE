@@ -7619,12 +7619,19 @@ def updater_check():
                 result["published_at"] = rel.get("published_at", "")
                 result["body"] = (rel.get("body") or "")[:500]
 
+                def _ver_tuple(v_str: str) -> tuple[int, ...]:
+                    nums = [int(x) for x in re.findall(r"\d+", str(v_str or ""))[:4]]
+                    return tuple(nums + [0] * (3 - len(nums))) if nums else (0, 0, 0)
+
                 curr_norm = APP_VERSION.lstrip("v").strip()
                 late_norm = latest_tag.lstrip("v").strip()
-                if late_norm and curr_norm != late_norm:
+                curr_t = _ver_tuple(curr_norm)
+                late_t = _ver_tuple(late_norm)
+                is_remote_newer = bool(late_norm and late_t > curr_t)
+                if is_remote_newer:
                     result["update_available"] = True
 
-                # Also detect new patches uploaded to the same release tag (update-*.zip asset id / updated_at)
+                # Only detect same-tag patch updates when remote version == installed version (never downgrade!)
                 remote_patch_id = ""
                 remote_asset_updated_at = ""
                 for asset in rel.get("assets", []):
@@ -7641,9 +7648,13 @@ def updater_check():
                     local_v_data = {}
                 local_patch_id = str(local_v_data.get("patch_id") or "")
                 local_asset_updated_at = str(local_v_data.get("asset_updated_at") or "")
-                if remote_patch_id and (remote_patch_id != local_patch_id or (remote_asset_updated_at and remote_asset_updated_at != local_asset_updated_at)):
+                if (
+                    late_t == curr_t
+                    and remote_patch_id
+                    and (remote_patch_id != local_patch_id or (remote_asset_updated_at and remote_asset_updated_at != local_asset_updated_at))
+                ):
                     result["update_available"] = True
-                    result["patch_available"] = (curr_norm == late_norm)
+                    result["patch_available"] = True
                     result["latest_patch_id"] = remote_patch_id
     except Exception as e:
         result["error"] = str(e)
@@ -9343,103 +9354,59 @@ def _detect_clip_meta(url: str) -> tuple[str, str]:
 
 
 @app.get("/api/promote/clips")
-@_beta_guard
 def promote_clips_list():
-    conn = _promote_db_conn()
-    now_ts = int(time.time())
-    try:
-        rows = conn.execute(
-            "SELECT id, url, platform, title, creator, thumbnail, likes, is_vip, vip_until, created_at FROM promoted_clips ORDER BY (CASE WHEN vip_until > ? THEN 1 ELSE 0 END) DESC, id DESC LIMIT 100",
-            (now_ts,),
-        ).fetchall()
-        clips = []
-        for r in rows:
-            comments = conn.execute(
-                "SELECT id, author, body, created_at FROM promoted_comments WHERE clip_id = ? ORDER BY id ASC LIMIT 50",
-                (r["id"],),
-            ).fetchall()
-            vip_pinned = bool(int(r["vip_until"] or 0) > now_ts)
-            clips.append({
-                "id": r["id"],
-                "url": r["url"],
-                "platform": r["platform"],
-                "title": r["title"],
-                "creator": r["creator"],
-                "thumbnail": r["thumbnail"],
-                "likes": r["likes"],
-                "is_vip": vip_pinned,
-                "vip_until": int(r["vip_until"] or 0),
-                "created_at": r["created_at"],
-                "comments": [dict(c) for c in comments],
-            })
-        return jsonify({"ok": True, "clips": clips})
-    finally:
-        conn.close()
+    """W2: Unlocked cloud-shared Promote Clips feed (7-day expiry, 24h VIP top pin, 15-cap claim counter)."""
+    import v7_service
+
+    viewer = _vip_account_username()
+    return jsonify(v7_service.list_promoted_clips(viewer_username=viewer))
 
 
 @app.post("/api/promote/clips")
-@_beta_guard
 def promote_clips_create():
+    """W2: Promote a clip (deducts 1 coin atomically; VIP clips stay pinned at top for 24h)."""
+    import v7_service
+
     payload = request.get_json(silent=True) or {}
-    url = str(payload.get("url") or "").strip()
-    if not (url.startswith("http://") or url.startswith("https://")):
-        return jsonify({"ok": False, "error": "Enter a valid http(s) clip URL."}), 400
-    plat, thumb = _detect_clip_meta(url)
-    title = str(payload.get("title") or "").strip()[:120] or f"{plat} Clip"
-    creator = str(payload.get("creator") or "").strip()[:60] or "Beta Tester"
-    now_ts = int(time.time())
-    req_user = str(payload.get("username") or request.headers.get("X-Clipify-User") or "").strip()
-    vip_active = _is_vip_for_user(req_user)
-    is_vip_int = 1 if vip_active else 0
-    vip_until = (now_ts + 86400) if vip_active else 0
-    conn = _promote_db_conn()
-    try:
-        cur = conn.execute(
-            "INSERT INTO promoted_clips (url, platform, title, creator, thumbnail, likes, is_vip, vip_until, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
-            (url, plat, title, creator, thumb, is_vip_int, vip_until, now_ts),
-        )
-        conn.commit()
-        return jsonify({"ok": True, "id": cur.lastrowid, "is_vip": vip_active, "vip_until": vip_until})
-    finally:
-        conn.close()
+    req_user = _vip_account_username(payload)
+    code, res = v7_service.create_promoted_clip(
+        username=req_user,
+        url=str(payload.get("url") or ""),
+        title=str(payload.get("title") or ""),
+        is_vip_legacy=_is_vip_for_user(req_user),
+    )
+    return jsonify(res), code
+
+
+@app.post("/api/promote/clips/<int:clip_id>/claim")
+def promote_clips_claim(clip_id: int):
+    """W2: Real external-link like reward (+0.2 coins, max 15 active claims per user)."""
+    import v7_service
+
+    payload = request.get_json(silent=True) or {}
+    req_user = _vip_account_username(payload)
+    code, res = v7_service.claim_external_like(username=req_user, clip_id=clip_id)
+    return jsonify(res), code
 
 
 @app.post("/api/promote/clips/<int:clip_id>/like")
-@_beta_guard
 def promote_clips_like(clip_id: int):
+    """Backwards-compatible route redirected to real external claim rules (no fake in-app counter)."""
+    import v7_service
+
     payload = request.get_json(silent=True) or {}
-    client_id = str(payload.get("client_id") or request.remote_addr or "local").strip()[:80]
-    conn = _promote_db_conn()
-    try:
-        row = conn.execute("SELECT likes FROM promoted_clips WHERE id = ?", (clip_id,)).fetchone()
-        if not row:
-            return jsonify({"ok": False, "error": "Clip not found."}), 404
-        already = conn.execute(
-            "SELECT 1 FROM promoted_likes WHERE clip_id = ? AND client_id = ?",
-            (clip_id, client_id),
-        ).fetchone()
-        if already:
-            return jsonify({"ok": True, "likes": row["likes"], "already_liked": True})
-        conn.execute(
-            "INSERT INTO promoted_likes (clip_id, client_id, created_at) VALUES (?, ?, ?)",
-            (clip_id, client_id, int(time.time())),
-        )
-        conn.execute("UPDATE promoted_clips SET likes = likes + 1 WHERE id = ?", (clip_id,))
-        conn.commit()
-        updated = conn.execute("SELECT likes FROM promoted_clips WHERE id = ?", (clip_id,)).fetchone()
-        return jsonify({"ok": True, "likes": updated["likes"], "already_liked": False})
-    finally:
-        conn.close()
+    req_user = _vip_account_username(payload)
+    code, res = v7_service.claim_external_like(username=req_user, clip_id=clip_id)
+    return jsonify(res), code
 
 
 @app.post("/api/promote/clips/<int:clip_id>/comment")
-@_beta_guard
 def promote_clips_comment(clip_id: int):
     payload = request.get_json(silent=True) or {}
     body = str(payload.get("body") or "").strip()[:300]
     if not body:
         return jsonify({"ok": False, "error": "Comment cannot be empty."}), 400
-    author = str(payload.get("author") or "").strip()[:60] or "Beta Tester"
+    author = str(payload.get("author") or _vip_account_username(payload) or "").strip()[:60] or "Creator"
     conn = _promote_db_conn()
     try:
         exists = conn.execute("SELECT id FROM promoted_clips WHERE id = ?", (clip_id,)).fetchone()
@@ -9453,6 +9420,194 @@ def promote_clips_comment(clip_id: int):
         return jsonify({"ok": True})
     finally:
         conn.close()
+
+
+@app.post("/api/autoclip/accounts/link")
+@_beta_guard
+def autoclip_accounts_link():
+    """W3: Direct YouTube / Instagram / TikTok profile/channel URL linking (no raw OAuth secrets required)."""
+    payload = request.get_json(silent=True) or {}
+    plat = str(payload.get("platform") or "").strip().lower()
+    raw_url = str(payload.get("url") or "").strip()
+    if plat not in ("youtube", "instagram", "tiktok"):
+        return jsonify({"ok": False, "error": "Platform must be youtube, instagram, or tiktok."}), 400
+    if not raw_url:
+        return jsonify({"ok": False, "error": "Paste your profile or channel URL (or @handle)."}), 400
+    if raw_url.startswith("@"):
+        handle = raw_url.lstrip("@")
+        url_map = {
+            "youtube": f"https://www.youtube.com/@{handle}",
+            "instagram": f"https://www.instagram.com/{handle}/",
+            "tiktok": f"https://www.tiktok.com/@{handle}",
+        }
+        norm_url = url_map[plat]
+        acct_name = f"@{handle}"
+    elif raw_url.startswith(("http://", "https://")):
+        low = raw_url.lower()
+        domain_ok = (
+            (plat == "youtube" and ("youtube.com" in low or "youtu.be" in low))
+            or (plat == "instagram" and "instagram.com" in low)
+            or (plat == "tiktok" and "tiktok.com" in low)
+        )
+        if not domain_ok:
+            return jsonify({"ok": False, "error": f"URL must belong to {plat.title()}."}), 400
+        norm_url = raw_url
+        acct_name = raw_url.rstrip("/").split("/")[-1][:48] or plat.title()
+    else:
+        return jsonify({"ok": False, "error": "Enter a valid https:// URL or @handle."}), 400
+
+    # Persist into existing autoclip_storage config/accounts cleanly
+    try:
+        if hasattr(autoclip_storage, "save_account_connection"):
+            autoclip_storage.save_account_connection(plat, connected=True, account_name=acct_name, extra={"profile_url": norm_url, "link_mode": "direct"})
+        else:
+            cfg = autoclip_storage.get_config()
+            links = dict(cfg.get("direct_links") or {})
+            links[plat] = {"connected": True, "account_name": acct_name, "profile_url": norm_url, "link_mode": "direct", "linked_at": int(time.time())}
+            cfg["direct_links"] = links
+            autoclip_storage.save_config(cfg)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Could not save {plat} link: {exc}"}), 500
+    return jsonify({"ok": True, "platform": plat, "connected": True, "account_name": acct_name, "profile_url": norm_url, "link_mode": "direct"})
+
+
+@app.get("/api/autoclip/accounts/links")
+@_beta_guard
+def autoclip_accounts_links_get():
+    cfg = autoclip_storage.get_config()
+    return jsonify({"ok": True, "links": cfg.get("direct_links") or {}})
+
+
+@app.get("/api/v7/quota")
+def api_v7_quota_status():
+    import v7_service
+
+    uname = _vip_account_username()
+    feature = request.args.get("feature", "animated_story")
+    return jsonify(v7_service.get_quota_status(uname, feature, is_vip_legacy=_is_vip_for_user(uname)))
+
+
+@app.post("/api/v7/quota/consume")
+def api_v7_quota_consume():
+    import v7_service
+
+    payload = request.get_json(silent=True) or {}
+    uname = _vip_account_username(payload)
+    feature = str(payload.get("feature") or "animated_story")
+    allowed, st = v7_service.consume_quota(uname, feature, is_vip_legacy=_is_vip_for_user(uname))
+    return jsonify(st), (200 if allowed else 429)
+
+
+@app.get("/api/admin/user-role")
+def api_admin_user_role():
+    import v7_service
+
+    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    target_u = str(request.args.get("username") or "").strip()
+    code, res = v7_service.lookup_user_role(
+        admin_username=admin_u,
+        target_username=target_u,
+        platform_hdr=request.headers.get("X-Clipify-Platform", ""),
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+    return jsonify(res), code
+
+
+@app.post("/api/admin/assign-role")
+def api_admin_assign_role():
+    import v7_service
+
+    payload = request.get_json(silent=True) or {}
+    # Caller identity MUST come from authenticated header X-Clipify-User (never target payload.username!)
+    admin_u = (request.headers.get("X-Clipify-User") or payload.get("admin_username") or "").strip()
+    code, res = v7_service.assign_role(
+        admin_username=admin_u,
+        target_username=str(payload.get("username") or ""),
+        new_role=str(payload.get("role") or ""),
+        platform_hdr=request.headers.get("X-Clipify-Platform", ""),
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+    return jsonify(res), code
+
+
+@app.get("/api/updater/master-manifest")
+def api_updater_master_manifest():
+    import v7_service
+
+    return jsonify({"ok": True, **v7_service.build_master_manifest(ROOT)})
+
+
+@app.post("/api/updater/master-audit")
+def api_updater_master_audit():
+    import v7_service
+
+    payload = request.get_json(silent=True) or {}
+    expected = payload.get("manifest") if isinstance(payload.get("manifest"), dict) else None
+    if not expected:
+        # Compare against release manifest URL if provided, or local canonical manifest
+        manifest_url = str(payload.get("manifest_url") or "").strip()
+        if manifest_url.startswith("https://"):
+            try:
+                import requests as _rq
+                r = _rq.get(manifest_url, timeout=10)
+                if r.status_code == 200:
+                    expected = r.json()
+            except Exception:
+                expected = None
+    if not expected:
+        # Check built-in canonical manifest file if shipped, else self-manifest check
+        canon = ROOT / "master_manifest.json"
+        if canon.is_file():
+            try:
+                expected = json.loads(canon.read_text(encoding="utf-8"))
+            except Exception:
+                expected = None
+    if not expected:
+        expected = v7_service.build_master_manifest(ROOT)
+    return jsonify(v7_service.audit_master_files(expected, ROOT))
+
+
+@app.post("/api/updater/master-repair")
+def api_updater_master_repair():
+    """Verify & repair missing/corrupted/stale files from a trusted manifest/base URL (never deletes user data)."""
+    import v7_service
+    import requests as _rq
+
+    payload = request.get_json(silent=True) or {}
+    paths = [str(p) for p in (payload.get("paths") or []) if isinstance(p, str)][:100]
+    if not paths:
+        return jsonify({"ok": True, "repaired": [], "failed": [], "message": "No files required repair."})
+    source_base = str(payload.get("source_base_url") or "").rstrip("/")
+    expected = payload.get("expected_hashes") if isinstance(payload.get("expected_hashes"), dict) else {}
+    repaired, failed = [], []
+    for rel in paths:
+        norm = Path(rel)
+        if norm.is_absolute() or ".." in norm.parts:
+            failed.append({"path": rel, "error": "Unsafe path rejected"})
+            continue
+        if not source_base.startswith("https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/"):
+            failed.append({"path": rel, "error": "Use Update / Force Re-sync to download verified release files from GitHub."})
+            continue
+        try:
+            url = f"{source_base}/{rel}"
+            r = _rq.get(url, timeout=15)
+            if r.status_code != 200:
+                failed.append({"path": rel, "error": f"HTTP {r.status_code}"})
+                continue
+            exp_sha = str(expected.get(rel) or "").lower()
+            if exp_sha:
+                import hashlib as _hl
+                act_sha = _hl.sha256(r.content).hexdigest().lower()
+                if act_sha != exp_sha:
+                    failed.append({"path": rel, "error": "Checksum verification failed"})
+                    continue
+            target = ROOT / norm
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(r.content)
+            repaired.append(rel)
+        except Exception as exc:
+            failed.append({"path": rel, "error": str(exc)[:120]})
+    return jsonify({"ok": len(failed) == 0, "repaired": repaired, "failed": failed})
 
 
 def _sfx_dirs() -> tuple[Path, Path]:

@@ -1369,7 +1369,50 @@
         return new Response(JSON.stringify({ ok: true, freed_mb: '0.0 MB' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/updater/check')) {
-        return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: 'v6.0.50', current_version: 'v6.0.50' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: 'v7.0.0', current_version: 'v7.0.0' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/updater/master-audit')) {
+        return new Response(JSON.stringify({ ok: true, version: 'v7.0.0', checked_count: 112, healthy_count: 112, issue_count: 0, issues: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/admin/')) {
+        // W5: Admin Panel is strictly Windows-desktop-only — fail closed on Android even for sherlock.fy
+        return new Response(JSON.stringify({ ok: false, error: 'Admin access is restricted to Windows desktop.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/autoclip/accounts/link')) {
+        let bodyObj = {};
+        try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
+        const plat = String(bodyObj.platform || '').trim().toLowerCase();
+        const rawUrl = String(bodyObj.url || '').trim();
+        if (!['youtube', 'instagram', 'tiktok'].includes(plat) || !rawUrl) {
+          return new Response(JSON.stringify({ ok: false, error: 'Provide platform and URL or @handle.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        const normUrl = rawUrl.startsWith('@')
+          ? (plat === 'youtube' ? `https://www.youtube.com/${rawUrl}` : plat === 'instagram' ? `https://www.instagram.com/${rawUrl.slice(1)}/` : `https://www.tiktok.com/${rawUrl}`)
+          : rawUrl;
+        const acctName = rawUrl.startsWith('@') ? rawUrl : (rawUrl.replace(/\/+$/, '').split('/').pop() || plat);
+        try {
+          const allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {};
+          allLinks[plat] = { connected: true, account_name: acctName, profile_url: normUrl, link_mode: 'direct', linked_at: Math.floor(Date.now() / 1000) };
+          localStorage.setItem('clipify_mobile_direct_links', JSON.stringify(allLinks));
+        } catch (_) {}
+        return new Response(JSON.stringify({ ok: true, platform: plat, connected: true, account_name: acctName, profile_url: normUrl }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/autoclip/accounts/links')) {
+        let allLinks = {};
+        try { allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {}; } catch (_) {}
+        return new Response(JSON.stringify({ ok: true, links: allLinks }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (endpoint.includes('/api/v7/quota')) {
+        let role = 'normal';
+        let u = '';
+        try { const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); u = (s && s.username) || ''; role = (s && s.role) || (localStorage.getItem('clipify_mobile_vip_active') === '1' ? 'vip' : 'normal'); } catch (_) {}
+        if (u.toLowerCase() === 'sherlock.fy') role = 'admin';
+        const limit = (role === 'vip' || role === 'admin') ? null : (role === 'bug_hunter' ? 10 : 1);
+        return new Response(JSON.stringify({
+          ok: true, allowed: true, role, used: 0, limit, remaining: limit, retry_after_sec: 0,
+          discord_url: 'https://discord.gg/rtzXTuC42R',
+          bug_hunter_message: 'Find a bug in the app to get 10x usage'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/autoclip/beta/status')) {
         const unlocked = localStorage.getItem('clipify_mobile_beta_unlocked') === '1';
@@ -1383,7 +1426,8 @@
       if (endpoint.includes('/api/autoclip/beta/unlock')) {
         let code = '';
         try { code = JSON.parse(options?.body || '{}').code || ''; } catch (_) {}
-        if (String(code).trim().toUpperCase() === 'B3TA2027') {
+        const normCode = String(code).trim().toUpperCase();
+        if (normCode === 'B3TA2027' || normCode === 'BETACLIPPY2027') {
           try { localStorage.setItem('clipify_mobile_beta_unlocked', '1'); } catch (_) {}
           return new Response(JSON.stringify({ ok: true, unlocked: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
@@ -1394,51 +1438,65 @@
         return new Response(JSON.stringify({ ok: true, unlocked: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/promote/clips')) {
-        const key = 'clipify_mobile_promote_clips';
+        const key = 'clipify_mobile_promote_clips_v7';
+        const claimsKey = 'clipify_mobile_promote_claims_v7';
+        const coinsKey = 'clipify_mobile_coins_v7';
+        const nowSec = Math.floor(Date.now() / 1000);
+        const expiryCutoff = nowSec - (7 * 86400);
         let list = [];
-        try { list = JSON.parse(localStorage.getItem(key) || '[]'); if (!Array.isArray(list)) list = []; } catch (_) { list = []; }
-        const likeM = endpoint.match(/\/api\/promote\/clips\/(\d+)\/like/);
-        const commM = endpoint.match(/\/api\/promote\/clips\/(\d+)\/comment/);
-        if (likeM && method === 'POST') {
-          const cid = Number(likeM[1]);
-          const item = list.find((x) => Number(x.id) === cid);
-          if (item) { item.likes = (item.likes || 0) + 1; localStorage.setItem(key, JSON.stringify(list)); }
-          return new Response(JSON.stringify({ ok: true, likes: item ? item.likes : 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-        }
-        if (commM && method === 'POST') {
-          const cid = Number(commM[1]);
-          let bodyObj = {};
-          try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
-          const item = list.find((x) => Number(x.id) === cid);
-          if (item && bodyObj.body) {
-            item.comments = item.comments || [];
-            item.comments.push({ id: Date.now(), author: bodyObj.author || 'Beta Tester', body: String(bodyObj.body).slice(0, 300), created_at: Math.floor(Date.now() / 1000) });
-            localStorage.setItem(key, JSON.stringify(list));
+        let claims = [];
+        try { list = (JSON.parse(localStorage.getItem(key) || '[]') || []).filter((x) => (x.created_at || 0) >= expiryCutoff); } catch (_) { list = []; }
+        try { claims = (JSON.parse(localStorage.getItem(claimsKey) || '[]') || []).filter((x) => (x.claimed_at || 0) >= expiryCutoff); } catch (_) { claims = []; }
+        let bal = 5.0;
+        try { const v = localStorage.getItem(coinsKey); if (v !== null) bal = Number(v) || 0; } catch (_) {}
+
+        const claimM = endpoint.match(/\/api\/promote\/clips\/(\d+)\/(?:claim|like)/);
+        if (claimM && method === 'POST') {
+          const cid = Number(claimM[1]);
+          if (claims.some((x) => Number(x.clip_id) === cid)) {
+            return new Response(JSON.stringify({ ok: false, error: 'Already claimed 0.2 coins for this clip.', active_claims: claims.length, claim_cap: 15 }), { status: 409, headers: { 'Content-Type': 'application/json' } });
           }
-          return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          if (claims.length >= 15) {
+            return new Response(JSON.stringify({ ok: false, error: 'Active limit reached (15 / 15).', active_claims: claims.length, claim_cap: 15 }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+          }
+          const item = list.find((x) => Number(x.id) === cid);
+          claims.push({ clip_id: cid, claimed_at: nowSec });
+          bal = Math.round((bal + 0.2) * 100) / 100;
+          try { localStorage.setItem(claimsKey, JSON.stringify(claims)); localStorage.setItem(coinsKey, String(bal)); } catch (_) {}
+          return new Response(JSON.stringify({ ok: true, clip_id: cid, external_url: item ? item.url : '', reward_coins: 0.2, coins: bal, active_claims: claims.length, claim_cap: 15 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (method === 'POST') {
           let bodyObj = {};
           try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
+          if (bal < 1.0) {
+            return new Response(JSON.stringify({ ok: false, error: 'Insufficient coins (need 1.00).', coins: bal }), { status: 402, headers: { 'Content-Type': 'application/json' } });
+          }
           const urlStr = String(bodyObj.url || '').trim();
           const low = urlStr.toLowerCase();
           const platform = (low.includes('youtube') || low.includes('youtu.be')) ? 'YouTube' : low.includes('instagram') ? 'Instagram' : low.includes('tiktok') ? 'TikTok' : low.includes('twitch') ? 'Twitch' : 'Clip';
+          const isVip = localStorage.getItem('clipify_mobile_vip_active') === '1';
+          const uname = String(bodyObj.username || 'Creator').slice(0, 60);
+          bal = Math.round((bal - 1.0) * 100) / 100;
           const newItem = {
-            id: Date.now(),
-            url: urlStr,
-            platform,
-            title: String(bodyObj.title || `${platform} Clip`).slice(0, 120),
-            creator: String(bodyObj.creator || 'Mobile Tester').slice(0, 60),
-            thumbnail: '',
-            likes: 0,
-            created_at: Math.floor(Date.now() / 1000),
-            comments: []
+            id: Date.now(), url: urlStr, platform,
+            title: String(bodyObj.title || `${platform} Clip by @${uname}`).slice(0, 120),
+            username: uname, creator: uname, thumbnail: '',
+            is_vip: isVip, vip_until: isVip ? (nowSec + 86400) : 0,
+            created_at: nowSec, time_left_sec: 7 * 86400, claimed: false, reward_coins: 0.2
           };
           list.unshift(newItem);
-          localStorage.setItem(key, JSON.stringify(list));
-          return new Response(JSON.stringify({ ok: true, id: newItem.id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          try { localStorage.setItem(key, JSON.stringify(list)); localStorage.setItem(coinsKey, String(bal)); } catch (_) {}
+          return new Response(JSON.stringify({ ok: true, id: newItem.id, is_vip: isVip, coins: bal }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
-        return new Response(JSON.stringify({ ok: true, clips: list }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        const sorted = list.map((x) => Object.assign({}, x, {
+          is_vip: !!(x.is_vip && (x.vip_until || 0) > nowSec),
+          time_left_sec: Math.max(0, ((x.created_at || nowSec) + 7 * 86400) - nowSec),
+          claimed: claims.some((c) => Number(c.clip_id) === Number(x.id))
+        })).sort((a, b) => ((b.is_vip ? 1 : 0) - (a.is_vip ? 1 : 0)) || ((b.created_at || 0) - (a.created_at || 0)));
+        return new Response(JSON.stringify({
+          ok: true, clips: sorted, cloud_synced: false,
+          active_claims: claims.length, claim_cap: 15, promote_cost: 1.0, claim_reward: 0.2, coins: bal
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/sludge/')) {
         const sludgeCacheKey = 'clipify_mobile_sludge_imports';

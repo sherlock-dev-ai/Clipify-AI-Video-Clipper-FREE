@@ -19,7 +19,12 @@ from flask import jsonify
 from .storage import AutoClipStorage
 
 
-DEFAULT_DISCORD_URL = "https://discord.gg/5ZBsasgryX"
+DEFAULT_DISCORD_URL = "https://discord.gg/rtzXTuC42R"
+# Preserve all valid beta access codes (stored/checked case-insensitively via constant-time digest)
+_BUILTIN_BETA_CODE_HASHES: tuple[str, ...] = (
+    hashlib.sha256(b"B3TA2027").hexdigest(),
+    hashlib.sha256(b"BETACLIPPY2027").hexdigest(),
+)
 
 
 def _pbkdf2_hash(code: str, salt_hex: str) -> str:
@@ -73,22 +78,38 @@ class BetaAuthManager:
         }
 
     def validate_and_unlock(self, submitted_code: str) -> Dict[str, Any]:
-        candidate = str(submitted_code or "").strip()
-        if not candidate:
+        raw_candidate = str(submitted_code or "").strip()
+        candidate_upper = raw_candidate.upper()
+        if not raw_candidate:
             return {"ok": False, "unlocked": False, "error": "Please enter a beta access code."}
 
-        env_code = self._configured_env_code()
-        if env_code:
-            matched = hmac.compare_digest(candidate, env_code)
-        else:
+        matched = False
+        # Check built-in valid beta codes (B3TA2027 + legacy BETACLIPPY2027), case-insensitive & trimmed
+        cand_sha = hashlib.sha256(candidate_upper.encode("utf-8")).hexdigest()
+        for h in _BUILTIN_BETA_CODE_HASHES:
+            if hmac.compare_digest(cand_sha, h):
+                matched = True
+                break
+
+        # Also check configured env override if set
+        if not matched:
+            env_code = self._configured_env_code()
+            if env_code:
+                matched = hmac.compare_digest(candidate_upper, env_code.upper())
+
+        # Also check DB-stored salted PBKDF2 hash (handles exact & uppercase legacy seeded hashes)
+        if not matched:
             row = self.storage.get_beta_row()
             if not row:
                 self._ensure_initialized()
                 row = self.storage.get_beta_row()
             expected_hash = (row or {}).get("code_hash", "")
             salt = (row or {}).get("salt", "")
-            candidate_hash = _pbkdf2_hash(candidate, salt) if salt else ""
-            matched = bool(expected_hash and candidate_hash and hmac.compare_digest(candidate_hash, expected_hash))
+            if expected_hash and salt:
+                for probe in (raw_candidate, candidate_upper):
+                    if hmac.compare_digest(_pbkdf2_hash(probe, salt), expected_hash):
+                        matched = True
+                        break
 
         if not matched:
             return {

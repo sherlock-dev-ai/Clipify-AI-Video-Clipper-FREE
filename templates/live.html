@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='live.css', v='4.0.6') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='tour.css', v='6.0.22') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='cache_manager.css', v='4.0.9') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='v7_features.css', v='7.0.0') }}">
 </head>
 
 <body class="tweak-theme">
@@ -21,15 +22,15 @@
         aria-hidden="true">
       <div class="brand-copy">
         <div class="brand-title-wrap">
-          <b>Clipify AI</b>
+          <b>Clipify AI <span class="brand-v7-num" aria-label="7">7</span></b>
           <span class="cool-version-badge" id="topBrandVersionBadge"
-            title="Clipify AI v6.0.15 · Click for updates & release info">
+            title="Clipify AI 7 · v7.0.0 · Click for updates & release info">
             <span class="version-dot"></span>
-            <span class="version-num">v6.0.15</span>
+            <span class="version-num">v7.0.0</span>
             <span class="version-shimmer-sweep"></span>
           </span>
         </div>
-        <span class="brand-subtitle">LIVE STUDIO</span>
+        <span class="brand-subtitle">CREATOR STUDIO</span>
       </div>
     </div>
     <div class="sidebar-social-row">
@@ -1114,5 +1115,6 @@
     <script src="{{ url_for('static', filename='neko_fluid.js', v='6.0.15.9') }}"></script>
     <script src="{{ url_for('static', filename='account_tokens.js', v='6.0.23.6') }}"></script>
 </body>
+<script src="{{ url_for('static', filename='v7_features.js', v='7.0.0') }}"></script>
 
 </html>

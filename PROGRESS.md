@@ -1,31 +1,27 @@
-# Creator Studio Final Upgrade — Progress
+# Clipify AI Creator Studio — v7.0.0 Ultimate Release Progress
 
-## Safety Net & Tracking
-- [x] Create `PROGRESS.md`
-- [x] Kill stale background tasks
-- [x] Create git branch `final-upgrade` and tag `pre-final-upgrade` (baseline commit check)
-- [x] Create `DECISIONS.md`
+## Guardrails & Safety Net
+- [x] `git status`, `git diff --stat`, and untracked files checked
+- [x] Created branch `release-7.0.0` and tag `pre-7.0.0` (commit `d68d0522`)
+- [x] Shared / legacy folders cataloged under "DO NOT TOUCH" in `docs/RECON.md`
 
-## Phase 0: Recon (read-only)
-- [x] Map repo stack, router, state, styling, backend, job queue, storage, sidebar sources
-- [x] Check hardware: GPU, VRAM, RAM, free disk, CUDA, FFmpeg, Python, Node
-- [x] Study all 5 reference images (attached screenshots)
-- [x] Check phone setup (`adb devices` — checked, currently empty at `Z:\LDPlayer\LDPlayer14\adb.exe`)
-- [x] Capture baseline/live screenshots (`qa/browser/` via browser subagent across `/`, `/live`, `/narrate`, `#projects` 1440/390, `#ai-video`, Model Manager drawer, `#stories`)
-- [x] Write `docs/RECON.md`
+## Phase 0: Recon & Baseline (Read-Only)
+- [x] Map repo layout, backend/cloud/auth, shared folders, and `v6.0.50` release assets (`.ipa` + `.dmg` SHA256 verified)
+- [x] Verify `adb devices` -> `MFSKAYPJCY95DI5T` (`2506BPN68G` Xiaomi 15T Pro, Android 17, SDK 37)
+- [x] Write updated `docs/RECON.md` (v7.0.0 section + DO NOT TOUCH checksums)
+- [x] Capture baseline/live screenshots in `qa/v7/` & `qa/release-7.0.0/`
 
-## Work Items
-- [x] **W1.** Sidebar must never change (`templates/_sidebar_nav.html` + `tests/test_w1_sidebar.py` passed + live browser verified exact same 19 links in exact same order on `/`, `/live`, `/narrate`)
-- [x] **W2.** Projects hub (6 9:16 category tiles + filtering + wrap chips + keep editor below + `tests/test_w2_projects_hub.py` passed + live browser verified 1440×900 & 390×844)
-- [x] **W3.** AI Video: make it real (removed fake `local-cinematic-ffmpeg`, real LLM shot list + Wan 2.1/2.2 verified HF repos + honest hardware detection + Agnes-AI repos + Model Manager drawer with DPAPI token storage, live SSE downloads, pause/resume/cancel, delete + 3-zone UI + `tests/test_ai_video_creation.py` 8/8 passed + live browser verified; honest blocker: `torch 2.8.0+cpu`, missing `diffusers`/`accelerate`, 6 GB VRAM)
-- [x] **W4.** Animated Stories: caption style panel matching Image 4 (curated swatches + custom picker for text & outline, 11 OFL/Apache-2.0 TTF font files cached locally in `static/fonts/`, 8 presets rendered in `qa/stories/caption_presets_rendered.png`, live browser verified + `paint-order: stroke fill;` & visible licence tag polish applied)
-- [x] **W5.** Animated Stories: script-matched backgrounds & rich 16 locations/26 props (2D & 2.5D translucent light cones/depth blur verified visually via `qa/stories/locations_sheet_2d.png` & `locations_sheet_2.5d.png`, keyword-to-prop matching, variety rule >=4 looks per 9 scenes, 19/19 story tests passed)
-- [x] **W6.** Clip engine: find best part instead of blind 60s (`highlight_engine.py` unified energy/burst/rate/scene/LLM scorer + silence/sentence snapping + variable length 20–60s; wired into `sludge_service.py` w/ burned-in ASS captions + `score`/`reason` badges in `static/sludge.js`, `/api/highlights/analyze`, and upgraded `AndroidMediaProcessor.kt` `findHighlightWindowsMs` + `android_bridge.js`)
-- [x] **W7.** Real test with YouTube video (`https://www.youtube.com/watch?v=eyo9Bb9HAjc`) across Create, Instant Clips, and Sludge Clips on desktop — all 6 MP4s rendered & verified (`1080×1920`, 9:16, variable lengths 33.24s–45.52s, `-14.9` to `-15.1 dB`, 0 black/freeze events, contact sheets inspected in `qa/clips/<mode>/`); defects caught & mitigated (`.COM` sponsor start penalty, bounded scene scan timeout)
-- [x] **W8.** Phone install & test (`adb devices` -> Xiaomi 15T Pro `MFSKAYPJCY95DI5T`, built signed `assembleRelease` 96,062,260 B, installed in-place via `adb install -r` -> Success, launched cleanly in `qa/phone/01_launch.png`; automated touch taps blocked by Xiaomi HyperOS `INJECT_EVENTS` until "USB debugging (Security settings)" is enabled)
+## Work Items (W1–W9)
+- [x] **W1.** Beta Access Code Fix (`B3TA2027`, trimmed + case-insensitive, legacy `BETACLIPPY2027` preserved, tested on backend + live UI + Android bridge)
+- [x] **W2.** Promote Clips — BETA lock removed, cloud-first feed (`supabase/v7_schema.sql` + SQLite fallback), 7-day auto-expiry, promoter `username`, 1-coin atomic cost (`402` enforced), real external Watch/See Video + "Like the video for 0.2 coins", 15-video cap (`X / 15`), 24h VIP indigo glow pinning, mobile stacking grid fix
+- [x] **W3.** Auto Clipping — direct YouTube/Instagram/TikTok link bars (raw OAuth collapsed inside `<details>`), BETA tag & `B3TA2027` lock preserved, eager 403 console error fixed
+- [x] **W4.** Roles, Quotas, 1-Hour Cooldowns & Discord Upsell (`Normal`: 1/hr, `Bug Hunter`: 10x/hr + badge, `VIP`/`Admin`: unlimited; cooldown modal w/ timer + Upgrade to VIP + "Find a bug in the app to get 10x usage" + Join Discord; `NEW` badges on AI Videos & Animated Stories across desktop & mobile; 10x reconciled in `DECISIONS.md`)
+- [x] **W5.** Windows-Only Admin Panel (`sherlock.fy` only, hidden on Android even for `sherlock.fy`, HTTP `403` for non-admins & Android UA/header; fixed caller-header bug reading `X-Clipify-User` instead of target `payload.username`; modal `×` glyph centered)
+- [x] **W6.** Sidebar Branding (`Clipify AI 7` w/ highlighted indigo `7` + `CREATOR STUDIO`) & Update Modal **Master Fix Files** (`112/112` core files healthy, fixed semver check so `v7.0.0` does not offer downgrade to `v6.0.50`)
+- [x] **W7.** Installer UI Overhaul (clean dark studio layout, `Clipify AI 7` highlighted `7` + `CREATOR STUDIO`, zero forest clutter, CSP fixed) & rebuilt `Clipify.AI.Setup.7.0.0.exe` (`347,462,648` B)
+- [ ] **W8.** Mobile Parity & Real USB Device Testing — code ported & `Clipify.AI.v7.0.0.apk` (`96,079,598` B) + `.aab` (`64,807,554` B) built; `adb install -r` blocked by phone showing `device unauthorized` (tap Allow on USB debugging prompt)
+- [x] **W9.** Release `7.0.0`, Artifact Bundle (`.exe`, `.apk`, `.aab`, `update-v7.0.0.zip`, carried-over `6.0.50` `.ipa` & `.dmg` w/ SHA256), screenshot showcase in `qa/release-7.0.0/`
 
-## Deployment & Final Report
-- [x] Regression guard (all 7 pytest suites + `node --check` JS checks + zero console errors in live browser)
-- [x] `.env.example`, health check (`/api/health?fast=1` w/ `disk_free_gb`), logging, queue/disk guards, cleanup
-- [x] Write `DEPLOY.md`
-- [x] Write `FINAL_REPORT.md` with honest PASS / PARTIAL / BLOCKED statuses and evidence
+## Final Verification
+- [x] Leak & isolation audit (`DO NOT TOUCH` SHA-256 unchanged byte-for-byte, zero secrets staged)
+- [x] Write `FINAL_REPORT_7.0.0.md` with honest PASS / PARTIAL / BLOCKED table & artifact checksums

@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='pro_editor.css', v='6.0.14') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='auto_clip.css', v='6.0.27') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='sludge.css', v='6.0.23.8') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='v7_features.css', v='7.0.0') }}">
 </head>
 
 <body>
@@ -29,15 +30,15 @@
         aria-hidden="true">
       <div class="brand-copy">
         <div class="brand-title-wrap">
-          <b>Clipify AI</b>
+          <b>Clipify AI <span class="brand-v7-num" aria-label="7">7</span></b>
           <span class="cool-version-badge" id="topBrandVersionBadge"
-            title="Clipify AI v6.0.23 · Click for updates & release info">
+            title="Clipify AI 7 · v7.0.0 · Click for updates & release info">
             <span class="version-dot"></span>
-            <span class="version-num">v6.0.23</span>
+            <span class="version-num">v7.0.0</span>
             <span class="version-shimmer-sweep"></span>
           </span>
         </div>
-        <span class="brand-subtitle">SHORT STUDIO</span>
+        <span class="brand-subtitle">CREATOR STUDIO</span>
       </div>
     </div>
     <div class="sidebar-social-row">
@@ -2841,7 +2842,7 @@
               <div style="font-size:0.92rem;font-weight:700;color:#fafafa;">Submit a Clip Link</div>
               <span id="promotePlatformBadge" style="font-size:0.72rem;font-weight:600;color:#a1a1aa;background:#18181b;border:1px solid #27272a;padding:3px 9px;border-radius:999px;">Paste a clip URL to auto-detect platform</span>
             </div>
-            <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr auto;gap:10px;align-items:center;">
+            <div class="v7-promote-form-grid">
               <input type="url" id="promoteUrlInput" class="promote-input" placeholder="Paste YouTube Short, Instagram Reel, TikTok, or Twitch clip URL…">
               <input type="text" id="promoteTitleInput" class="promote-input" placeholder="Clip title (optional)" maxlength="120">
               <input type="text" id="promoteCreatorInput" class="promote-input" placeholder="Your creator name (optional)" maxlength="60">
@@ -4292,5 +4293,6 @@
     }
   </script>
 </body>
+<script src="{{ url_for('static', filename='v7_features.js', v='7.0.0') }}"></script>
 
 </html>

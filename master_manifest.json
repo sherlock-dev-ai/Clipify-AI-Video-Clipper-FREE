@@ -1,0 +1,455 @@
+{
+  "version": "v7.0.0",
+  "generated_at": 1798052675,
+  "file_count": 112,
+  "files": {
+    "app.py": {
+      "sha256": "b9f2a47dafd2d30437ceb1140db9955ee827c2f5254d69025f18c434e7061b5b",
+      "size": 485063
+    },
+    "main.py": {
+      "sha256": "7b16abe12cc856070ffbc319e0fcec4ec988d97036af1a454fb632c19890a0f0",
+      "size": 405924
+    },
+    "stories_service.py": {
+      "sha256": "7604141d5873d6db208d53b754677a16bc277891ba8943ca2981662d78010007",
+      "size": 75227
+    },
+    "story_visuals.py": {
+      "sha256": "c2867a7c2d4a121c2e96a16683ee0f0e5b8e3716d090f314611554be625cd31c",
+      "size": 34213
+    },
+    "sludge_service.py": {
+      "sha256": "2ff87164d37ed3c3119fa19074c60f7249b75533db3ab8aa675be35d6cdb2d18",
+      "size": 35760
+    },
+    "ai_video_service.py": {
+      "sha256": "2a9fcf07e80b75ae6fb6db536ad6e1af946752cd96ba1d59a6baba3ac8001bf3",
+      "size": 68951
+    },
+    "highlight_engine.py": {
+      "sha256": "a0c056f6bbdecca055e7648497a5261b09130edd089bf02f93dd00737e00d34e",
+      "size": 20456
+    },
+    "v7_service.py": {
+      "sha256": "5210549065d067909147e3bd51ecd34814732d9b6a943e172f7f1529c0c874cd",
+      "size": 30731
+    },
+    "trending_service.py": {
+      "sha256": "b0cdb6ed592c108074cea2bd515bc1293439ba9b9b0bd616da307b447d7d6e78",
+      "size": 18502
+    },
+    "version.json": {
+      "sha256": "6ca86f91df69a6d2da74ec1bab3ac9f8fd1a1de77231ed125f79c96c4fb55d6e",
+      "size": 133
+    },
+    "templates/_sidebar_nav.html": {
+      "sha256": "62fc1c600168763d44eecceab08355a8942cc9f06a19fd72930aec6ea243659c",
+      "size": 10137
+    },
+    "templates/index.html": {
+      "sha256": "7dcea62e759b368f3bc726ead9e81d144c262c1128035a6d4f6c7aa2f214b861",
+      "size": 294922
+    },
+    "templates/live.html": {
+      "sha256": "e9790b4b986ebe650939e0d5aca8d66412f6812861503ff41bdc59700ffdd26a",
+      "size": 63481
+    },
+    "templates/narrate.html": {
+      "sha256": "07677ec818d0c15d02e50f13e66a491e405b3fb8827ee72db5f7c2d318b764d7",
+      "size": 33252
+    },
+    "templates/uninstall.html": {
+      "sha256": "985ac45174eaec4f6a4d40896c068515c38f698fc01df5a08e5a0f6c24ac3b43",
+      "size": 13920
+    },
+    "static/account_tokens.js": {
+      "sha256": "0883dd361a56d9d0d9d099d35755857e2f7fbd6dea964102652127e561888f32",
+      "size": 44281
+    },
+    "static/ai_video_creation.css": {
+      "sha256": "a4535870d89b2b92866845f4846e711f331facfe457cf8edfd54ef42f808493e",
+      "size": 8509
+    },
+    "static/ai_video_creation.js": {
+      "sha256": "34894379a6c6aaaffc13a979cc08fd69ab41fbdebe7bd919e01e62d56ac94ce5",
+      "size": 30441
+    },
+    "static/android_bridge.js": {
+      "sha256": "1b7ac49bc1b34d39cf93a465cd425b811bf8d04fc7b362c35a92a63915661944",
+      "size": 114191
+    },
+    "static/animated_stories.js": {
+      "sha256": "e55907d429dfaabac9494ccf95077d9ae00bd5f1a4f6d1df14be4e0ad627e6c1",
+      "size": 21320
+    },
+    "static/app.js": {
+      "sha256": "ea4f70c1aa3e59b5df67658d949799479284fd1a62e8db574dca2f5fd69d4058",
+      "size": 253443
+    },
+    "static/author-avatar.png": {
+      "sha256": "c212ca53ce2627e99fed52264ba6533084d63fe918fc1517858fc25afaf826b1",
+      "size": 16205
+    },
+    "static/auto_clip.css": {
+      "sha256": "17b02ec8332659784a8459716dd8f931ca2754030f35b457f598e4bc87f50693",
+      "size": 18953
+    },
+    "static/auto_clip.js": {
+      "sha256": "5556aac2f11b5e850657f7bf2145d356b9ff80f82e74b7b13826cafe12c14179",
+      "size": 37958
+    },
+    "static/beta_matrix.js": {
+      "sha256": "e580d9ac7bbc40f76c5f3b9c550755ffc4ca0c07286706f22dd826de2923bced",
+      "size": 16028
+    },
+    "static/brand.css": {
+      "sha256": "11a4e0d14eaaa74059bd2b386f6c93af9e71654b3786adcd1c9c6c45089bfdd0",
+      "size": 271
+    },
+    "static/cache_manager.css": {
+      "sha256": "0745a698ed56fe9af7687b87aea0243d4d3cd708689fd6d45e02df1338d2ef28",
+      "size": 7410
+    },
+    "static/cache_manager.js": {
+      "sha256": "75677d529a71652039b102f6f128fa6c82cef986603a00afc97c5fdb765caca5",
+      "size": 12489
+    },
+    "static/caption_playground.css": {
+      "sha256": "1528acb99a86ebcb29cdf511b7579c9e3f13e8273d012006cfc1553458967caf",
+      "size": 16528
+    },
+    "static/caption_playground.js": {
+      "sha256": "9aeb031d7592a0c60ad0ea47037b2994dd5044a6fd5a265ba6deba4208e26fa1",
+      "size": 12544
+    },
+    "static/clipify-ai-mark.png": {
+      "sha256": "37cae498963ae5c5c90a1c9da551d50d7f69797e96443ab89a180766e1f24dcd",
+      "size": 1142213
+    },
+    "static/clippy.js": {
+      "sha256": "4d7a364391238b2231ea9d41935d1cfd32667c54be3a070bf1150d21c66bed05",
+      "size": 35752
+    },
+    "static/clipzy-project-logo.png": {
+      "sha256": "8baf96f8fb5ba417475962520350c3498621c948f7b1be6c46aa4ead1f4aea6f",
+      "size": 1126082
+    },
+    "static/components.css": {
+      "sha256": "cfd3404d9672fa1783947150403937a66b7b343e79e7b1fed8da3792d9760c07",
+      "size": 5162
+    },
+    "static/design_system/components.css": {
+      "sha256": "cfd3404d9672fa1783947150403937a66b7b343e79e7b1fed8da3792d9760c07",
+      "size": 5162
+    },
+    "static/design_system/design_system.md": {
+      "sha256": "07856ddf944092579e170f677f310b80032f9460634b7c316edaa78189a0780b",
+      "size": 3453
+    },
+    "static/design_system/tokens.css": {
+      "sha256": "ded83e01417bbc4fc228ef5b5efcac2584554f610f977bf0a8a9a35e2519b350",
+      "size": 3325
+    },
+    "static/design_system/tokens.json": {
+      "sha256": "fa729323d7135c27b8b450516c353b5e182d5c779145dce4704a188670e2d261",
+      "size": 3907
+    },
+    "static/design_system.md": {
+      "sha256": "07856ddf944092579e170f677f310b80032f9460634b7c316edaa78189a0780b",
+      "size": 3453
+    },
+    "static/favicon.ico": {
+      "sha256": "2c14946268e324acb77907be6bbde71ba85d2f0fa275b5353a25e6e6283fe207",
+      "size": 88378
+    },
+    "static/favicon.svg": {
+      "sha256": "14a684dee0e20fb09c9944e7aa780bc9548146b9f2b4f37a718d89f6c2c7ec7c",
+      "size": 312
+    },
+    "static/forest_game.js": {
+      "sha256": "f174c4ffb20170b66be33ab450ec81e0cb3b0bc6fb773d48f7e8b4dfb825e406",
+      "size": 45439
+    },
+    "static/gpu_selector.js": {
+      "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
+      "size": 8492
+    },
+    "static/icon.png": {
+      "sha256": "37cae498963ae5c5c90a1c9da551d50d7f69797e96443ab89a180766e1f24dcd",
+      "size": 1142213
+    },
+    "static/live.css": {
+      "sha256": "fb9af422dbb5f17531183c9c2a5c421b933d51e1a07fa9bcc3763322c6dc1b7a",
+      "size": 45678
+    },
+    "static/live.js": {
+      "sha256": "f59c836e5b728e48e1940a61d50e578916178232ba92f3a5fb45b42bddec245d",
+      "size": 77957
+    },
+    "static/mobile.css": {
+      "sha256": "ddf8181f3048484e0e892ee9ce2ee0a371af8bc17b47936d99eee159d35e7dc4",
+      "size": 18397
+    },
+    "static/model_hub.css": {
+      "sha256": "3ff9b80df29e2dcc447ce63b8d26726277d3fddd4a2dff2c19a37b0581c0720a",
+      "size": 15715
+    },
+    "static/model_hub.js": {
+      "sha256": "451390c3900de27c8e05d8a372cdb160a1aad93c7152f829fa415af374aeb576",
+      "size": 29485
+    },
+    "static/narrate-polish.css": {
+      "sha256": "2ab7cc3476f8bf62635648c9068581c20194901292846135d111c2c909bb5c77",
+      "size": 7801
+    },
+    "static/narrate.css": {
+      "sha256": "681ffef1bc2376726283e35423da85120c0fd91aaa77c9478cc97054e17a6aff",
+      "size": 10900
+    },
+    "static/narrate.js": {
+      "sha256": "05b2e6974487903058b06b371ee36f5bd95357dfae7bda3b745bee8d0deaa273",
+      "size": 25265
+    },
+    "static/narrate_thumbs/gta5_stunts_27.jpg": {
+      "sha256": "ca6d89674f5b35fe3bff97ba044ae807dba1d6f9702aca012c13464318880f28",
+      "size": 14004
+    },
+    "static/narrate_thumbs/mc_blockvista_4k.jpg": {
+      "sha256": "7cb62a7868d20c0f338df34105a20cb5f758b07574555282e6addd4c2a7eebc9",
+      "size": 12109
+    },
+    "static/narrate_thumbs/mc_majeey_2k.jpg": {
+      "sha256": "c4ab2deb804d5a61d0dca6cf20642b7b28ab784e21b0620bb11a4785f23a0de8",
+      "size": 9337
+    },
+    "static/narrate_thumbs/mc_parkour_63.jpg": {
+      "sha256": "196090048c1e87719ba2c173dbae64374ea721b16a669d8a5339ecf9c4987497",
+      "size": 13827
+    },
+    "static/narrate_thumbs/tiktok_parkour_35.jpg": {
+      "sha256": "7cbcae1cb93690d369f533e276bfb2c38e0206f97862fe95bcd586b4e596e457",
+      "size": 16044
+    },
+    "static/narrate_thumbs/vert_parkour_11.jpg": {
+      "sha256": "bc2fe8c953108df60071ecca6066ce1a208b948f164c839df42db77ebd770951",
+      "size": 18182
+    },
+    "static/narrate_thumbs/vidssave_parkour_2k.jpg": {
+      "sha256": "ec000c2ace93363e012ce64619a1417bb3bdbe58c04d801048adfc3fbaf77eea",
+      "size": 12521
+    },
+    "static/neko_fluid.js": {
+      "sha256": "b441cec20766e40d67d74af4475b86eee3550701a3d778ec8ee14b9b82a49590",
+      "size": 37708
+    },
+    "static/neko_sprites.png": {
+      "sha256": "a4b9e2dc5c1748ddffb1e39b3f989caddb1baafc1f8c29dcfde1fb4bee97f1a8",
+      "size": 1508
+    },
+    "static/oneko.gif": {
+      "sha256": "f4c5688eb8ee6f22b08ab8df361222307dc6fe2d5bdcfa12582cea694707e66d",
+      "size": 3316
+    },
+    "static/pets/butterfly.png": {
+      "sha256": "d5d79ca8f2fd974ad36fc400a71d1c681d6a9b7f02e5db5dc403a937c69d767d",
+      "size": 6244
+    },
+    "static/pets/deer.png": {
+      "sha256": "b38a05d397bd70d5e4aa468b38e055caa217c78b5f1db6d46e5d95f56350f536",
+      "size": 10963
+    },
+    "static/pets/dog.png": {
+      "sha256": "46c3edc4cd59a30899326d4c3a51d5bbbf76041d928e9400256b2361b0c2956d",
+      "size": 9991
+    },
+    "static/pets/dragon.png": {
+      "sha256": "1aff9dcc020b788a18d8bb69031608619ccae273fc9390cfa52f00eb93162c5c",
+      "size": 10159
+    },
+    "static/pets/eagle.png": {
+      "sha256": "34405a311c73be172954f9cacab0d6251b9e3c4fe2b8e7605f042b763b50ecd6",
+      "size": 7097
+    },
+    "static/pets/fox.png": {
+      "sha256": "9e745225b57772ec43673fdc0e47ddb912f6a4fdd1e3bab92a7b1bc7a90bcc5b",
+      "size": 10682
+    },
+    "static/pets/frog.png": {
+      "sha256": "5c7ce59cee42013761f85c6eff7e35cc0a23c6cc897dcb6fe4707d348746bba7",
+      "size": 31435
+    },
+    "static/pets/horse.png": {
+      "sha256": "47c8339f671ffdc25204d0697f25177058220ee1a94d26c283e855e01af00ee5",
+      "size": 9857
+    },
+    "static/pets/kitsune.png": {
+      "sha256": "253c1ae9ad6b48af9a511f7716f450246974c3689a82d2cc67d91d89c1894a41",
+      "size": 11090
+    },
+    "static/pets/octopus.png": {
+      "sha256": "dd95e0ef92c537b0a55698a786b74d76c02e9c44542020deded515c69b0a98ff",
+      "size": 5451
+    },
+    "static/pets/owl.png": {
+      "sha256": "b3b06d932ea03796c6ef8fe382d4031d26bf2c9ce0d9203dbcb0047185317c46",
+      "size": 7752
+    },
+    "static/pets/panda.png": {
+      "sha256": "48fdfd56d8e3f7c8a73b84d0b7b90d33c462a69a0ed10ced4ea13526bfebe1d5",
+      "size": 9324
+    },
+    "static/pets/penguin.png": {
+      "sha256": "39b720594835090dbb2df1997859c0f63e38189805f85dca946b0596062a12e1",
+      "size": 7205
+    },
+    "static/pets/phoenix.png": {
+      "sha256": "6465b0ad8907876723c401fa5e68ccc0de0a9dd398abc2fb2bf304f4d7d7f76a",
+      "size": 10605
+    },
+    "static/pets/rabbit.png": {
+      "sha256": "e927de8640cea6e69bc80d8ad1e048eedd786de9fdbda9b0692c16e36ecd85da",
+      "size": 8544
+    },
+    "static/pets/shark.png": {
+      "sha256": "a20a434dda2ec8ee3e761e7b03179f9b1481c79ff952dd715d18d20076d84dca",
+      "size": 5738
+    },
+    "static/pets/spider.png": {
+      "sha256": "ccb248e8cb333374b96411ef5d20535ed6ef225e9226806d216bd3933feb0366",
+      "size": 6028
+    },
+    "static/pets/tiger.png": {
+      "sha256": "51602be9d2ef32a53f4488fd765794da636affedc8eaa1dd9d03c7a75809b77e",
+      "size": 10127
+    },
+    "static/pets/turtle.png": {
+      "sha256": "c10ed7b01455229f25fd08b5ccad14834375817e9a33660b257d5d03fb59aa85",
+      "size": 6119
+    },
+    "static/pets/wolf.png": {
+      "sha256": "f26192e29be12853e07ccfa5d5418765d8507635f3a55028a96c9a3f0d43eb9f",
+      "size": 9351
+    },
+    "static/pipeline_status.js": {
+      "sha256": "d39d3faa38aa46bfb95e4a1db0022693b78b800d6d4e1388d9b882e210392962",
+      "size": 1439
+    },
+    "static/pro_editor.css": {
+      "sha256": "272951313a96b9c0ff4a88ed4025fa1121425372450baddcb5745572b4d9ba29",
+      "size": 12636
+    },
+    "static/pro_editor.js": {
+      "sha256": "7e51e5cdaa9f0a718cefae53a2d5ad4a15d4bc0c748a5345e3cbc76cc43f1002",
+      "size": 41082
+    },
+    "static/projects_hub.css": {
+      "sha256": "092273aa76106d41fdf891f815189623e0886cca3ce342e90d7a196185a89bd7",
+      "size": 4427
+    },
+    "static/projects_hub.js": {
+      "sha256": "35490f9ac93b896019ac70a6d56e9bc0b5ff8b76d1291425eb6a7864c7a8cb8d",
+      "size": 11274
+    },
+    "static/promote_clips.js": {
+      "sha256": "4205d025f86b52b77f88598c83c94ce8a665e30a389ba056c2f29d73a3046345",
+      "size": 23658
+    },
+    "static/review_player.js": {
+      "sha256": "003592f3376c66caa1a95c142334fad9a5db9b1cdad134dead60ebbc6a570335",
+      "size": 2028
+    },
+    "static/sludge.css": {
+      "sha256": "0f9395831f94b60602c87c1e8c266cb666c65bb37703ffbae2b5c72f10966f44",
+      "size": 13254
+    },
+    "static/sludge.js": {
+      "sha256": "347dc5df1d413a49d23b0246d794f1242027de206aa8ad6b293f29e6f16191cf",
+      "size": 39860
+    },
+    "static/sludge_examples/example_clip_poster.jpg": {
+      "sha256": "3f6142d36738c2c96d4ad0e0ed6ed246566769738e04b38dbd4a9278a043d524",
+      "size": 62856
+    },
+    "static/story_captions.css": {
+      "sha256": "63f2a19123ca423fbf6a3c25d1936b46dbf36fbac78d3e4fbddb4b13923af8b6",
+      "size": 2877
+    },
+    "static/story_captions.js": {
+      "sha256": "38ca775c1d46d85256f72efb25368b5281e458075bbe9bd0e81b812e688aa005",
+      "size": 8096
+    },
+    "static/studio.css": {
+      "sha256": "ed6472accb73bb743da3862a8ae46e55db1d9b1ad84ac394863184259e463258",
+      "size": 9741
+    },
+    "static/style.css": {
+      "sha256": "8952df67a27a00c7d4e6612c5a762ef4f9bb961a8dc250b9b9b235e3c2f52884",
+      "size": 150784
+    },
+    "static/token.jpg": {
+      "sha256": "9cdf25a7768de3b500bea89960d1ab9e656c3d7aeaed438943f3f3be29c0e6bd",
+      "size": 214269
+    },
+    "static/tokens.css": {
+      "sha256": "ded83e01417bbc4fc228ef5b5efcac2584554f610f977bf0a8a9a35e2519b350",
+      "size": 3325
+    },
+    "static/tokens.json": {
+      "sha256": "fa729323d7135c27b8b450516c353b5e182d5c779145dce4704a188670e2d261",
+      "size": 3907
+    },
+    "static/tour.css": {
+      "sha256": "885a33e81f6d86da3e2a90ce5508cad1bbe9742ef45f9b3c2da36b56971228d9",
+      "size": 34713
+    },
+    "static/tour.js": {
+      "sha256": "9612a0375819ce86247f637a9fac6cf7cafde4067b63d36552fcf81bb8899240",
+      "size": 96920
+    },
+    "static/trending.css": {
+      "sha256": "d09a5d75e751d6237082d45fe9d36e1130864639c117185f75881a28dac310f1",
+      "size": 10857
+    },
+    "static/trending.js": {
+      "sha256": "ab880f9fb3abebb040457496fdc99d9886365d840532303721b311ada152a26e",
+      "size": 23307
+    },
+    "static/updater.js": {
+      "sha256": "5c5ebd9a1da2ff500634697aef5cec30b917390ad2f0e3f51e1c4ccfac07fafb",
+      "size": 48855
+    },
+    "static/v7_features.css": {
+      "sha256": "9831f07977f60916e7d7b6e6117c23f107ed7f3577508d25077e5e78b38937cb",
+      "size": 7903
+    },
+    "static/v7_features.js": {
+      "sha256": "cb241388ab0cd8edcd0deb2abc6a36db710cdd6cf3dc8ea86c24a735d6840832",
+      "size": 26954
+    },
+    "static/vip.js": {
+      "sha256": "ca23ccd17bb2a09b98d1006dab0c0becf9c6aca582ad10f0b91feeaafc4d0b94",
+      "size": 13497
+    },
+    "auto_clipping/__init__.py": {
+      "sha256": "74cfc8c847aae19fc36eb0aded29642a26405f9ad9813ab61a1ad8b19aa1cd95",
+      "size": 455
+    },
+    "auto_clipping/beta_auth.py": {
+      "sha256": "25eb73102888eb97be86aaa375e89a6058d989a7be4d1cf3518f0c696038d3f6",
+      "size": 5387
+    },
+    "auto_clipping/console.py": {
+      "sha256": "03fa471d8466618f3907685fa11d28c6fc94209adea3ee50e1779c63f3f0dd85",
+      "size": 4594
+    },
+    "auto_clipping/engine.py": {
+      "sha256": "4a57a9f1b358887e04d2a6e46800949f17ae165a0a5f5ca373e596dd4620fe66",
+      "size": 32361
+    },
+    "auto_clipping/storage.py": {
+      "sha256": "e149839b46404d408f3a55770edb754613c6e035957bae2d5218c226a2a7db36",
+      "size": 17985
+    }
+  }
+}

@@ -499,7 +499,10 @@
           return;
         }
         box.innerHTML = `
-          <div style="color:#fbbf24;font-weight:800;margin-bottom:8px;">Found ${d.issue_count} issue(s) across ${d.checked_count} files</div>
+          <div style="color:#fbbf24;font-weight:800;margin-bottom:6px;">Found ${d.issue_count} issue(s) across ${d.checked_count} files</div>
+          <div style="font-size:0.72rem;color:#a1a1aa;margin-bottom:8px;">
+            <strong>STALE</strong> = older version/size · <strong>CORRUPTED</strong> = checksum mismatch · <strong>MISSING</strong> = file not found
+          </div>
           <div class="v7-audit-list">
             ${d.issues.map((it) => `
               <div class="v7-audit-item">
@@ -513,13 +516,13 @@
         `;
         box.querySelector('#v7RepairRunBtn')?.addEventListener('click', async () => {
           const st = box.querySelector('#v7RepairStatus');
-          st.textContent = 'Verifying and repairing from GitHub release…';
+          st.textContent = 'Verifying and repairing from v7.0.0 release branch…';
           const rr = await fetch('/api/updater/master-repair', {
             method: 'POST',
             headers: apiHeaders(),
             body: JSON.stringify({
               paths: d.issues.map((x) => x.path),
-              source_base_url: 'https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/main',
+              source_base_url: 'https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/v7.0.0',
             }),
           });
           const rd = await rr.json();

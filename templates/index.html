@@ -2428,15 +2428,15 @@
               </div>
             </div>
 
-            <fieldset style="border:1px solid #27272a;border-radius:10px;padding:8px 12px;margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <fieldset style="border:1px solid #27272a;border-radius:10px;padding:10px 14px;margin:0;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
               <legend style="font-size:0.7rem;font-weight:700;color:#a1a1aa;letter-spacing:0.06em;padding:0 6px;">ANIMATION LOOK (9:16)</legend>
-              <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;color:#fafafa;cursor:pointer;">
-                <input type="radio" name="storyLookStyle" value="2d" style="accent-color:#fafafa;">
+              <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;color:#fafafa;cursor:pointer;">
+                <input type="radio" name="storyLookStyle" value="2d" checked style="accent-color:#fafafa;">
                 <span><strong>2D</strong> · Flat, static camera</span>
               </label>
-              <label style="display:inline-flex;align-items:center;gap:7px;font-size:0.82rem;color:#fafafa;cursor:pointer;">
-                <input type="radio" name="storyLookStyle" value="2.5d" checked style="accent-color:#fafafa;">
-                <span><strong>2.5D</strong> · Shading, parallax, depth blur</span>
+              <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.82rem;color:#fafafa;cursor:pointer;">
+                <input type="radio" name="storyLookStyle" value="2.5d" style="accent-color:#fafafa;">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><strong>2.5D</strong> <span style="font-size:0.6rem;font-weight:800;letter-spacing:0.06em;padding:1px 5px;border-radius:4px;background:#18181b;border:1px solid #3f3f46;color:#e4e4e7;">BETA</span> · Shading, parallax, depth blur</span>
               </label>
             </fieldset>
 
@@ -2580,8 +2580,8 @@
             <h3 style="margin:4px 0 4px;font-size:1rem;font-weight:700;color:#fafafa;">See What Animated Stories Look Like</h3>
             <p style="margin:0;font-size:0.82rem;color:#a1a1aa;">Click play to preview AI scene generation, Kokoro voice narration, and live word-highlighted captions.</p>
           </div>
-          <div style="width:180px;height:320px;border-radius:12px;overflow:hidden;border:1px solid #27272a;background:#000;flex-shrink:0;">
-            <video src="/static/story_example.mp4" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>
+          <div style="width:180px;height:320px;border-radius:12px;overflow:hidden;border:1px solid #27272a;background:#000;flex-shrink:0;position:relative;">
+            <video id="storyExampleVideo" src="/static/story_example.mp4" poster="/static/story_example_poster.jpg" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>
           </div>
         </div>
 
@@ -4272,7 +4272,7 @@
   <script src="{{ url_for('static', filename='gpu_selector.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='pro_editor.js', v='6.0.23.9') }}"></script>
   <script src="{{ url_for('static', filename='account_tokens.js', v='6.0.23.6') }}"></script>
-  <script src="{{ url_for('static', filename='sludge.js', v='6.0.30.1') }}"></script>
+  <script src="{{ url_for('static', filename='sludge.js', v='7.0.0') }}"></script>
   <script src="{{ url_for('static', filename='animated_stories.js', v='6.0.52') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='story_captions.css', v='1.0.0') }}">
   <script src="{{ url_for('static', filename='story_captions.js', v='1.0.0') }}"></script>
@@ -4280,7 +4280,7 @@
   <script src="{{ url_for('static', filename='projects_hub.js', v='1.0.0') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='ai_video_creation.css', v='2.0.0') }}">
   <script src="{{ url_for('static', filename='ai_video_creation.js', v='2.0.0') }}"></script>
-  <script src="{{ url_for('static', filename='vip.js', v='6.0.50') }}"></script>
+  <script src="{{ url_for('static', filename='vip.js', v='7.0.0') }}"></script>
   <script>
     if (window.location.search.includes('open_support=1') || window.location.hash.includes('support')) {
       window.addEventListener('load', () => setTimeout(() => window.showSupportModal && window.showSupportModal(), 0));

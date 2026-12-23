@@ -103,7 +103,7 @@
             mobileUpdBtn.textContent = `↓ ${updateState.latestVersion || 'Update'}`;
           }
           if (navVersionTag) {
-            navVersionTag.textContent = `New ${updateState.latestVersion || 'Update'}`;
+            navVersionTag.textContent = data.patch_available ? `Patch · ${updateState.latestVersion || 'New'}` : `Update · ${updateState.latestVersion || 'New'}`;
             navVersionTag.style.background = '#22c55e';
             navVersionTag.style.color = '#052e16';
             navVersionTag.style.fontWeight = '800';
@@ -113,6 +113,7 @@
             btn.innerHTML = '<span class="btn-update-icon">⚡</span> Update';
             btn.disabled = false;
           }
+          showUpdateMiniPopup(updateState);
           if (!silent) {
             openModalWithRelease(updateState);
           }
@@ -152,6 +153,69 @@
       }
     }
 
+    function showUpdateMiniPopup(info) {
+      try {
+        const ver = info.latestVersion || 'New';
+        if (sessionStorage.getItem('clipify_dismissed_update_ver') === ver) return;
+        let pop = document.getElementById('clipifyUpdateMiniPopup');
+        if (pop) pop.remove();
+
+        pop = document.createElement('div');
+        pop.id = 'clipifyUpdateMiniPopup';
+        pop.style.cssText = [
+          'position:fixed',
+          'right:22px',
+          'bottom:22px',
+          'z-index:2147483640',
+          'width:310px',
+          'max-width:calc(100vw - 32px)',
+          'background:#121215',
+          'border:1px solid #3f3f46',
+          'border-radius:14px',
+          'padding:14px 15px',
+          'box-shadow:0 18px 48px rgba(0,0,0,0.68)',
+          'color:#fafafa',
+          'font-family:inherit',
+          'display:flex',
+          'flex-direction:column',
+          'gap:10px'
+        ].join(';');
+
+        pop.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;font-size:0.83rem;font-weight:700;">
+              <span style="width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px #22c55e;flex-shrink:0;"></span>
+              <span>Update Available</span>
+              <span style="font-size:0.7rem;padding:2px 7px;border-radius:999px;background:#22c55e;color:#052e16;font-weight:800;">${escapeHtml(ver)}</span>
+            </div>
+            <button type="button" id="clipifyMiniUpdClose" aria-label="Close update notification"
+              style="background:transparent;border:1px solid #27272a;color:#a1a1aa;width:24px;height:24px;border-radius:7px;cursor:pointer;font-size:0.82rem;line-height:1;display:inline-flex;align-items:center;justify-content:center;">✕</button>
+          </div>
+          <div style="font-size:0.77rem;color:#a1a1aa;line-height:1.4;">
+            A new Clipify AI update or patch is ready to install.
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" id="clipifyMiniUpdNow"
+              style="flex:1;height:32px;border-radius:8px;border:1px solid #fafafa;background:#fafafa;color:#09090b;font-size:0.77rem;font-weight:700;cursor:pointer;">Update Now</button>
+            <button type="button" id="clipifyMiniUpdLater"
+              style="height:32px;padding:0 12px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#d4d4d8;font-size:0.76rem;font-weight:600;cursor:pointer;">Dismiss</button>
+          </div>
+        `;
+        document.body.appendChild(pop);
+
+        const dismiss = () => {
+          try { sessionStorage.setItem('clipify_dismissed_update_ver', ver); } catch (_) {}
+          pop.remove();
+        };
+        document.getElementById('clipifyMiniUpdClose')?.addEventListener('click', dismiss);
+        document.getElementById('clipifyMiniUpdLater')?.addEventListener('click', dismiss);
+        document.getElementById('clipifyMiniUpdNow')?.addEventListener('click', () => {
+          pop.remove();
+          openModalWithRelease(info);
+        });
+      } catch (_) {}
+    }
+
     function openModalWithRelease(info) {
       if (!modal) return;
       ensureModalAsciiBackground();
@@ -172,7 +236,7 @@
           <p style="margin:8px 0 12px;font-size:12px;color:#cbd5e1;line-height:1.5;">
             Press <b>Update Now</b> to update in-place without running the 330MB installer. Your clips, jobs, and AI models are completely preserved.
           </p>
-          ${info.notes ? `<pre style="font-family:inherit;font-size:11px;color:#94a3b8;max-height:120px;overflow-y:auto;background:rgba(0,0,0,0.35);padding:10px;border-radius:8px;white-space:pre-wrap;border:1px solid rgba(255,255,255,0.06);">${escapeHtml(info.notes)}</pre>` : ''}
+          ${info.notes ? `<pre style="font-family:inherit;font-size:11.5px;color:#cbd5e1;max-height:280px;overflow-y:auto;background:rgba(0,0,0,0.42);padding:12px;border-radius:10px;white-space:pre-wrap;line-height:1.5;border:1px solid rgba(255,255,255,0.08);">${escapeHtml(info.notes)}</pre>` : ''}
         `;
       }
     }
@@ -230,6 +294,8 @@
       // Immediately hide modal and trigger updating takeover sub-window
       stopModalAsciiBackground();
       if (modal) modal.style.display = 'none';
+      window._clipifyApplyDone = false;
+      window._clipifyOldPid = null;
       triggerRestartTakeover('Applying core updates & rebooting local engine…');
 
       try {
@@ -238,6 +304,8 @@
         if (!res.ok || !data.ok) {
           throw new Error(data.error || 'Update failed');
         }
+        window._clipifyOldPid = data.boot_pid || null;
+        window._clipifyApplyDone = true;
         addConsoleLog('[Patch] Synchronized code & refreshed assets successfully.', 'success');
       } catch (err) {
         addConsoleLog(`[Error] Update failed: ${err.message}`, 'error');
@@ -375,23 +443,37 @@
         updateProg(75, 'Rebooting local AI engine...');
       }, 700);
 
+      // Wait briefly before polling so we don't latch onto the pre-restart process
       let startTime = Date.now();
+      let applyDoneAt = 0;
       let serverWentDown = false;
       let pingCount = 0;
-      let initialPid = null;
+      let initialPid = window._clipifyOldPid || null;
+      let consecutiveOk = 0;
       let inFlight = false;
 
       const pollInterval = setInterval(async () => {
+        if (!window._clipifyApplyDone) {
+          const elWait = Math.floor((Date.now() - startTime) / 1000);
+          if (statusLabel) statusLabel.textContent = `Downloading & applying update… (${elWait}s)`;
+          return;
+        }
+        if (!applyDoneAt) {
+          applyDoneAt = Date.now();
+        }
+        const sinceApplyMs = Date.now() - applyDoneAt;
+        if (sinceApplyMs < 1200) return;
         if (inFlight) return;
         inFlight = true;
         pingCount++;
         const elapsedSec = Math.floor((Date.now() - startTime) / 1000);
+        const sinceApplySec = Math.floor(sinceApplyMs / 1000);
 
         if (statusLabel) {
           statusLabel.textContent = `Rebooting local AI engine… (${elapsedSec}s)`;
         }
 
-        if (pingCount === 2) {
+        if (pingCount === 1) {
           addConsoleLog(`[Ping] Waiting for port 5000 to rebind...`, 'info');
         } else if (pingCount % 4 === 0 && !serverWentDown) {
           addConsoleLog(`[Sync] Probing http://127.0.0.1:5000/api/health (${elapsedSec}s)...`, 'info');
@@ -407,6 +489,10 @@
         if (elapsedSec >= 6 && pingCount === 14) {
           addConsoleLog(`[Wait] Please keep waiting — applying changes & waiting for Clipify AI to come back online…`, 'info');
         }
+        if (sinceApplySec >= 40 && !window._clipifyRestartTimeoutNoted) {
+          window._clipifyRestartTimeoutNoted = true;
+          addConsoleLog(`[Warn] Restart is taking longer than expected (${elapsedSec}s). Click "Retry / Reload" or relaunch Clipify AI if needed.`, 'error');
+        }
         if (waitNote && elapsedSec >= 5) {
           waitNote.textContent = `Please keep waiting (${elapsedSec}s) — applying changes, page will reload automatically…`;
         }
@@ -414,42 +500,48 @@
         const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ac ? setTimeout(() => ac.abort(), 1500) : null;
         try {
-          const res = await fetch('/api/health?t=' + Date.now(), {
+          const res = await fetch('/api/health?fast=1&t=' + Date.now(), {
             cache: 'no-store',
             signal: ac ? ac.signal : undefined
           });
           if (res.ok) {
             let data = null;
             try { data = await res.json(); } catch (_) {}
-            if (initialPid === null && data && data.pid && elapsedSec < 2) {
+            const refPid = window._clipifyOldPid || initialPid;
+            if (initialPid === null && data && data.pid) {
               initialPid = data.pid;
             }
-            const pidChanged = Boolean(initialPid && data && data.pid && data.pid !== initialPid);
-            if (serverWentDown || pidChanged || elapsedSec >= 6) {
-              clearInterval(pollInterval);
-              updateProg(100, 'Update Complete!');
-              if (consoleBadge) {
-                consoleBadge.textContent = 'ONLINE';
-                consoleBadge.style.background = 'rgba(34, 197, 94, 0.25)';
+            const pidChanged = Boolean(refPid && data && data.pid && data.pid !== refPid);
+            if (serverWentDown || pidChanged || sinceApplySec >= 6) {
+              consecutiveOk++;
+              if (consecutiveOk >= 2) {
+                clearInterval(pollInterval);
+                updateProg(100, 'Update Complete!');
+                if (consoleBadge) {
+                  consoleBadge.textContent = 'ONLINE';
+                  consoleBadge.style.background = 'rgba(34, 197, 94, 0.25)';
+                }
+                addConsoleLog('[✓] Health check passed (200 OK)! Engine online.', 'success');
+                addConsoleLog('[Done] Reloading Clipify AI workspace...', 'success');
+                if (statusLabel) statusLabel.textContent = '✓ RESTART COMPLETE — RELOADING…';
+                setTimeout(() => {
+                  window.location.reload();
+                }, 400);
               }
-              addConsoleLog('[✓] Health check passed (200 OK)! Engine online.', 'success');
-              addConsoleLog('[Done] Reloading Clipify AI workspace...', 'success');
-              if (statusLabel) statusLabel.textContent = '✓ RESTART COMPLETE — RELOADING…';
-              setTimeout(() => {
-                window.location.reload();
-              }, 350);
             }
           } else {
+            consecutiveOk = 0;
             serverWentDown = true;
           }
         } catch (err) {
           // Expected while server shuts down and rebinds
+          consecutiveOk = 0;
           serverWentDown = true;
         } finally {
           if (timer) clearTimeout(timer);
           inFlight = false;
         }
-      }, 450);
+      }, 500);
     }
 
     let modalAsciiCtrl = null;

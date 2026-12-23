@@ -7463,7 +7463,7 @@ def cache_clear():
         "message": f"Successfully cleared {formatted} of disk space ({yt_deleted} YouTube video(s) and {cache_deleted} cache file(s) removed)."
     })
 
-APP_VERSION = "v6.0.30"
+APP_VERSION = "v7.0.0"
 try:
     _v_file = ROOT / "version.json"
     if _v_file.exists():
@@ -7617,7 +7617,7 @@ def updater_check():
                 result["release_name"] = rel.get("name") or latest_tag
                 result["release_url"] = rel.get("html_url") or result["release_url"]
                 result["published_at"] = rel.get("published_at", "")
-                result["body"] = (rel.get("body") or "")[:500]
+                result["body"] = (rel.get("body") or "")
 
                 def _ver_tuple(v_str: str) -> tuple[int, ...]:
                     nums = [int(x) for x in re.findall(r"\d+", str(v_str or ""))[:4]]

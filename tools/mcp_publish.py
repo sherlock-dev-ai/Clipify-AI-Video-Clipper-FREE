@@ -531,10 +531,101 @@ def verify_twitch_account() -> Dict[str, Any]:
         return {"ok": False, "connected": False, "error": str(exc)}
 
 
+def build_tiktok_auth_url(redirect_uri: str, state: str = "clipify_tt") -> Dict[str, Any]:
+    creds = load_credentials().get("tiktok", {})
+    client_key = (creds.get("client_key") or os.getenv("TIKTOK_CLIENT_KEY", "")).strip()
+    if not client_key:
+        return {"ok": False, "error": "TikTok Client Key is required first."}
+    params = {
+        "client_key": client_key,
+        "scope": "user.info.basic,video.upload,video.publish",
+        "response_type": "code",
+        "redirect_uri": redirect_uri,
+        "state": state,
+    }
+    return {
+        "ok": True,
+        "auth_url": f"https://www.tiktok.com/v2/auth/authorize/?{urllib.parse.urlencode(params)}",
+    }
+
+
+def exchange_tiktok_code(code: str, redirect_uri: str) -> Dict[str, Any]:
+    creds = load_credentials()
+    tt = creds.setdefault("tiktok", {})
+    client_key = (tt.get("client_key") or os.getenv("TIKTOK_CLIENT_KEY", "")).strip()
+    client_secret = (tt.get("client_secret") or os.getenv("TIKTOK_CLIENT_SECRET", "")).strip()
+    if not client_key or not client_secret:
+        return {"ok": False, "error": "TikTok Client Key and Client Secret are required."}
+    body = urllib.parse.urlencode({
+        "client_key": client_key,
+        "client_secret": client_secret,
+        "code": code,
+        "grant_type": "authorization_code",
+        "redirect_uri": redirect_uri,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://open.tiktokapis.com/v2/oauth/token/",
+        data=body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if not data.get("access_token"):
+            err_msg = data.get("error_description") or data.get("error") or "No access token returned by TikTok."
+            return {"ok": False, "error": err_msg}
+        tt["access_token"] = data["access_token"]
+        if data.get("refresh_token"):
+            tt["refresh_token"] = data["refresh_token"]
+        if data.get("open_id"):
+            tt["open_id"] = data["open_id"]
+        if data.get("expires_in"):
+            tt["expires_at"] = int(time.time()) + int(data["expires_in"])
+        tt["enabled"] = True
+        save_credentials(creds)
+        ver = verify_tiktok_account()
+        return {"ok": True, "account_name": ver.get("account_name", "TikTok Connected")}
+    except urllib.error.HTTPError as exc:
+        return {"ok": False, "error": _parse_http_error(exc)}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def verify_tiktok_account() -> Dict[str, Any]:
+    creds = load_credentials()
+    tt = creds.get("tiktok", {})
+    token = (tt.get("access_token") or "").strip()
+    if not token:
+        return {"ok": False, "connected": False, "error": "TikTok account is not connected yet."}
+    req = urllib.request.Request(
+        "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        user = (data.get("data") or {}).get("user") or {}
+        if not user:
+            err = (data.get("error") or {}).get("message") or "No TikTok user info returned for token."
+            return {"ok": False, "connected": False, "error": err}
+        display = user.get("display_name") or user.get("username") or "TikTok User"
+        tt["display_name"] = display
+        if user.get("open_id"):
+            tt["open_id"] = user["open_id"]
+        tt["enabled"] = True
+        save_credentials(creds)
+        return {"ok": True, "connected": True, "account_name": display, "open_id": tt.get("open_id", "")}
+    except urllib.error.HTTPError as exc:
+        return {"ok": False, "connected": False, "error": _parse_http_error(exc)}
+    except Exception as exc:
+        return {"ok": False, "connected": False, "error": str(exc)}
+
+
 def save_oauth_credentials(platform: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Save OAuth client credentials (or direct token) safely without exposing secrets in responses."""
     plat = platform.lower().strip()
-    if plat not in ("youtube", "instagram", "twitch"):
+    if plat not in ("youtube", "instagram", "twitch", "tiktok"):
         return {"ok": False, "error": f"Unsupported platform: {plat}"}
     creds = load_credentials()
     entry = creds.setdefault(plat, {})
@@ -587,6 +678,25 @@ def save_oauth_credentials(platform: str, payload: Dict[str, Any]) -> Dict[str, 
             entry["display_name"] = uname
         if not ((entry.get("client_id") and entry.get("client_secret")) or entry.get("access_token")):
             return {"ok": False, "error": "Provide Twitch Client ID + Client Secret (or Access Token)."}
+    elif plat == "tiktok":
+        ckey = str(payload.get("client_key") or payload.get("client_id") or "").strip()
+        csec = str(payload.get("client_secret", "")).strip()
+        tok = str(payload.get("access_token", "")).strip()
+        oid = str(payload.get("open_id", "")).strip()
+        rtok = str(payload.get("refresh_token", "")).strip()
+        if ckey:
+            entry["client_key"] = ckey
+        if csec:
+            entry["client_secret"] = csec
+        if tok:
+            entry["access_token"] = tok
+            entry["enabled"] = True
+        if oid:
+            entry["open_id"] = oid
+        if rtok:
+            entry["refresh_token"] = rtok
+        if not ((entry.get("client_key") and entry.get("client_secret")) or entry.get("access_token")):
+            return {"ok": False, "error": "Provide TikTok Client Key + Client Secret (or Access Token)."}
 
     save_credentials(creds)
     if entry.get("access_token") and plat == "twitch" and entry.get("client_id"):
@@ -595,6 +705,8 @@ def save_oauth_credentials(platform: str, payload: Dict[str, Any]) -> Dict[str, 
         verify_instagram_account()
     elif entry.get("access_token") and plat == "youtube":
         verify_youtube_account()
+    elif entry.get("access_token") and plat == "tiktok":
+        verify_tiktok_account()
     accounts = list_social_accounts()
     return {"ok": True, "platform": plat, "account": accounts.get(plat, {})}
 

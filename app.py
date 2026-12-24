@@ -5958,7 +5958,7 @@ def _resolve_publish_video(job_id: str, filename: str, title: str = "") -> tuple
 
 @app.get("/api/publish/oauth/<platform>/start")
 def oauth_start(platform: str):
-    from tools.mcp_publish import build_youtube_auth_url, build_instagram_auth_url, build_twitch_auth_url
+    from tools.mcp_publish import build_youtube_auth_url, build_instagram_auth_url, build_twitch_auth_url, build_tiktok_auth_url
     plat = platform.lower().strip()
     callback = f"{request.host_url.rstrip('/')}/api/publish/oauth/{plat}/callback"
     if plat == "youtube":
@@ -5967,12 +5967,14 @@ def oauth_start(platform: str):
         return jsonify(build_instagram_auth_url(callback))
     if plat == "twitch":
         return jsonify(build_twitch_auth_url(callback))
+    if plat == "tiktok":
+        return jsonify(build_tiktok_auth_url(callback))
     return jsonify({"ok": False, "error": f"OAuth not supported for {plat}"}), 400
 
 
 @app.get("/api/publish/oauth/<platform>/callback")
 def oauth_callback(platform: str):
-    from tools.mcp_publish import exchange_youtube_code, exchange_instagram_code, exchange_twitch_code
+    from tools.mcp_publish import exchange_youtube_code, exchange_instagram_code, exchange_twitch_code, exchange_tiktok_code
     plat = platform.lower().strip()
     code = request.args.get("code", "").strip()
     err = request.args.get("error_description") or request.args.get("error") or ""
@@ -5983,6 +5985,8 @@ def oauth_callback(platform: str):
         res = exchange_youtube_code(code, callback)
     elif plat == "twitch":
         res = exchange_twitch_code(code, callback)
+    elif plat == "tiktok":
+        res = exchange_tiktok_code(code, callback)
     else:
         res = exchange_instagram_code(code, callback)
     if not res.get("ok"):
@@ -5992,7 +5996,7 @@ def oauth_callback(platform: str):
 
 @app.post("/api/publish/oauth/<platform>/verify")
 def oauth_verify(platform: str):
-    from tools.mcp_publish import verify_youtube_account, verify_instagram_account, verify_twitch_account
+    from tools.mcp_publish import verify_youtube_account, verify_instagram_account, verify_twitch_account, verify_tiktok_account
     plat = platform.lower().strip()
     if plat == "youtube":
         return jsonify(verify_youtube_account())
@@ -6000,6 +6004,8 @@ def oauth_verify(platform: str):
         return jsonify(verify_instagram_account())
     if plat == "twitch":
         return jsonify(verify_twitch_account())
+    if plat == "tiktok":
+        return jsonify(verify_tiktok_account())
     return jsonify({"ok": False, "error": f"Unsupported platform: {plat}"}), 400
 
 

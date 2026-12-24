@@ -61,9 +61,9 @@
     welcomeDiv.innerHTML = `
       <div class="clippy-msg-bubble clippy-welcome-bubble">
         <p class="clippy-welcome-title"><strong>Hey! I'm your Clipify AI assistant.</strong></p>
-        <p class="clippy-welcome-desc">Ask me anything about Clipify AI v6.0.15 — Pro Video Editor &amp; Visual Cropper, Multi-Color Caption Styles &amp; Fonts, Unified Create Studio, Instant 9:16 Clipping, Trending, Live Studio, or Narration Studio.</p>
+        <p class="clippy-welcome-desc">Ask me anything about Clipify AI v7.0.0 — Pro Video Editor &amp; Visual Cropper, Multi-Color Caption Styles &amp; Fonts, Unified Create Studio, Instant 9:16 Clipping, Trending, Live Studio, or Narration Studio.</p>
         <div class="clippy-chips">
-          <button class="clippy-chip" data-prompt="What's new in v6.0.15?">✨ What's New</button>
+          <button class="clippy-chip" data-prompt="What's new in v7.0.0?">What's New</button>
           <button class="clippy-chip" data-prompt="How do I use the Pro Video Editor?">🎬 Pro Video Editor</button>
           <button class="clippy-chip" data-prompt="How do I change caption font and multi-color styles?">🎨 Caption Styles</button>
           <button class="clippy-chip" data-prompt="How does Instant Clipping work?">⚡ Instant 9:16 Shorts</button>
@@ -101,6 +101,11 @@
         <span class="clippy-help-side-text" id="clippyHelpSideText">NEED HELP?</span>
       </button>
 
+      <!-- Vertical Sideways "APP GUIDE" Tab Directly Below Help Tab -->
+      <button id="clipifyGuideSideBtn" class="clipify-guide-side-btn" title="Start Interactive App Guide Tour for Current Page" aria-label="Start App Guide Tour" type="button">
+        <span class="clipify-guide-side-text">APP GUIDE</span>
+      </button>
+
       <!-- Help & Discord Sidebar Backdrop + Animated Drawer -->
       <div id="clippyHelpBackdrop" class="clippy-help-backdrop"></div>
       <aside id="clippyHelpDrawer" class="clippy-help-drawer" role="dialog" aria-modal="true" aria-label="Clipify Clipping Discord Support" aria-hidden="true">
@@ -113,7 +118,7 @@
           <span class="clippy-help-kicker">OFFICIAL DISCORD SERVER</span>
           <h2 class="clippy-help-server-name">Clipify Clipping</h2>
           <p class="clippy-help-desc">Need help, found a bug, or want creator presets &amp; live support? Join our official Discord community.</p>
-          <a href="https://discord.gg/5ZBsasgryX" target="_blank" rel="noopener noreferrer" class="clippy-help-join-btn">
+          <a href="https://discord.gg/rtzXTuC42R" id="clippyHelpJoinDiscordLink" target="_blank" rel="noopener noreferrer" class="clippy-help-join-btn">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
               <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
             </svg>
@@ -433,6 +438,126 @@
         helpAnimId = null;
       }
     }
+
+    // Clipify-themed Discord Join Modal (Open Discord App + Copy Invite Link + Browser fallback)
+    window.openClipifyDiscordModal = function (inviteUrl) {
+      const url = inviteUrl || 'https://discord.gg/rtzXTuC42R';
+      let modal = document.getElementById('clipifyDiscordModalOverlay');
+      if (modal) modal.remove();
+
+      modal = document.createElement('div');
+      modal.id = 'clipifyDiscordModalOverlay';
+      modal.style.cssText = [
+        'position:fixed', 'inset:0', 'z-index:2147483645',
+        'background:rgba(0,0,0,0.72)', 'backdrop-filter:blur(10px)',
+        'display:flex', 'align-items:center', 'justify-content:center', 'padding:16px'
+      ].join(';');
+
+      modal.innerHTML = `
+        <div role="dialog" aria-modal="true" style="width:100%;max-width:420px;background:#121215;border:1px solid #27272a;border-radius:16px;padding:22px;box-shadow:0 24px 64px rgba(0,0,0,0.78);color:#fafafa;font-family:inherit;display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div style="width:36px;height:36px;border-radius:10px;background:#18181b;border:1px solid #27272a;display:flex;align-items:center;justify-content:center;color:#fafafa;">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028z"/></svg>
+              </div>
+              <div>
+                <div style="font-size:0.96rem;font-weight:800;letter-spacing:-0.01em;">Join Clipify AI Discord</div>
+                <div style="font-size:0.74rem;color:#a1a1aa;">Beta access codes, live support &amp; updates</div>
+              </div>
+            </div>
+            <button type="button" id="clipifyDiscordModalClose" aria-label="Close" style="background:#18181b;border:1px solid #27272a;color:#a1a1aa;width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:0.85rem;">✕</button>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:#09090b;border:1px solid #27272a;">
+            <code id="clipifyDiscordInviteText" style="flex:1;font-size:0.8rem;color:#e4e4e7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${url}</code>
+            <button type="button" id="clipifyDiscordCopyBtn" style="padding:6px 12px;border-radius:7px;background:#18181b;border:1px solid #3f3f46;color:#fafafa;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;">Copy Invite Link</button>
+          </div>
+
+          <div id="clipifyDiscordModalStatus" style="display:none;font-size:0.75rem;color:#a1a1aa;"></div>
+
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" id="clipifyDiscordOpenAppBtn" style="flex:1;height:38px;border-radius:10px;border:1px solid #fafafa;background:#fafafa;color:#09090b;font-size:0.82rem;font-weight:700;cursor:pointer;">Open Discord App</button>
+            <a id="clipifyDiscordBrowserLink" href="${url}" target="_blank" rel="noopener noreferrer" style="height:38px;padding:0 14px;border-radius:10px;border:1px solid #27272a;background:#18181b;color:#e4e4e7;font-size:0.78rem;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;">Browser ↗</a>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+      const close = () => modal.remove();
+      modal.addEventListener('click', (ev) => { if (ev.target === modal) close(); });
+      document.getElementById('clipifyDiscordModalClose')?.addEventListener('click', close);
+
+      const copyBtn = document.getElementById('clipifyDiscordCopyBtn');
+      const statusEl = document.getElementById('clipifyDiscordModalStatus');
+      copyBtn?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          copyBtn.textContent = 'Copied ✓';
+          if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = '#4ade80';
+            statusEl.textContent = 'Invite link copied! Paste it in Discord (Add a Server → Join a Server).';
+          }
+          setTimeout(() => { copyBtn.textContent = 'Copy Invite Link'; }, 2000);
+        } catch (_) {}
+      });
+
+      const appBtn = document.getElementById('clipifyDiscordOpenAppBtn');
+      appBtn?.addEventListener('click', async () => {
+        appBtn.textContent = 'Opening Discord...';
+        try {
+          const r = await fetch('/api/discord/open', { method: 'POST' });
+          const d = await r.json();
+          if (d.launched === 'app') {
+            appBtn.textContent = 'Opened Discord App ✓';
+            if (statusEl) {
+              statusEl.style.display = 'block';
+              statusEl.style.color = '#4ade80';
+              statusEl.textContent = 'Sent invite to Discord desktop app. Or use Copy Invite Link above.';
+            }
+          } else {
+            appBtn.textContent = 'Open Discord App';
+            if (statusEl) {
+              statusEl.style.display = 'block';
+              statusEl.style.color = '#fbbf24';
+              statusEl.textContent = 'Discord app not detected — use Copy Invite Link or Browser ↗.';
+            }
+          }
+        } catch (_) {
+          appBtn.textContent = 'Open Discord App';
+        }
+      });
+    };
+
+    // Intercept all in-app Discord buttons/links to show the themed Discord Join Modal
+    document.addEventListener('click', (e) => {
+      const link = e.target?.closest?.('a.sidebar-discord, a.discord-watermark, #clippyHelpJoinDiscordLink');
+      if (!link) return;
+      e.preventDefault();
+      window.openClipifyDiscordModal(link.getAttribute('href') || 'https://discord.gg/rtzXTuC42R');
+    });
+
+    // ── Direct Black & White Interactive Tour Launcher on "APP GUIDE" Tab ──
+    function detectCurrentGuidePage() {
+      const path = (window.location.pathname || '').toLowerCase();
+      if (path.includes('narrate')) return 'narrate';
+      if (path.includes('live')) return 'live';
+      const visible = document.querySelector('.page-section.visible');
+      if (visible && visible.id) return visible.id;
+      const activeNav = document.querySelector('.sidebar nav a[data-nav].active')?.dataset?.nav;
+      if (activeNav) return activeNav;
+      const hash = (window.location.hash || '').replace('#', '').split('?')[0].toLowerCase();
+      return hash || 'create';
+    }
+
+    const guideBtn = document.getElementById('clipifyGuideSideBtn');
+    guideBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      const ctx = detectCurrentGuidePage();
+      if (typeof window.startClipifyTour === 'function') {
+        window.startClipifyTour(ctx);
+      }
+    });
 
     if (helpBtn) helpBtn.addEventListener('click', openHelpDrawer);
     if (helpClose) helpClose.addEventListener('click', closeHelpDrawer);

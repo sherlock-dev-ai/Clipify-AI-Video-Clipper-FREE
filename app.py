@@ -7481,7 +7481,7 @@ def _sync_windows_uninstall_registry(version_str: str | None = None) -> None:
         return
     try:
         import winreg
-        ver_clean = (version_str or APP_VERSION).lstrip("v").strip() or "6.0.13"
+        ver_clean = (version_str or APP_VERSION).lstrip("v").strip() or "7.0.0"
         uninstall_script = ROOT / "uninstall_app.py"
         if not uninstall_script.is_file():
             return
@@ -9761,7 +9761,7 @@ def support_stargazers():
     now = time.time()
     if not force and _STARGAZERS_CACHE["total_count"] > 0 and (now - _STARGAZERS_CACHE["ts"] < 300):
         return jsonify({"ok": True, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
-    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "ClipifyAI/6.0.23"}
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "ClipifyAI/7.0.0"}
     total_count = 0
     items = []
     try:

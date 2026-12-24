@@ -4,8 +4,8 @@
   "file_count": 113,
   "files": {
     "app.py": {
-      "sha256": "ddff3e0a7009141016f54f8ade22c8a5521fdec90fd5882538d99ec5d638fadb",
-      "size": 485056
+      "sha256": "90422ac98bdafbd391e6392583a6e33c103501b729994b9070b3be2b3a8951f9",
+      "size": 485054
     },
     "main.py": {
       "sha256": "7b16abe12cc856070ffbc319e0fcec4ec988d97036af1a454fb632c19890a0f0",
@@ -48,16 +48,16 @@
       "size": 10205
     },
     "templates/index.html": {
-      "sha256": "65108e4d885d57ef64f3d5304638a4b48544f1ffda988ee08bdba73ea50715c3",
-      "size": 294920
+      "sha256": "ae79cb5d25be78710dd8e0a66ae3d32decb6fd44fbe0de111c649e007afcdc17",
+      "size": 294911
     },
     "templates/live.html": {
-      "sha256": "5993575f315eddad3342319a87c32ad8407db4cac2f108712235514abf190f3b",
-      "size": 63154
+      "sha256": "bd0e2d48dbaf6c6cd8a11aeffdd5a22bb22b7aedcb410f9fd0513f724b760501",
+      "size": 63153
     },
     "templates/narrate.html": {
-      "sha256": "35daed85cf72d02e94740ebc79c9674bdd5e63901cc3ff468227e03d249b670a",
-      "size": 32958
+      "sha256": "5644a29e185eb8663f4da32bf5daf23030b37037392d3042e0e55580a62bb353",
+      "size": 32957
     },
     "templates/uninstall.html": {
       "sha256": "985ac45174eaec4f6a4d40896c068515c38f698fc01df5a08e5a0f6c24ac3b43",
@@ -420,8 +420,8 @@
       "size": 23307
     },
     "static/updater.js": {
-      "sha256": "78ca96b526d0861729933c160c6e512c34acedb9efad2e6fc20b505aa9196bd0",
-      "size": 48874
+      "sha256": "984be48a4d3550f49d0ee4e46468a3884a9a711554d2b4dcd3f828e7865c4e1a",
+      "size": 48869
     },
     "static/v7_features.css": {
       "sha256": "ac4d9d44bb6a3f1f2c1ecbb8032d4b7bc32669e620f1f3fa788e8d9fc237babb",

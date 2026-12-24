@@ -682,9 +682,9 @@
           prompt = (b.message || "").toLowerCase();
         } catch (_) { }
 
-        let reply = "I'm here to help you create viral Shorts in Clipify AI v6.0.50! You can use the **Pro Video Editor**, pick from **6 Thick Viral Fonts & 8 Multi-Color Caption Styles**, clip from **Trending**, generate **Sludge Clips**, or import YouTube/local videos.";
-        if (prompt.includes("new") || prompt.includes("6.0.50") || prompt.includes("6.0.15") || prompt.includes("latest") || prompt.includes("feature")) {
-          reply = "**What's New in Clipify AI v6.0.50:**\n1. **Pro Video Editor & Visual Cropper**: Smooth touch crop, timeline trim/split, Aspect Ratios (9:16, 16:9, 1:1, 4:5), Rotate/Flip, Filters & Captions.\n2. **Instant Clipping Live Caption Preview**: 6 thick viral fonts (`Montserrat Extra Bold`, `Anton`, `Bebas Neue`, `Poppins Black`, `Archivo Black`, `Bangers`) with spoken-word color highlights, language selector & Face-Lock Follow.\n3. **Sludge Clips + Quick Preset**: Built-in instant gameplay preset plus 1-hour YouTube download & live `%` progress.";
+        let reply = "I'm here to help you create viral Shorts in Clipify AI v7.0.0! You can use the **Pro Video Editor**, pick from **6 Thick Viral Fonts & 8 Multi-Color Caption Styles**, clip from **Trending**, generate **Sludge Clips**, or import YouTube/local videos.";
+        if (prompt.includes("new") || prompt.includes("7.0.0") || prompt.includes("6.0.15") || prompt.includes("latest") || prompt.includes("feature")) {
+          reply = "**What's New in Clipify AI v7.0.0:**\n1. **Pro Video Editor & Visual Cropper**: Smooth touch crop, timeline trim/split, Aspect Ratios (9:16, 16:9, 1:1, 4:5), Rotate/Flip, Filters & Captions.\n2. **Instant Clipping Live Caption Preview**: 6 thick viral fonts (`Montserrat Extra Bold`, `Anton`, `Bebas Neue`, `Poppins Black`, `Archivo Black`, `Bangers`) with spoken-word color highlights, language selector & Face-Lock Follow.\n3. **Sludge Clips + Quick Preset**: Built-in instant gameplay preset plus 1-hour YouTube download & live `%` progress.";
         } else if (prompt.includes("pro") || prompt.includes("editor") || prompt.includes("crop") || prompt.includes("filter") || prompt.includes("trim") || prompt.includes("split")) {
           reply = "[NAVIGATE:beta]\nI've opened the **Pro Video Editor & Visual Cropper**! You can upload/import a video, trim or split segments, apply Visual Crop or aspect ratios (9:16, 16:9, 1:1, 4:5), rotate/flip, add filters (Vivid, B&W, Warm, Cool, Cinema), and export directly to your Gallery.";
         } else if (prompt.includes("font") || prompt.includes("style") || prompt.includes("color") || prompt.includes("multi-color")) {
@@ -696,7 +696,7 @@
         } else if (prompt.includes("trend")) {
           reply = "[NAVIGATE:trending]\nIn **Trending**, browse live streams and viral gameplay across YouTube, Twitch, and Kick, then tap **Clip This** to import directly into Create Studio!";
         } else if (prompt.includes("huh") || prompt.includes("what")) {
-          reply = "I'm your Clipify AI v6.0.50 assistant! Pick a video from your gallery, choose one from Trending, or paste a YouTube URL to generate a 9:16 Short or edit in Pro Video Editor.";
+          reply = "I'm your Clipify AI v7.0.0 assistant! Pick a video from your gallery, choose one from Trending, or paste a YouTube URL to generate a 9:16 Short or edit in Pro Video Editor.";
         }
 
         return new Response(JSON.stringify({

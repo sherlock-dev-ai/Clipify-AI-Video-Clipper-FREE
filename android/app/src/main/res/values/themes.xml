@@ -1,8 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base Application Theme: Dark Creator Studio -->
     <style name="Theme.ClipifyAI" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:statusBarColor">@color/clipify_bg</item>
-        <item name="android:navigationBarColor">@color/clipify_bg_secondary</item>
         <item name="android:windowBackground">@color/clipify_bg</item>
 
         <item name="colorPrimary">@color/clipify_brand</item>

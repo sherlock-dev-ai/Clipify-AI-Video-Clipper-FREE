@@ -38,12 +38,14 @@ QA Branch: `final-qa-7.0.0` (tag `pre-final-qa-7.0.0` at `c9618718`)
 - [x] Documented external stale IDE temp Gradle init script (`D-04`, outside repo — clean via IDE `Java: Clean Java Language Server Workspace`)
 
 ## Final v7.0.0 Release Artifacts & GitHub Gate
+- [x] Play Console 16 KB page-size alignment fixed (`AGP 8.5.2`, `vosk-android:0.3.75`, `jna:5.17.0@aar`, `PAGE_ALIGNMENT_16K`, `zipalign -c -P 16 -v 4` exit `0`, all 64-bit `.so` `0x4000`)
+- [x] Edge-to-edge `enableEdgeToEdge()` enabled (`activity-ktx:1.9.3`), deprecated `statusBarColor`/`navigationBarColor` removed (`0` left), USB smoke test passed (`249 ms` cold start, `0` logcat errors)
 - [x] Built Windows `Clipify.AI.Setup.7.0.0.exe` (`355,448,723` B, SHA-256 `F94C11A9618A77AAF0FFAA22A4B14C7DFA03EAF19A5BDB75410F5A99EFA16141`)
-- [x] Built signed Android `Clipify.AI.v7.0.0.apk` (`code 26`, `96,626,347` B, SHA-256 `8C94AB628F5B3058B15E91690095068336DB94488AA5F1346D95C9668EB452D0`) & installed via `adb install -r`
-- [x] Built signed Android `Clipify.AI.v7.0.0.aab` (`code 26`, `65,359,589` B, SHA-256 `B13FBCDB92633DE9A51669B14A72FE626674B663303D1BE6C6EF03BDDFA9D5DD`)
+- [x] Built signed Android `Clipify.AI.v7.0.0.apk` (`code 27`, `99,167,189` B, SHA-256 `432DA274B880379ADCC32E34D59566EFC4BFA4A6560DB6371FACD365628A0E55`) & installed via `adb install -r`
+- [x] Built signed Android `Clipify.AI.v7.0.0.aab` (`code 27`, `66,266,207` B, SHA-256 `FFF39BAA8D7AC3B68DC75208CB45D86A0B1C5F323B3902714DC98666AC2B4E3B`)
 - [x] Built `update-v7.0.0.zip` (`118` entries, `19,733,590` B, SHA-256 `3155F97651725E68E4D75129AED5F13A0B3A36460715E039C57EA172996169F3`)
 - [x] Uploaded and re-verified **all 6 live GitHub Release `v7.0.0` asset digests** (`ALL_6_DIGESTS_MATCH=True`)
 
 ## Final Report
-- [x] Wrote `FINAL_MASTER_REPORT_7.0.0.md`
-- [x] Ready to commit cleanly on `final-qa-7.0.0`
+- [x] Updated `FINAL_MASTER_REPORT_7.0.0.md`
+- [x] Committed cleanly on `final-qa-7.0.0`

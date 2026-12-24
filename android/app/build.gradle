@@ -11,7 +11,7 @@ android {
         applicationId "dev.sherlock.clipify"
         minSdk 26
         targetSdk 36
-        versionCode 26
+        versionCode 27
         versionName "7.0.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -84,6 +84,7 @@ android {
 
 dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.activity:activity-ktx:1.9.3'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
@@ -103,8 +104,9 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'com.google.code.gson:gson:2.10.1'
 
-    // Real On-Device Offline Voice-to-Text (Vosk Speech Recognition)
-    implementation 'com.alphacephei:vosk-android:0.3.47'
+    // Real On-Device Offline Voice-to-Text (Vosk Speech Recognition, 16 KB page-size aligned)
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    implementation 'net.java.dev.jna:jna:5.17.0@aar'
 
     // Offline ML Kit Face Detection for accurate multi-angle streamer webcam framing
     implementation 'com.google.mlkit:face-detection:16.1.7'

@@ -22,6 +22,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -141,12 +143,13 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("onboarding_complete", true).apply()
         }
 
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#09090B")),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#09090B"))
+        )
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.parseColor("#09090B")
-        window.navigationBarColor = android.graphics.Color.parseColor("#09090B")
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -493,15 +496,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCustomIntent(intent)
-        val target = intent?.getStringExtra("target_url")
+        val target = intent.getStringExtra("target_url")
         if (!target.isNullOrEmpty()) {
             binding.webView.loadUrl(target)
         }
-        if (intent?.getBooleanExtra("trigger_render", false) == true) {
+        if (intent.getBooleanExtra("trigger_render", false)) {
             val uri = intent.getStringExtra("render_uri") ?: ""
             val dur = intent.getIntExtra("render_dur", 15)
             ClipifyAndroidBridge().startRender(uri, dur, "center", true)
@@ -2504,11 +2507,15 @@ class MainActivity : AppCompatActivity() {
                 val isLight = lum > 0.6
                 runOnUiThread {
                     try {
-                        window.statusBarColor = parsed
-                        window.navigationBarColor = parsed
                         binding.headerLayout.setBackgroundColor(parsed)
                         binding.bottomNavScroll.setBackgroundColor(parsed)
                         binding.root.setBackgroundColor(parsed)
+                        val barStyle = if (isLight) {
+                            SystemBarStyle.light(parsed, parsed)
+                        } else {
+                            SystemBarStyle.dark(parsed)
+                        }
+                        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
                         WindowCompat.getInsetsController(window, window.decorView).apply {
                             isAppearanceLightStatusBars = isLight
                             isAppearanceLightNavigationBars = isLight

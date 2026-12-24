@@ -163,7 +163,7 @@
         if (statLikes) statLikes.textContent = `${d.active_claims || 0} / ${d.claim_cap || 15}`;
         if (statComments) statComments.textContent = Number(d.coins || 0).toFixed(2);
         if (lastUpd) {
-          const syncNote = d.cloud_synced ? 'Cloud synced across all users' : 'Local node (run supabase/v7_schema.sql for cross-device cloud sync)';
+          const syncNote = d.cloud_synced ? 'Cloud synced across all users' : 'Local community mode (sync pending)';
           lastUpd.textContent = `${syncNote} · Auto-expires after 7 days · VIP clips stay pinned at top for 24h`;
         }
         renderStack();
@@ -435,7 +435,7 @@
       const d = await r.json();
       if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Role assignment failed.'; return; }
       msg.style.color = '#4ade80';
-      msg.textContent = `✓ Assigned @${d.username} → ${d.role} (${d.cloud_synced ? 'cloud synced' : 'saved locally; apply supabase/v7_schema.sql for cloud sync'})`;
+      msg.textContent = `✓ Assigned @${d.username} → ${d.role} (${d.cloud_synced ? 'cloud synced' : 'saved locally'})`;
     });
     return el;
   }

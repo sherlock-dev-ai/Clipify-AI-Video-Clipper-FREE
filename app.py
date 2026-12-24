@@ -1786,7 +1786,7 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         "CLIPPEDAI_GAMING_SPLIT": "1" if gaming_split else "0",
         "CLIPPEDAI_SWAP_SPLIT": "1" if swap_split else "0",
         "CLIPPEDAI_WHOLE_GAMEPLAY": "1" if whole_gameplay else "0",
-        "CLIPPEDAI_CAPTION_LANGUAGE": str(caption_language or "en").strip().lower(),
+        "CLIPPEDAI_CAPTION_LANGUAGE": (caption_language or "en").strip().lower(),
         "CLIPPEDAI_SPLIT_RATIO": str(split_ratio),
         "CLIPPEDAI_FAST_WHISPER": "1" if fast_whisper else "0",
         "CLIPPEDAI_USE_EXISTING_TRANSCRIPTION": "1" if use_existing_transcription else "0",
@@ -2896,7 +2896,7 @@ def narrate_generate_script():
     prompt = str(data.get("prompt", "")).strip()
     model = str(data.get("model", "")).strip()
     try:
-        duration = max(15, min(60, int(data.get("duration", 30))))
+        duration = max(15, min(180, int(data.get("duration", 30))))
     except (TypeError, ValueError):
         duration = 30
     if not prompt:
@@ -2941,7 +2941,7 @@ def narrate_generate_script():
 def narrate_random_script():
     data = request.get_json(silent=True) or {}
     try:
-        duration = max(30, min(60, int(data.get("target_duration", 30))))
+        duration = max(30, min(180, int(data.get("target_duration", 30))))
     except (TypeError, ValueError):
         duration = 30
     target_words = round(duration * 3.2)
@@ -2967,7 +2967,7 @@ def narrate_generate():
     except (TypeError, ValueError):
         speed = 0
     try:
-        target_duration = max(30.0, min(60.0, float(data.get("target_duration", 0) or 0)))
+        target_duration = max(30.0, min(180.0, float(data.get("target_duration", 0) or 0)))
     except (TypeError, ValueError):
         target_duration = 0.0
     caption_mode = str(data.get("caption_mode", "sync-yellow"))
@@ -7637,7 +7637,7 @@ def updater_check():
                 result["body"] = (rel.get("body") or "")
 
                 def _ver_tuple(v_str: str) -> tuple[int, ...]:
-                    nums = [int(x) for x in re.findall(r"\d+", str(v_str or ""))[:4]]
+                    nums = [int(x) for x in re.findall(r"\d+", v_str or "")[:4]]
                     return tuple(nums + [0] * (3 - len(nums))) if nums else (0, 0, 0)
 
                 curr_norm = APP_VERSION.lstrip("v").strip()
@@ -9611,7 +9611,7 @@ def api_admin_user_role():
     import v7_service
 
     admin_u = (request.headers.get("X-Clipify-User") or "").strip()
-    target_u = str(request.args.get("username") or "").strip()
+    target_u = (request.args.get("username") or "").strip()
     code, res = v7_service.lookup_user_role(
         admin_username=admin_u,
         target_username=target_u,
@@ -9682,7 +9682,7 @@ def api_updater_master_repair():
     import requests as _rq
 
     payload = request.get_json(silent=True) or {}
-    paths = [str(p) for p in (payload.get("paths") or []) if isinstance(p, str)][:100]
+    paths = [p for p in (payload.get("paths") or []) if isinstance(p, str)][:100]
     if not paths:
         return jsonify({"ok": True, "repaired": [], "failed": [], "message": "No files required repair."})
     source_base = str(payload.get("source_base_url") or "").rstrip("/")
@@ -9806,7 +9806,7 @@ def editor_apply_sfx():
     filter_parts = []
     mix_labels = ["[0:a]"]
     for idx, (_, at_s, vol) in enumerate(valid_events, start=1):
-        delay_ms = int(round(at_s * 1000))
+        delay_ms = round(at_s * 1000)
         lbl = f"[sfx{idx}]"
         filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={vol:.2f}{lbl}")
         mix_labels.append(lbl)

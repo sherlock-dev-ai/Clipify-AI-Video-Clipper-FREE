@@ -54,6 +54,7 @@
   async function ensureFontLoaded(fontKey) {
     if (!fontKey || loadedFonts.has(fontKey)) return;
     loadedFonts.add(fontKey);
+    if (location.protocol === 'file:' || Boolean(window.AndroidBridge)) return;
     try {
       const f = new FontFace(`as-${fontKey}`, `url(/api/stories/fonts/${encodeURIComponent(fontKey)})`);
       await f.load();

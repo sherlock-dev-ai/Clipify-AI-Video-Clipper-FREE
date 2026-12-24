@@ -2606,7 +2606,7 @@ class MainActivity : AppCompatActivity() {
         fun syncActiveTab(target: String) {
             runOnUiThread {
                 val mapped = when (target) {
-                    "create", "instant", "trending", "editor", "projects", "sludge", "autoclip", "promote" -> target
+                    "create", "instant", "trending", "editor", "projects", "sludge", "stories", "ai-video", "autoclip", "promote" -> target
                     else -> ""
                 }
                 if (mapped.isNotEmpty()) {

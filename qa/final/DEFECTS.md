@@ -1,0 +1,16 @@
+# Clipify AI 7 — Final Master QA Defects & UX Log (`v7.0.0`)
+
+| ID | Area | Severity | Platform | Summary | Status |
+| --- | --- | --- | --- | --- | --- |
+| D-01 | `yt-dlp.exe` | Low | Windows | `L:\ClipifyAI\yt-dlp.exe` (`108 KB`) exits silently; all callers (`app.py`, `sludge_service.py`, `auto_clipping/engine.py`) already prefer `[python, "-m", "yt_dlp"]` (`2026.10.26`). | VERIFIED (non-blocking) |
+| D-02 | `MainActivity.kt:2608` | Low | Android | `syncActiveTab()` whitelist omitted `"stories"` and `"ai-video"`, leaving the previous tab highlighted on programmatic `window.navigateTo()`. | **FIXED** (added both to whitelist; rebuilding `code 25`) |
+| D-03 | `activity_main.xml` | Info | Android | Mobile bottom nav keeps `VIP` in `More`, `Instant` & `Promote` without `BETA` tags per explicit user directive (prompt 49/50). | LOGGED |
+| D-04 | IDE Gradle init script | Low (IDE) | Android | Stale VS Code temp init script `db3b08fc...gradle` shows 1 Java(0) Problems entry even though `gradlew assembleRelease bundleRelease` passes with 0 errors. Fix in IDE: `Java: Clean Java Language Server Workspace`. | LOGGED (non-code) |
+| D-05 | `version.json` & Update Zip | **High** | Windows | `version.json` had stale `patch_id` `932105051` (live GitHub asset is `935385948`), causing false `"Update Available v7.0.0 / Patch - v7.0.0"` toast. Also `update-v7.0.0.zip` was missing `static/story_example.mp4`, `static/sludge_examples/example_clip.mp4`, and `tools/mcp_publish.py` (TikTok OAuth fix); installer payload was missing `story_example.mp4` (causing 404 console error). | **FIXED** (synced payload, rebuilt `update-v7.0.0.zip` with 118 entries; will sync `version.json` `patch_id` on upload) |
+| D-06 | `static/v7_features.js:166,438` | Medium | Windows | User-facing Promote Clips & Admin messages leaked internal filename `supabase/v7_schema.sql`. | **FIXED** (clean user-facing copy) |
+| D-07 | `win_1440_narrate.png` | Low | Windows | Static sidebar `Models` badge defaults to `5` on Narrate/Live until updated on Index. | LOGGED |
+| D-08 | `Z:\Clipify Clipper` Projects | Medium | Windows | Older `Z:` install showed blank Sludge/project thumbnails; `L:\ClipifyAI\` has full v7.0.0 lazy thumbnail fixes synced into installer payload & update zip. | FIXED IN `L:\ClipifyAI` |
+| D-09 | `Z:\Clipify Clipper` Runtime | Info | Windows | Port `5000` was occupied by older installed `Z:\Clipify Clipper\app.py`, not `L:\ClipifyAI\app.py`; left user's running install untouched. | LOGGED |
+| D-10 | `narrate.html` + `app.py:2899,2944,2970` | Medium | Windows | Narrate duration slider and backend clamps were still capped at `60s` instead of `180s`. | **FIXED** (`max="180"` / `min(180, ...)`) |
+| D-11 | `auto_clip.js` & `story_captions.js` | Medium | Android | 3 `net::ERR_FILE_NOT_FOUND` console errors on Android WebView (`file:///api/stories/fonts/poppins` and `file:///api/autoclip/console/stream` ×2). | **FIXED** (guarded `file://` & `AndroidBridge`; re-verifying `0` console errors in `code 25`) |
+| D-12 | `highlight_engine` / `eyo9Bb9HAjc` | Info | Windows | Without Whisper transcription (`use_whisper=False`), `snapped` is `false` (no sentence timestamps); variable lengths (`32s, 42s, 54s`, plus `108s` for `90–150s`), non-uniform scores (`43.66, 42.54, 42.24`), `0` black frames, `-14.7 dB` mean volume. | PASS |

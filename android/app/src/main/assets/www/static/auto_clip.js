@@ -576,6 +576,7 @@
 
   function connectConsoleStream() {
     if (eventSource || !betaUnlocked) return;
+    if (location.protocol === 'file:' || Boolean(window.AndroidBridge)) return;
     const box = $('acConsoleBox');
     if (box) box.innerHTML = '';
     eventSource = new EventSource('/api/autoclip/console/stream');

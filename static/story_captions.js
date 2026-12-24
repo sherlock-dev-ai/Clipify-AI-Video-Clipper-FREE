@@ -11,6 +11,7 @@
   async function ensureFont(key) {
     if (!key || loaded.has(key)) return;
     loaded.add(key);
+    if (location.protocol === 'file:' || Boolean(window.AndroidBridge)) return;
     try {
       const f = new FontFace(`as-${key}`, `url(/api/stories/fonts/${encodeURIComponent(key)})`);
       await f.load();

@@ -7651,7 +7651,9 @@ def updater_check():
                 if (
                     late_t == curr_t
                     and remote_patch_id
-                    and (remote_patch_id != local_patch_id or (remote_asset_updated_at and remote_asset_updated_at != local_asset_updated_at))
+                    and local_patch_id
+                    and not local_patch_id.startswith("700000")
+                    and (remote_patch_id != local_patch_id or (remote_asset_updated_at and local_asset_updated_at and remote_asset_updated_at > local_asset_updated_at))
                 ):
                     result["update_available"] = True
                     result["patch_available"] = True
@@ -8569,8 +8571,97 @@ When recommending or directing a user to a specific feature, always include the 
 
 
 def _clippy_builtin_fallback(user_query: str) -> str:
-    """Provides natural, human-like responses when Ollama is offline or uninstalled."""
+    """Comprehensive Clipify AI 7 (v7.0.0) knowledge assistant when Ollama is offline."""
     q = user_query.lower().strip()
+
+    if any(k in q for k in ("vip", "code", "perk", "token", "2500", "2,500", "cooldown", "bug hunter", "10x")):
+        return (
+            "[NAVIGATE:vip]\n"
+            "**Clipify VIP Studio (`v7.0.0`)** — unlock everything in one pass:\n"
+            "- **UNLIMITED AI Video generation** (zero 1-hour cooldown)\n"
+            "- **UNLIMITED Animated Stories generation** (zero 1-hour cooldown)\n"
+            "- **Top 10 Cloud AI Models** toggle & model dropdown\n"
+            "- **Following Animal & Cursor Animations** (43 styles; locked for non-VIPs, saved choice never resets)\n"
+            "- **24-hour VIP Indigo Glow Top Pin** in Promote Clips\n\n"
+            "**Roles & Quotas:** Normal (`1/hr`), **Bug Hunter** (`10x/hr` + badge — report bugs on Discord!), **VIP** (unlimited).\n"
+            "**How to activate:** Enter a single-use VIP code or click **Buy VIP · 2,500 Tokens**."
+        )
+
+    if any(k in q for k in ("animated stor", "story", "2.5d", "2d", "kokoro", "mood", "font", "creepster", "example video")):
+        return (
+            "[NAVIGATE:stories]\n"
+            "**Animated Stories (`NEW` in v7.0.0):**\n"
+            "- **2D default + `2.5D BETA` toggle** (clean flat 2D vs parallax depth & lighting cones).\n"
+            "- **Script-matched backdrops:** 16 locations & 26 props automatically match your story text.\n"
+            "- **Caption Style Panel:** 8 design presets, 12 text + 8 outline swatches, **11 bundled OFL fonts** (`paint-order: stroke fill;`), live 9:16 preview & drag positioning.\n"
+            "- **Example clip:** Bundled `story_example.mp4` with poster frame previews the style right in the studio.\n"
+            "- **Quota:** Free `1/hr`, Bug Hunter `10x/hr`, **VIP unlimited**."
+        )
+
+    if any(k in q for k in ("ai video", "wan", "agnes", "model manager", "tailscale", "my pc", "pair")):
+        return (
+            "[NAVIGATE:ai-video]\n"
+            "**AI Video Creation (`BETA` — unlock with beta code from Discord):**\n"
+            "- **Real multi-shot architecture:** LLM expands your prompt into 3–8 shots for **Wan 2.1 / 2.2** or **Cloud Agnes (BYOK)** — never fakes static slideshows.\n"
+            "- **My PC / Cloud Toggle (Mobile & Desktop):** Pair your phone to your PC via LAN (`http://<LAN-IP>:5000`) or private VPN (**Tailscale**) + pairing token and tap **Test**.\n"
+            "- **Model Manager:** OS-encrypted (**DPAPI**) Hugging Face token storage, resumable downloads, and honest GPU/VRAM detection.\n"
+            "- **Note:** No guaranteed free unlimited cloud Wan 2.x GPU API exists; local Wan requires CUDA PyTorch + 8–24 GB VRAM."
+        )
+
+    if any(k in q for k in ("promote", "coin", "0.2", "15", "indigo", "expiry")):
+        return (
+            "[NAVIGATE:promote]\n"
+            "**Promote Clips (Unlocked — No BETA in v7.0.0):**\n"
+            "- **Cost to promote:** `1.0 Coin` per video (cloud shared feed visible to all users).\n"
+            "- **Auto-expiry:** Clips stay live for **7 days** automatically.\n"
+            "- **Earn coins:** Tap **Watch / See Video** and like externally on YouTube/Instagram/TikTok for **`0.2 Coins`** (`15 / 15` active cap).\n"
+            "- **VIP Advantage:** VIP-promoted clips glow **indigo** and stay **pinned at the top for 24 hours**!"
+        )
+
+    if any(k in q for k in ("auto clip", "autoclip", "b3ta", "beta code", "youtube connect", "tiktok connect", "instagram connect")):
+        return (
+            "[NAVIGATE:autoclip]\n"
+            "**Auto Clipping (`BETA` — private beta code from Discord):**\n"
+            "- **Direct Social Links:** Paste your **YouTube**, **Instagram**, or **TikTok** `@handle` or URL directly (raw OAuth collapsed cleanly).\n"
+            "- **Hands-Free Scheduling:** Auto-discovers trending streams/videos, clips 9:16 highlights, brands them, and publishes on schedule with a live SSE console.\n"
+            "- Enter your Discord beta code to unlock both **Auto Clipping** and **AI Video**."
+        )
+
+    if any(k in q for k in ("project", "editor", "crop", "trim", "split", "meme sfx", "filter")):
+        return (
+            "[NAVIGATE:projects]\n"
+            "**Projects & Editor Hub (`v7.0.0`):**\n"
+            "- **Six 9:16 Category Tiles:** Create & Instant, Live Stream Clips, Sludge Clips, Narration, Animated Stories, and AI Videos — tap any tile to filter.\n"
+            "- **Full Pro Editor Below:** Trim, split, duplicate, undo/redo, visual screen crop, color filters, background music, **Meme SFX timeline**, caption styling, and watermarks."
+        )
+
+    if any(k in q for k in ("sludge", "gameplay", "1-hour", "1 hour")):
+        return (
+            "[NAVIGATE:sludge]\n"
+            "**Sludge Clips 9:16 Studio:**\n"
+            "- Pair any local video, YouTube link, or previously imported video with 1-hour background gameplay.\n"
+            "- Drag the split-screen divider live, swap Top/Bottom panels, pick 8 caption styles, add custom text banners, and export variable-length (`20–60s`) highlight clips!"
+        )
+
+    if any(k in q for k in ("update", "master fix", "stale", "corrupted", "missing", "repair", "7.0.0", "new", "feature", "what changed")):
+        return (
+            "**Clipify AI ELITE 7 (`v7.0.0`) — Everything New:**\n"
+            "- **Branding:** Diamond-white `7` + `CREATOR STUDIO` header, Enhanced Forest Theme installer.\n"
+            "- **Animated Stories (`NEW`):** 2D default + `2.5D BETA`, 11 OFL fonts, 16 locations, bundled example video + poster.\n"
+            "- **AI Video (`BETA`):** Wan 2.1/2.2, Agnes BYOK, `My PC (Paired)` / `Cloud (BYOK)` toggle, Model Manager.\n"
+            "- **Promote Clips (Unlocked):** No BETA, 1 coin cost, 0.2 coin reward (`15/15` cap), 7-day expiry, 24h VIP indigo top pin.\n"
+            "- **Auto Clipping (`BETA`):** Direct YouTube/Instagram/TikTok links.\n"
+            "- **Instant Clipping:** Unlocked (no BETA tag!), ultra-fast 9:16 exports.\n"
+            "- **Master Fix Files:** Open **Update → Master Fix Files** to audit all `113` core files (`MISSING` / `CORRUPTED` / `STALE`) and safely repair in 1 click without touching your projects or settings."
+        )
+
+    if any(k in q for k in ("mobile", "android", "phone", "apk", "sync")):
+        return (
+            "**Clipify AI 7 on Android (`v7.0.0`):**\n"
+            "- Full feature parity with Windows: **Trending**, **Create**, **Narrate**, **Sludge**, **Live**, **Stories**, **AI Video (`BETA`)**, **Auto Clip (`BETA`)**, **Projects**, **Editor**, **Instant**, **Promote** (no BETA!), and **VIP** inside **More**.\n"
+            "- Heavy AI Video models run via **My PC (Paired)** (LAN or **Tailscale**) or **Cloud (BYOK)**.\n"
+            "- Updates install in-place via APK with automatic WebView cache refresh."
+        )
 
     # Trending Streams & Gameplay
     if any(k in q for k in ("trend", "twitch", "kick", "stream", "live stream", "broadcast", "gameplay", "clip this")):

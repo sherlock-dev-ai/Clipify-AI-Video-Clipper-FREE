@@ -480,6 +480,22 @@
   box-sizing: border-box !important;
   overflow-x: hidden !important;
 }
+/* Smoothly slide right-edge SUPPORT / FOUND A BUG? / APP GUIDE tabs off-screen during scroll */
+#clippyHelpSideBtn,
+#clipifyGuideSideBtn,
+.clipify-help-side-btn,
+.clipify-guide-side-btn {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease !important;
+}
+body.side-tabs-tucked #clippyHelpSideBtn,
+body.side-tabs-tucked #clipifyGuideSideBtn,
+body.side-tabs-tucked .clipify-help-side-btn,
+body.side-tabs-tucked .clipify-guide-side-btn,
+body.side-tabs-tucked #clippyToggleBtn {
+  transform: translateX(120%) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 @media (max-width: 520px) {
   .v7-aiv-beta-card {
     padding: 18px 16px !important;

@@ -415,18 +415,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupNavigation() {
         val tabs = listOf(
-            binding.navTabCreate to "create",
-            binding.navTabInstant to "instant",
             binding.navTabTrending to "trending",
-            binding.navTabEditor to "editor",
-            binding.navTabLive to "live",
+            binding.navTabCreate to "create",
             binding.navTabNarrate to "narrate",
-            binding.navTabProjects to "projects",
             binding.navTabSludge to "sludge",
+            binding.navTabLive to "live",
             binding.navTabStories to "stories",
             binding.navTabAiVideo to "ai-video",
-            binding.navTabVip to "vip",
             binding.navTabAutoclip to "autoclip",
+            binding.navTabProjects to "projects",
+            binding.navTabEditor to "editor",
+            binding.navTabInstant to "instant",
             binding.navTabPromote to "promote",
             binding.navTabMore to "more"
         )

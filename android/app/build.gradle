@@ -11,7 +11,7 @@ android {
         applicationId "dev.sherlock.clipify"
         minSdk 26
         targetSdk 36
-        versionCode 6
+        versionCode 9
         versionName "7.0.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

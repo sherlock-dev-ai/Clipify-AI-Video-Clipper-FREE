@@ -2609,7 +2609,13 @@
               <span id="vipStatusPill" style="font-size:0.7rem;font-weight:800;padding:3px 10px;border-radius:999px;background:#18181b;border:1px solid #27272a;color:#a1a1aa;letter-spacing:0.06em;">FREE TIER</span>
             </div>
             <h1 style="margin:0 0 6px;font-size:2rem;font-weight:800;letter-spacing:-0.03em;color:#fafafa;">Clipify VIP Studio</h1>
-            <p style="margin:0;font-size:0.9rem;color:#a1a1aa;line-height:1.5;">Unlock unlimited Animated Stories with zero 1-hour cooldown, Top 10 Cloud AI Models, all 43 Following Animals &amp; Cursor Animations, and 24-hour Top Pin in Promote Clips.</p>
+            <p style="margin:0;font-size:0.9rem;color:#a1a1aa;line-height:1.5;">Unlock <strong>UNLIMITED AI Video generation</strong> and <strong>UNLIMITED Animated Stories generation</strong> (zero 1-hour cooldown), Top 10 Cloud AI Models, all 43 Following Animals &amp; Cursor Animations, and 24-hour Top Pin in Promote Clips.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+              <span style="font-size:0.74rem;font-weight:700;padding:4px 10px;border-radius:999px;background:#18181b;border:1px solid #3f3f46;color:#fafafa;">✓ UNLIMITED AI Video generation</span>
+              <span style="font-size:0.74rem;font-weight:700;padding:4px 10px;border-radius:999px;background:#18181b;border:1px solid #3f3f46;color:#fafafa;">✓ UNLIMITED Animated Stories generation</span>
+              <span style="font-size:0.74rem;font-weight:700;padding:4px 10px;border-radius:999px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;">✓ Top 10 Cloud Models</span>
+              <span style="font-size:0.74rem;font-weight:700;padding:4px 10px;border-radius:999px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;">✓ 24h VIP Top Pin</span>
+            </div>
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
             <span id="vipTokenBalanceLabel" style="font-size:0.8rem;color:#d4d4d8;font-weight:600;">Sign in via Tokens to pay with 2,500 Tokens</span>
@@ -2765,37 +2771,7 @@
         .promote-like-btn.liked { background: #fafafa; color: #09090b; border-color: #fafafa; }
         @media (max-width: 820px) { .promote-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       </style>
-      <div class="autoclip-root is-locked" id="promoteRoot">
-        <div class="autoclip-beta-overlay" id="promoteBetaOverlay">
-          <div class="autoclip-beta-card">
-            <span class="autoclip-beta-badge">BETA ACCESS</span>
-            <h2>CLIPIFY PROMOTE CLIPS</h2>
-            <p class="autoclip-beta-desc">Share your YouTube Shorts, Instagram Reels, and TikTok clips with fellow Clipify AI beta testers.</p>
-            <div class="ac-beta-brief">
-              <div class="ac-beta-brief-title">How Promote Clips works</div>
-              <ul class="ac-beta-brief-list">
-                <li><strong>Submit any clip link</strong> — paste a YouTube Short, Instagram Reel, TikTok, or Twitch clip URL.</li>
-                <li><strong>Community likes &amp; feedback</strong> — beta testers can watch, like, and comment on your promoted clips.</li>
-                <li><strong>Live auto-refreshing feed</strong> — automatically syncs every 60s so everyone sees new clips.</li>
-                <li><strong>Private beta showcase</strong> — reserved for verified Clipify AI beta testers.</li>
-              </ul>
-            </div>
-            <p class="autoclip-beta-sub">Promote Clips is currently in private beta. Join our Discord server to receive your access code and connect with other beta clippers.</p>
-            <label class="autoclip-code-label">
-              Enter code to access beta features (join Discord for code)
-              <div class="autoclip-code-wrap">
-                <input type="password" id="promoteBetaCodeInput" class="autoclip-code-input" placeholder="Enter private beta access code" autocomplete="off">
-                <button type="button" id="promoteBetaShowBtn" class="autoclip-eye-btn">Show</button>
-              </div>
-            </label>
-            <div class="autoclip-beta-error" id="promoteBetaError" hidden></div>
-            <div class="autoclip-beta-actions">
-              <button type="button" id="promoteBetaUnlockBtn" class="autoclip-btn-primary">Unlock Beta</button>
-              <button type="button" id="promoteDiscordBtn" class="autoclip-btn-secondary">Join Discord for Code</button>
-            </div>
-          </div>
-        </div>
-
+      <div class="autoclip-root" id="promoteRoot">
         <div id="promoteDashboard" style="display:flex;flex-direction:column;gap:16px;padding:4px 0;">
           <header class="section-page-head" style="margin-bottom:0;">
             <div>

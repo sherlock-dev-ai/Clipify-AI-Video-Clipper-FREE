@@ -406,9 +406,9 @@
         <div class="aiv-studio-grid">
           <!-- Left Zone: Prompt & Primary Controls -->
           <div class="aiv-card">
-            <div class="aiv-mode-toggle" role="group" aria-label="AI Video Provider Mode">
-              <button type="button" class="aiv-mode-btn active" id="aivModeOfflineBtn">Local / Remote GPU</button>
-              <button type="button" class="aiv-mode-btn" id="aivModeCloudBtn">Cloud (Agnes BYOK)</button>
+            <div class="aiv-mode-toggle" role="group" aria-label="AI Video Processing Location">
+              <button type="button" class="aiv-mode-btn active" id="aivModeOfflineBtn">${window.isAndroidApp ? 'My PC (Paired)' : 'Local / Remote GPU'}</button>
+              <button type="button" class="aiv-mode-btn" id="aivModeCloudBtn">Cloud (BYOK)</button>
             </div>
 
             <div>
@@ -418,9 +418,12 @@
             </div>
 
             <div id="aivCloudPanel" style="display:none;flex-direction:column;gap:10px;">
+              <div id="aivCloudHonestNote" style="padding:9px 11px;border-radius:8px;border:1px solid #3f3f46;background:#0a0a0a;font-size:0.74rem;color:#d4d4d8;line-height:1.45;">
+                <strong>[CLOUD STATUS]</strong> No guaranteed free unlimited Wan 2.x GPU API exists. Supply a Hugging Face Inference Provider / dedicated endpoint token or Agnes/RokoAPI BYOK key (rate-limited/billed by provider).
+              </div>
               <div>
                 <div class="aiv-row-between">
-                  <label class="aiv-label" for="aivByokInput" style="margin:0;">Agnes / RokoAPI Key (Session Only)</label>
+                  <label class="aiv-label" for="aivByokInput" style="margin:0;">Agnes / HF Cloud Key (Session Only)</label>
                   <button type="button" class="aiv-btn aiv-btn-sm" id="aivClearKeyBtn">Clear</button>
                 </div>
                 <input type="password" class="aiv-input" id="aivByokInput" autocomplete="off" placeholder="Enter your BYOK API key" />
@@ -429,9 +432,17 @@
               <input type="url" class="aiv-input" id="aivGatewayUrlInput" placeholder="https://your-gateway.example/v1" style="display:none;" />
             </div>
 
-            <div id="aivRemoteGpuBox">
-              <label class="aiv-label" for="aivRemoteGpuInput">Remote GPU Endpoint (Optional)</label>
-              <input type="url" class="aiv-input" id="aivRemoteGpuInput" placeholder="https://your-gpu-worker.example (leave blank for local)" />
+            <div id="aivRemoteGpuBox" style="padding:10px 12px;border:1px solid #27272a;border-radius:10px;background:#0a0a0a;">
+              <div class="aiv-row-between" style="margin-bottom:6px;">
+                <label class="aiv-label" for="aivRemoteGpuInput" style="margin:0;">${window.isAndroidApp ? 'My PC Backend URL' : 'Remote GPU Endpoint (Optional)'}</label>
+                <span id="aivPcConnChip" class="aiv-tag" style="font-size:0.66rem;">${window.isAndroidApp ? '[OFFLINE]' : '[LOCAL]'}</span>
+              </div>
+              <input type="url" class="aiv-input" id="aivRemoteGpuInput" placeholder="${window.isAndroidApp ? 'http://192.168.1.x:5000 or Tailscale URL' : 'https://your-gpu-worker.example (leave blank for local)'}" />
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <input type="password" class="aiv-input" id="aivPcTokenInput" autocomplete="off" placeholder="Pairing token / code (required off-localhost)" style="flex:1;" />
+                <button type="button" class="aiv-btn aiv-btn-sm" id="aivTestPcBtn">Test</button>
+              </div>
+              <div style="font-size:0.7rem;color:#a3a3a3;margin-top:6px;line-height:1.35;">Different network? Use a private VPN like <strong>Tailscale</strong> or an authenticated HTTPS tunnel. Never expose your PC unauthenticated.</div>
             </div>
 
             <div>
@@ -575,6 +586,46 @@
 
     updateMode();
     renderTimeline([]);
+
+    // Restore saved My PC pairing settings (URL only in localStorage; token in sessionStorage for safety)
+    try {
+      const savedUrl = localStorage.getItem('clipify_aiv_pc_url_v1') || '';
+      if (savedUrl && el('aivRemoteGpuInput')) el('aivRemoteGpuInput').value = savedUrl;
+      const savedTok = sessionStorage.getItem('clipify_aiv_pc_token_v1') || '';
+      if (savedTok && el('aivPcTokenInput')) el('aivPcTokenInput').value = savedTok;
+    } catch (_) {}
+    el('aivRemoteGpuInput')?.addEventListener('change', (e) => {
+      try { localStorage.setItem('clipify_aiv_pc_url_v1', (e.target.value || '').trim()); } catch (_) {}
+    });
+    el('aivPcTokenInput')?.addEventListener('change', (e) => {
+      try { sessionStorage.setItem('clipify_aiv_pc_token_v1', (e.target.value || '').trim()); } catch (_) {}
+    });
+    el('aivTestPcBtn')?.addEventListener('click', async () => {
+      const chip = el('aivPcConnChip');
+      const base = ((el('aivRemoteGpuInput')?.value) || '').trim().replace(/\/+$/, '');
+      const tok = ((el('aivPcTokenInput')?.value) || '').trim();
+      if (!base) {
+        if (chip) chip.textContent = window.isAndroidApp ? '[NO URL]' : '[LOCAL]';
+        addLog('[ERR]', 'Enter your PC backend URL (e.g. http://192.168.1.x:5000 or Tailscale URL).');
+        return;
+      }
+      if (chip) chip.textContent = '[CHECKING]';
+      addLog('[STEP]', `Testing connection to ${base}/api/health ...`);
+      try {
+        localStorage.setItem('clipify_aiv_pc_url_v1', base);
+        if (tok) sessionStorage.setItem('clipify_aiv_pc_token_v1', tok);
+        const hdrs = tok ? { Authorization: `Bearer ${tok}` } : {};
+        const r = await fetch(`${base}/api/health`, { headers: hdrs });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (chip) chip.textContent = '[CONNECTED]';
+        addLog('[READY]', `Connected to PC backend at ${base}.`);
+        setStatus('[READY]', 'My PC backend connected.', 0);
+      } catch (err) {
+        if (chip) chip.textContent = '[OFFLINE]';
+        addLog('[ERR]', `PC connection failed: ${err.message}. Check LAN/Tailscale URL & pairing token.`);
+        setStatus('[ERR]', 'PC backend offline.', 0);
+      }
+    });
 
     el('aivModeOfflineBtn')?.addEventListener('click', () => { state.mode = 'offline'; updateMode(); });
     el('aivModeCloudBtn')?.addEventListener('click', () => { state.mode = 'cloud'; updateMode(); });

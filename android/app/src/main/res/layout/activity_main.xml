@@ -31,7 +31,7 @@
             android:id="@+id/tv_header_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Clipify AI"
+            android:text="Clipify AI 7"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:textSize="16sp"
@@ -42,6 +42,17 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btn_header_tokens"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_icon_btn_round"
+            android:padding="2dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_clipify_token"
+            android:contentDescription="Clipify Tokens &amp; Ads"
+            android:layout_marginEnd="6dp" />
 
         <TextView
             android:id="@+id/btn_header_update"
@@ -177,6 +188,36 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/nav_tab_sludge"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:minWidth="62dp"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_nav_sludge" android:tint="#71717A" android:contentDescription="Sludge" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sludge" android:textColor="#71717A" android:textSize="11sp" android:layout_marginTop="3dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/nav_tab_stories"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:minWidth="62dp"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_nav_stories" android:tint="#71717A" android:contentDescription="Stories" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Stories" android:textColor="#71717A" android:textSize="11sp" android:layout_marginTop="3dp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/nav_tab_trending"
                 android:layout_width="wrap_content"
                 android:layout_height="52dp"
@@ -251,19 +292,62 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Projects" android:textColor="#71717A" android:textSize="11sp" android:layout_marginTop="3dp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/nav_tab_beta"
+            <FrameLayout
+                android:id="@+id/nav_tab_autoclip"
                 android:layout_width="wrap_content"
                 android:layout_height="52dp"
-                android:minWidth="62dp"
+                android:minWidth="74dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center_horizontal|top" android:layout_marginTop="7dp" android:src="@drawable/ic_nav_live" android:tint="#71717A" android:contentDescription="Auto Clip" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal|bottom" android:layout_marginBottom="6dp" android:text="Auto Clip" android:textColor="#71717A" android:textSize="11sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="3dp" android:text="BETA" android:textColor="#FAFAFA" android:textSize="7sp" android:textStyle="bold" android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingTop="1dp" android:paddingBottom="1dp" android:background="@drawable/bg_pill_dark" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/nav_tab_ai_video"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:minWidth="68dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center_horizontal|top" android:layout_marginTop="7dp" android:src="@drawable/ic_nav_stories" android:tint="#71717A" android:contentDescription="AI Video" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal|bottom" android:layout_marginBottom="6dp" android:text="AI Video" android:textColor="#71717A" android:textSize="11sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="3dp" android:text="BETA" android:textColor="#FAFAFA" android:textSize="7sp" android:textStyle="bold" android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingTop="1dp" android:paddingBottom="1dp" android:background="@drawable/bg_pill_dark" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/nav_tab_vip"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:minWidth="56dp"
                 android:orientation="vertical"
                 android:gravity="center"
                 android:paddingStart="6dp"
                 android:paddingEnd="6dp"
                 android:clickable="true"
                 android:focusable="true">
-                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_nav_instant" android:tint="#71717A" android:contentDescription="Beta" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Beta" android:textColor="#71717A" android:textSize="11sp" android:layout_marginTop="3dp" />
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_nav_assistant" android:tint="#71717A" android:contentDescription="VIP" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="VIP" android:textColor="#71717A" android:textSize="11sp" android:layout_marginTop="3dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/nav_tab_promote"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:minWidth="68dp"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_nav_assistant" android:tint="#71717A" android:contentDescription="Promote" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Promote" android:textColor="#71717A" android:textSize="11sp" android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <LinearLayout

@@ -6843,8 +6843,8 @@ function show4kQualityWarningModal() {
 ['youtubeQuality', 'proYtQualitySelect'].forEach((id) => {
   const sel = document.getElementById(id);
   if (!sel) return;
-  sel.addEventListener('change', () => {
-    if (String(sel.value) === '4320') {
+  sel.addEventListener('change', (ev) => {
+    if (ev && ev.isTrusted && String(sel.value) === '4320') {
       show4kQualityWarningModal();
     }
   });

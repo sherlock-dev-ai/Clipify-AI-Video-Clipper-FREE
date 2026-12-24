@@ -1600,6 +1600,29 @@ async function loadOptions() {
 
     const d = await r.json();
 
+    let aiCfg = {};
+    try {
+      const cfgRes = await fetch('/api/models/config', { cache: 'no-store' });
+      if (cfgRes.ok) aiCfg = await cfgRes.json();
+    } catch (_) {}
+
+    if (aiCfg && aiCfg.provider === 'huggingface') {
+      const hfModel = aiCfg.hf_model || 'Qwen/Qwen2.5-7B-Instruct';
+      state.modelsAvailable = true;
+      state.model = hfModel;
+      modelSelect.disabled = false;
+      create.disabled = !state.source;
+      if (scanModelsBtn) scanModelsBtn.style.display = 'none';
+      modelSelect.innerHTML = `<option value="${escapeHtml(hfModel)}">☁️ ${escapeHtml(hfModel)} (Hugging Face Cloud)</option>`;
+      modelSelect.value = hfModel;
+      $('#healthDot')?.classList.add('online');
+      if ($('#healthText')) $('#healthText').textContent = `Cloud AI: ${hfModel}`;
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Cloud AI (Hugging Face)';
+      modelRetries = MODEL_RETRY_LIMIT;
+      if (modelRetryTimer) { clearTimeout(modelRetryTimer); modelRetryTimer = null; }
+      return;
+    }
+
     let models = d.models || [];
 
     if (!models.length) {
@@ -1665,27 +1688,47 @@ async function loadOptions() {
       if (scanModelsBtn) scanModelsBtn.style.display = 'none';
 
     } else {
+      let aiCfg = {};
+      try {
+        const cfgRes = await fetch('/api/models/config', { cache: 'no-store' });
+        if (cfgRes.ok) aiCfg = await cfgRes.json();
+      } catch (_) {}
 
-      state.modelsAvailable = false;
-      state.model = '';
-      modelSelect.disabled = false;
-      create.disabled = !state.source;
+      if (aiCfg && aiCfg.provider === 'huggingface') {
+        const hfModel = aiCfg.hf_model || 'Qwen/Qwen2.5-7B-Instruct';
+        state.modelsAvailable = true;
+        state.model = hfModel;
+        modelSelect.disabled = false;
+        create.disabled = !state.source;
+        if (scanModelsBtn) scanModelsBtn.style.display = 'none';
+        modelSelect.innerHTML = `<option value="${escapeHtml(hfModel)}">☁️ ${escapeHtml(hfModel)} (Hugging Face Cloud)</option>`;
+        modelSelect.value = hfModel;
+        $('#healthDot')?.classList.add('online');
+        if ($('#healthText')) $('#healthText').textContent = `Cloud AI: ${hfModel}`;
+        if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Cloud AI (Hugging Face)';
+        modelRetries = MODEL_RETRY_LIMIT;
+        if (modelRetryTimer) { clearTimeout(modelRetryTimer); modelRetryTimer = null; }
+      } else {
+        state.modelsAvailable = false;
+        state.model = '';
+        modelSelect.disabled = false;
+        create.disabled = !state.source;
 
-      if (scanModelsBtn) scanModelsBtn.style.display = 'inline-flex';
+        if (scanModelsBtn) scanModelsBtn.style.display = 'inline-flex';
 
-      modelSelect.innerHTML =
-        '<option value="">⚡ Built-in Heuristic AI (No Ollama needed)</option>';
+        modelSelect.innerHTML =
+          '<option value="">⚡ Built-in Heuristic AI (No Ollama needed)</option>';
 
-      if ($('#healthText'))
-        $('#healthText').textContent =
-          'Built-in Heuristic AI (Ollama offline)';
+        if ($('#healthText'))
+          $('#healthText').textContent =
+            'Built-in Heuristic AI (Ollama offline)';
 
-      if ($('#statusPill'))
-        $('#statusPill').innerHTML =
-          '<span></span> Heuristic Mode';
+        if ($('#statusPill'))
+          $('#statusPill').innerHTML =
+            '<span></span> Heuristic Mode';
 
-      _scheduleModelRetry();
-
+        _scheduleModelRetry();
+      }
     }
 
   } catch (error) {
@@ -1721,6 +1764,7 @@ async function loadOptions() {
 // check at page load would otherwise leave Generate permanently disabled until
 // the user happened to find the refresh button.
 const MODEL_RETRY_LIMIT = 8;
+window.loadHealth = typeof loadHealth === 'function' ? loadHealth : (typeof loadOptions === 'function' ? loadOptions : () => {});
 let modelRetries = 0;
 let modelRetryTimer = null;
 
@@ -2083,7 +2127,7 @@ async function start() {
 
   form.append(
     'split_screen',
-    $('#splitScreenToggle')?.checked ? '1' : '0'
+    ($('#splitScreenToggle')?.checked || $('#gamingSplitToggle')?.checked) ? '1' : '0'
   );
 
   form.append(
@@ -2128,7 +2172,9 @@ async function start() {
   if ($('#betaSplitRatio')?.value) {
     form.append('split_ratio', $('#betaSplitRatio').value);
   }
-  form.append('swap_split', window._clipifySwapSplit ? '1' : '0');
+  const swapVal = ($('#createSwapSplitToggle')?.checked || window._clipifySwapSplit) ? '1' : '0';
+  form.append('swap_split', swapVal);
+  form.append('whole_gameplay', $('#wholeGameplayToggle')?.checked ? '1' : '0');
   if ($('#betaCaptionsToggle') && !$('#betaCaptionsToggle').checked) {
     form.append('disable_captions', '1');
     form.append('captions_enabled', '0');
@@ -2140,8 +2186,9 @@ async function start() {
   );
 
   const selectedCreateLang = $('#createLanguageSelect')?.value || 'auto';
+  const selectedCaptionLang = $('#createCaptionLanguageSelect')?.value || 'en';
   form.append('language', selectedCreateLang);
-  form.append('caption_language', selectedCreateLang);
+  form.append('caption_language', selectedCaptionLang);
 
   form.append(
     'branding',
@@ -2224,6 +2271,7 @@ async function start() {
     alert(error.message);
 
     create.disabled = false;
+    create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
   } finally {
     state.starting = false;
   }
@@ -2356,6 +2404,7 @@ async function watchJob(jobId) {
         addLog('[Error] ' + detail);
         setPipelineFailure(detail);
         create.disabled = false;
+        create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
       }
     } catch (_) {}
   }, 800);
@@ -2380,6 +2429,7 @@ async function watchJob(jobId) {
           stream.close();
           if (state.es === stream) state.es = null;
           create.disabled = false;
+          create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
           return;
         }
         if (succeeded) {
@@ -2455,12 +2505,11 @@ async function loadJobResult(jobId) {
       }, 700);
 
     } else {
-
-      addLog(
-        '[Done] Job completed but no output files were returned.'
-      );
-
+      const errDetail = d.detail || d.error || 'No Short clips were produced. Check that the local AI/WhisperX runtime is available.';
+      addLog('[Error] ' + errDetail);
+      setPipelineFailure(errDetail);
       create.disabled = false;
+      create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
     }
 
   } catch (error) {
@@ -2470,6 +2519,7 @@ async function loadJobResult(jobId) {
     );
 
     create.disabled = false;
+    create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
   }
 }
 
@@ -2767,6 +2817,11 @@ async function loadResults(outputs, jobId = state.jobId) {
 
   updateEditorClipSwitcher();
   create.disabled = false;
+  create.innerHTML = '<span>Generate Shorts</span><b>→</b>';
+  if (progressPanel) progressPanel.hidden = true;
+  if (state.outputs.length && typeof loadProjects === 'function') {
+    loadProjects().catch(() => {});
+  }
 }
 
 function updateEditorClipSwitcher() {
@@ -3345,7 +3400,7 @@ $('#resetFramingBtn')?.addEventListener('click', () => {
 async function loadProjects() {
 
   const r =
-    await fetch('/api/projects');
+    await fetch('/api/projects', { cache: 'no-store' });
 
   const d =
     await r.json();
@@ -3398,7 +3453,10 @@ async function loadProjects() {
     const thumbnail = firstOutput ? `<video class="project-thumb" muted playsinline preload="none" src="${escapeHtml(thumbWithFrame)}" onmouseenter="if(this.preload==='none'){this.preload='metadata';this.load();}"></video>` : '<div class="project-thumb project-thumb-empty">✦</div>';
 
     el.innerHTML = `
-      ${thumbnail}
+      <div class="project-thumb-col" style="display:flex;flex-direction:column;gap:8px;align-items:stretch;">
+        ${thumbnail}
+        ${firstOutput ? '<button class="ghost project-edit-btn" type="button" style="width:100%;justify-content:center;">✏️ Edit</button>' : ''}
+      </div>
 
       <div class="project-main">
 
@@ -3417,6 +3475,7 @@ async function loadProjects() {
         </span>
 
         <div class="project-outputs">${outputTitles}</div>
+        ${Array.isArray(x.published_platforms) && x.published_platforms.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${x.published_platforms.map(p => `<span style="font-size:0.7rem;padding:2px 8px;border-radius:999px;background:rgba(74,222,128,0.14);border:1px solid rgba(74,222,128,0.35);color:#4ade80;">Published: ${escapeHtml(String(p).toUpperCase())}</span>`).join('')}</div>` : ''}
 
       </div>
 
@@ -3427,6 +3486,12 @@ async function loadProjects() {
         <button class="ghost project-delete" title="Move project to Recently deleted">Delete</button>
       </div>
     `;
+
+    el.querySelector('.project-edit-btn')?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (firstOutput) await selectReview(x.id, firstOutput);
+    });
 
     el
       .querySelector('.project-open')
@@ -3608,7 +3673,13 @@ $('#newBtn')
   };
 
 if (create) {
-  create.addEventListener('click', start);
+  create.addEventListener('click', () => {
+    if (typeof window.clipifyRequireClipGate === 'function') {
+      window.clipifyRequireClipGate(start);
+    } else {
+      start();
+    }
+  });
 }
 
 function navigateTo(id) {
@@ -3641,6 +3712,10 @@ function navigateTo(id) {
     if (target === 'campaigns' && window.showCampaignsModal) window.showCampaignsModal();
     return;
   }
+  const scrollToEditor = (target === 'editor');
+  if (scrollToEditor) {
+    target = 'projects';
+  }
   if (location.hash.slice(1) !== target) {
     location.hash = target;
   }
@@ -3660,21 +3735,39 @@ function navigateTo(id) {
   $$('[data-nav]').forEach(a =>
     a.classList.toggle('active', a.dataset.nav === activeSectionId)
   );
-  if (target === 'projects') loadProjects();
-  if (target === 'storage') loadStorageConfig();
-  if (target === 'assets') loadProjects().then(loadAssets);
-  if (target === 'editor') {
+  if (scrollToEditor) {
+    setTimeout(() => {
+      const ed = document.getElementById('editor');
+      if (ed) ed.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  }
+  if (target === 'projects') {
+    loadProjects();
+    if (typeof window.refreshProjectsHub === 'function') window.refreshProjectsHub();
     if (typeof renderEditorShortsTray === 'function') {
       requestAnimationFrame(() => renderEditorShortsTray());
     }
   }
+  if (target === 'storage') loadStorageConfig();
+  if (target === 'stories' && typeof window.initAnimatedStoriesView === 'function') window.initAnimatedStoriesView();
+  if (target === 'ai-video' && typeof window.initAiVideoCreation === 'function') window.initAiVideoCreation();
+  if (target === 'vip' && typeof window.initVipView === 'function') window.initVipView();
+  if (target === 'assets') loadProjects().then(loadAssets);
   if (target === 'trending') {
     if (typeof window.loadTrending === 'function') window.loadTrending();
+  }
+  if (target === 'autoclip') {
+    if (typeof window.initAutoClippingView === 'function') window.initAutoClippingView();
+  }
+  if (target === 'promote') {
+    if (typeof window.initPromoteClipsView === 'function') window.initPromoteClipsView();
   }
   if (window.scrollY > 120) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
+
+window.navigateTo = navigateTo;
 
 window.clipTrendingVideo = function(videoUrl) {
   if (!videoUrl) return;
@@ -3787,9 +3880,40 @@ async function handleOpenOutput(e) {
   }
 }
 
-$('#openInput')?.addEventListener('click', handleOpenInput);
-$('#openOutput')?.addEventListener('click', handleOpenOutput);
-$('#openOutput2')?.addEventListener('click', handleOpenOutput);
+function bindNavigationControls() {
+  const inp = $('#openInput');
+  if (inp && !inp.dataset.wired) { inp.dataset.wired = '1'; inp.addEventListener('click', handleOpenInput); }
+  const out1 = $('#openOutput');
+  if (out1 && !out1.dataset.wired) { out1.dataset.wired = '1'; out1.addEventListener('click', handleOpenOutput); }
+  const out2 = $('#openOutput2');
+  if (out2 && !out2.dataset.wired) { out2.dataset.wired = '1'; out2.addEventListener('click', handleOpenOutput); }
+  const stor = $('#openStorageBtn');
+  if (stor && !stor.dataset.wired) {
+    stor.dataset.wired = '1';
+    stor.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      navigateTo('storage');
+    });
+  }
+  document.querySelectorAll('.sidebar nav a[data-nav]').forEach(link => {
+    if (link.dataset.navWired) return;
+    link.dataset.navWired = '1';
+    link.addEventListener('click', (e) => {
+      const navTarget = link.dataset.nav;
+      const href = link.getAttribute('href') || '';
+      if (!navTarget || href === '/live' || href === '/narrate') return;
+      if (href.startsWith('#')) {
+        e.preventDefault();
+        navigateTo(navTarget);
+      }
+    });
+  });
+}
+bindNavigationControls();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bindNavigationControls);
+}
 
 window.addEventListener(
   'hashchange',
@@ -3871,7 +3995,67 @@ function initSocialPublishing() {
   const featuredPublish = $('#featuredPublish');
   const reviewPublish = $('#reviewPublish');
   const statusMsg = $('#publishStatusMsg');
+  const accountStatusEl = $('#publishAccountStatus');
+  const autoMetaBtn = $('#btnAutoGenerateMeta');
   const pubTabs = $$('.pub-tab');
+  let cachedSocialAccounts = {};
+
+  async function refreshPublishAccountStatus() {
+    if (!accountStatusEl) return;
+    const plat = ($('#publishPlatform')?.value || 'youtube').toLowerCase();
+    if (plat === 'package') {
+      accountStatusEl.innerHTML = `<span style="color:#a1a1aa;">Local zip/folder export (no account needed)</span>`;
+      return;
+    }
+    try {
+      const res = await fetch('/api/publish/accounts');
+      const data = await res.json();
+      cachedSocialAccounts = data.accounts || {};
+    } catch (_) {
+      cachedSocialAccounts = {};
+    }
+    const info = cachedSocialAccounts[plat];
+    if (info && info.connected) {
+      const label = info.account_name || info.channel_title || info.username || plat;
+      accountStatusEl.innerHTML = `<span style="color:#4ade80;">● Connected: ${escapeHtml(label)}</span>`;
+    } else if (plat === 'youtube' || plat === 'instagram') {
+      accountStatusEl.innerHTML = `
+        <span style="color:#fca5a5;">○ Not connected</span>
+        <button type="button" id="btnModalConnectOAuth" style="background:#fafafa;color:#09090b;border:none;border-radius:6px;padding:4px 10px;font-size:0.76rem;font-weight:600;cursor:pointer;">Connect</button>
+      `;
+      $('#btnModalConnectOAuth')?.addEventListener('click', async () => {
+        try {
+          const r = await fetch(`/api/publish/oauth/${plat}/start`);
+          const d = await r.json();
+          if (!d.ok || !d.auth_url) {
+            if (statusMsg) {
+              statusMsg.style.display = 'block';
+              statusMsg.style.background = 'rgba(239,68,68,0.15)';
+              statusMsg.style.border = '1px solid rgba(239,68,68,0.4)';
+              statusMsg.style.color = '#ef4444';
+              statusMsg.textContent = d.error || `OAuth client credentials for ${plat} are not configured.`;
+            }
+            return;
+          }
+          window.open(d.auth_url, `clipify_oauth_${plat}`, 'width=560,height=680');
+        } catch (err) {
+          if (statusMsg) {
+            statusMsg.style.display = 'block';
+            statusMsg.style.color = '#ef4444';
+            statusMsg.textContent = `OAuth error: ${err.message}`;
+          }
+        }
+      });
+    } else {
+      accountStatusEl.innerHTML = `<span style="color:#a1a1aa;">Manual studio handoff (${plat})</span>`;
+    }
+  }
+
+  window.addEventListener('message', (ev) => {
+    if (ev?.data?.type === 'clipify:oauthDone') {
+      refreshPublishAccountStatus();
+    }
+  });
 
   // Ensure modal is strictly hidden on initial page load
   if (modal) {
@@ -3902,9 +4086,35 @@ function initSocialPublishing() {
       }
     }).catch(() => { });
 
+    refreshPublishAccountStatus();
     modal.style.display = 'flex';
     modal.hidden = false;
   }
+
+  autoMetaBtn?.addEventListener('click', async () => {
+    const jobId = $('#publishJobId')?.value || '';
+    const filename = $('#publishFilename')?.value || '';
+    const title = $('#publishTitle')?.value || '';
+    const platform = $('#publishPlatform')?.value || 'youtube';
+    autoMetaBtn.disabled = true;
+    autoMetaBtn.textContent = 'Generating...';
+    try {
+      const res = await fetch('/api/publish/metadata/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: jobId, filename, title, platform })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        if (data.title) $('#publishTitle').value = data.title;
+        if (data.description) $('#publishDescription').value = data.description;
+      }
+    } catch (_) {
+    } finally {
+      autoMetaBtn.disabled = false;
+      autoMetaBtn.textContent = 'Auto-Fill Metadata';
+    }
+  });
 
   function closePublish() {
     if (modal) {
@@ -3945,6 +4155,7 @@ function initSocialPublishing() {
       if (submitBtn) {
         submitBtn.textContent = platform === 'package' ? '📦 Export Package' : `🚀 Publish to ${tab.textContent}`;
       }
+      refreshPublishAccountStatus();
     });
   });
 
@@ -3973,7 +4184,11 @@ function initSocialPublishing() {
         body: JSON.stringify({ job_id: jobId, filename, platform, title, description, privacy })
       });
       const data = await resp.json();
-      if (!resp.ok || !data.ok) throw new Error(data.error || 'Publishing failed.');
+      if (!resp.ok || !data.ok) {
+        if (data && data.needs_auth) refreshPublishAccountStatus();
+        throw new Error(data.error || 'Publishing failed.');
+      }
+      if (typeof loadProjects === 'function') loadProjects();
 
       if (statusMsg) {
         statusMsg.style.background = 'rgba(74,222,128,0.15)';
@@ -4062,6 +4277,7 @@ function initAIModelManagement() {
         body: JSON.stringify({ provider: 'ollama' })
       });
       loadOptions();
+      if (window.loadHealth) window.loadHealth();
     } catch (_) { }
   });
 
@@ -4074,7 +4290,16 @@ function initAIModelManagement() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: 'huggingface' })
       });
+      if (window.loadHealth) window.loadHealth();
     } catch (_) { }
+  });
+
+  const btnToggleHfVis = $('#btnToggleHfTokenVis');
+  btnToggleHfVis?.addEventListener('click', () => {
+    if (!hfTokenInput) return;
+    const show = hfTokenInput.type === 'password';
+    hfTokenInput.type = show ? 'text' : 'password';
+    btnToggleHfVis.textContent = show ? 'Hide' : 'Show';
   });
 
   hfModelSelect?.addEventListener('change', async () => {
@@ -4082,8 +4307,10 @@ function initAIModelManagement() {
       await fetch('/api/models/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hf_model: hfModelSelect.value })
+        body: JSON.stringify({ provider: 'huggingface', hf_model: hfModelSelect.value })
       });
+      if (typeof loadOptions === 'function') await loadOptions();
+      if (window.loadHealth) window.loadHealth();
     } catch (_) { }
   });
 
@@ -4094,31 +4321,34 @@ function initAIModelManagement() {
       return;
     }
     btnVerifyHf.disabled = true;
-    btnVerifyHf.textContent = 'Verifying…';
-    if (hfStatusMsg) hfStatusMsg.textContent = 'Connecting to Hugging Face API…';
+    btnVerifyHf.textContent = 'Connecting…';
+    if (hfStatusMsg) hfStatusMsg.textContent = 'Connecting to Hugging Face Inference Router…';
     try {
       const res = await fetch('/api/models/huggingface/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token })
+        body: JSON.stringify({ token, hf_model: hfModelSelect?.value || '' })
       });
       const data = await res.json();
       if (data.ok) {
+        if (hfModelSelect && data.hf_model) hfModelSelect.value = data.hf_model;
         if (hfStatusMsg) {
-          hfStatusMsg.innerHTML = `<span style="color:#4ade80;">✓ Verified & Connected as <b>${data.name}</b> (${data.type})</span>`;
+          hfStatusMsg.innerHTML = `<span style="color:#4ade80;">✓ Connected as <b>${data.name}</b> • ${data.hf_model || 'HF Router'}</span>`;
         }
         if ($('#healthDot')) $('#healthDot').classList.add('online');
-        if ($('#healthText')) $('#healthText').textContent = 'Hugging Face API connected';
+        if ($('#healthText')) $('#healthText').textContent = `Cloud AI: ${data.hf_model || 'Hugging Face'}`;
+        if (typeof loadOptions === 'function') await loadOptions();
+        if (window.loadHealth) window.loadHealth();
       } else {
         if (hfStatusMsg) {
-          hfStatusMsg.innerHTML = `<span style="color:#ef4444;">✗ ${data.error || 'Invalid token'}</span>`;
+          hfStatusMsg.innerHTML = `<span style="color:#fca5a5;">✗ ${data.error || 'Connection failed'}</span>`;
         }
       }
     } catch (err) {
-      if (hfStatusMsg) hfStatusMsg.innerHTML = `<span style="color:#ef4444;">✗ Error: ${err.message}</span>`;
+      if (hfStatusMsg) hfStatusMsg.innerHTML = `<span style="color:#fca5a5;">✗ Error: ${err.message}</span>`;
     } finally {
       btnVerifyHf.disabled = false;
-      btnVerifyHf.textContent = 'Verify Token';
+      btnVerifyHf.textContent = 'Connect';
     }
   });
 
@@ -6497,8 +6727,232 @@ async function saveStorageLocation(key, resetDefault) {
   if (!steps.length) return;
   let activeIdx = 0;
   setInterval(() => {
+    if (document.hidden) return;
+    const createEl = document.getElementById('create');
+    if (createEl && !createEl.classList.contains('visible')) return;
     if (window.state && (window.state.starting || window.state.running)) return;
     activeIdx = (activeIdx + 1) % steps.length;
     steps.forEach((s, i) => s.classList.toggle('active', i === activeIdx));
   }, 2600);
+})();
+
+// Keep Enable 2-panel split screen, Gaming Split-Screen Layout, Whole Gameplay & Swap Panels synchronized
+(function initLanguageSearchFilters() {
+  function bindLangSearch(inputId, selectId, keepValue) {
+    const inp = document.getElementById(inputId);
+    const sel = document.getElementById(selectId);
+    if (!inp || !sel) return;
+    const allOpts = Array.from(sel.options).map((o) => ({ value: o.value, text: o.text }));
+    inp.addEventListener('input', () => {
+      const q = inp.value.trim().toLowerCase();
+      const prev = sel.value;
+      const filtered = allOpts.filter((o) => !q || o.value === keepValue || o.text.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
+      sel.innerHTML = filtered.map((o) => `<option value="${o.value}">${o.text}</option>`).join('');
+      if (filtered.some((o) => o.value === prev)) {
+        sel.value = prev;
+      } else if (filtered.length > 1 && q) {
+        const nonPinned = filtered.find((o) => o.value !== keepValue);
+        if (nonPinned) sel.value = nonPinned.value;
+      }
+    });
+  }
+  bindLangSearch('createLanguageSearch', 'createLanguageSelect', 'auto');
+  bindLangSearch('createCaptionLanguageSearch', 'createCaptionLanguageSelect', 'en');
+})();
+
+(function initSplitScreenSync() {
+  const splitEl = document.getElementById('splitScreenToggle');
+  const gamingEl = document.getElementById('gamingSplitToggle');
+  const wholeEl = document.getElementById('wholeGameplayToggle');
+  const swapEl = document.getElementById('createSwapSplitToggle');
+  if (!splitEl || !gamingEl) return;
+  gamingEl.addEventListener('change', () => {
+    if (gamingEl.checked && !splitEl.checked) {
+      splitEl.checked = true;
+    }
+  });
+  if (wholeEl) {
+    wholeEl.addEventListener('change', () => {
+      if (wholeEl.checked) {
+        if (!gamingEl.checked) gamingEl.checked = true;
+        if (!splitEl.checked) splitEl.checked = true;
+      }
+    });
+  }
+  if (swapEl) {
+    swapEl.addEventListener('change', () => {
+      window._clipifySwapSplit = !!swapEl.checked;
+      if (swapEl.checked) {
+        if (!gamingEl.checked) gamingEl.checked = true;
+        if (!splitEl.checked) splitEl.checked = true;
+      }
+    });
+  }
+  splitEl.addEventListener('change', () => {
+    if (!splitEl.checked) {
+      if (gamingEl.checked) gamingEl.checked = false;
+      if (wholeEl && wholeEl.checked) wholeEl.checked = false;
+      if (swapEl && swapEl.checked) { swapEl.checked = false; window._clipifySwapSplit = false; }
+    }
+  });
+})();
+
+// 4K / 8K Quality Warning Modal (Clipify monochrome theme)
+function show4kQualityWarningModal() {
+  let modal = document.getElementById('clipify4kWarningModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'clipify4kWarningModal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.style.cssText = [
+      'position:fixed', 'inset:0', 'z-index:99998',
+      'display:flex', 'align-items:center', 'justify-content:center', 'padding:16px',
+      'background:rgba(0,0,0,0.72)'
+    ].join(';');
+    modal.innerHTML = `
+      <div style="width:100%;max-width:410px;background:#121215;border:1px solid #27272a;border-radius:14px;padding:20px 22px;color:#fafafa;box-shadow:0 20px 60px rgba(0,0,0,0.65);font-family:inherit;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#a1a1aa;">Video Quality Notice</span>
+        </div>
+        <h3 style="margin:0 0 8px;font-size:16px;font-weight:700;color:#fafafa;">4K / 8K Quality Selected</h3>
+        <p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#a1a1aa;">
+          Choosing 4K / 8K videos might make the video pixelated after vertical scaling and can use up to 10x more storage than 1080p.
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" id="clipify4kUse1080Btn" style="padding:8px 14px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#a1a1aa;font-size:13px;font-weight:600;cursor:pointer;">Use 1080p</button>
+          <button type="button" id="clipify4kOkBtn" style="padding:8px 18px;border-radius:8px;border:none;background:#fafafa;color:#09090b;font-size:13px;font-weight:700;cursor:pointer;">OK</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const close = () => { modal.style.display = 'none'; };
+    modal.querySelector('#clipify4kOkBtn')?.addEventListener('click', close);
+    modal.querySelector('#clipify4kUse1080Btn')?.addEventListener('click', () => {
+      const q1 = document.getElementById('youtubeQuality');
+      const q2 = document.getElementById('proYtQualitySelect');
+      if (q1 && q1.value === '4320') { q1.value = '1080'; q1.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (q2 && q2.value === '4320') { q2.value = '1080'; q2.dispatchEvent(new Event('change', { bubbles: true })); }
+      close();
+    });
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  }
+  modal.style.display = 'flex';
+}
+
+['youtubeQuality', 'proYtQualitySelect'].forEach((id) => {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  sel.addEventListener('change', (ev) => {
+    if (ev && ev.isTrusted && String(sel.value) === '4320') {
+      show4kQualityWarningModal();
+    }
+  });
+});
+
+// Auto-save & Reset Create Section Preferences (watermark, split screen, captions, duration, etc.)
+(function initCreatePreferencesPersistence() {
+  const STORAGE_KEY = 'clipify_create_prefs_v1';
+  const SKIP_IDS = new Set(['youtubeUrl', 'hfTokenInput', 'ollamaDownloadInput', 'modelSelect', 'videoInput', 'logoUploadInput', 'resetCreatePrefsBtn']);
+
+  function isTrackable(el) {
+    if (!el || !el.id || SKIP_IDS.has(el.id)) return false;
+    if (el.type === 'file' || el.type === 'password' || el.name === 'fake_username_sink') return false;
+    return true;
+  }
+
+  function savePrefs() {
+    const createEl = document.getElementById('create');
+    if (!createEl) return;
+    const data = { fields: {}, mode: '' };
+    createEl.querySelectorAll('input, select, textarea').forEach((el) => {
+      if (!isTrackable(el)) return;
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        data.fields[el.id] = { checked: !!el.checked };
+      } else {
+        data.fields[el.id] = { value: el.value };
+      }
+    });
+    const activeMode = createEl.querySelector('.mode.active[data-mode]');
+    if (activeMode) data.mode = activeMode.getAttribute('data-mode') || '';
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
+  }
+
+  function restorePrefs() {
+    const createEl = document.getElementById('create');
+    if (!createEl) return;
+    let raw = null;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch (_) {}
+    if (!raw) return;
+    let data = null;
+    try { data = JSON.parse(raw); } catch (_) { return; }
+    if (!data || typeof data !== 'object') return;
+
+    const fields = data.fields || {};
+    Object.keys(fields).forEach((id) => {
+      const el = document.getElementById(id);
+      if (!isTrackable(el)) return;
+      const entry = fields[id];
+      if ((el.type === 'checkbox' || el.type === 'radio') && 'checked' in entry) {
+        if (el.checked !== !!entry.checked) {
+          el.checked = !!entry.checked;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      } else if ('value' in entry && entry.value !== undefined) {
+        if (el.tagName === 'SELECT') {
+          const hasOpt = Array.from(el.options).some(o => o.value === String(entry.value));
+          if (!hasOpt) return;
+        }
+        el.value = entry.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    if (data.mode) {
+      const modeBtn = createEl.querySelector(`.mode[data-mode="${data.mode}"]`);
+      if (modeBtn) modeBtn.click();
+    }
+  }
+
+  function resetPrefs() {
+    const createEl = document.getElementById('create');
+    if (!createEl) return;
+    try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+    createEl.querySelectorAll('input, select, textarea').forEach((el) => {
+      if (!isTrackable(el)) return;
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        el.checked = el.defaultChecked;
+      } else if (el.tagName === 'SELECT') {
+        const defOpt = Array.from(el.options).find(o => o.defaultSelected) || el.options[0];
+        if (defOpt) el.value = defOpt.value;
+      } else {
+        el.value = el.defaultValue;
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const viralBtn = createEl.querySelector('.mode[data-mode="viral"]');
+    if (viralBtn) viralBtn.click();
+    if (typeof window.showToast === 'function') {
+      window.showToast('✓ Create preferences reset to defaults');
+    }
+  }
+
+  function init() {
+    const createEl = document.getElementById('create');
+    if (!createEl) return;
+    restorePrefs();
+    createEl.addEventListener('change', (e) => { if (isTrackable(e.target)) savePrefs(); });
+    createEl.addEventListener('input', (e) => { if (isTrackable(e.target)) savePrefs(); });
+    createEl.querySelectorAll('.mode[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setTimeout(savePrefs, 20));
+    });
+    document.getElementById('resetCreatePrefsBtn')?.addEventListener('click', resetPrefs);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

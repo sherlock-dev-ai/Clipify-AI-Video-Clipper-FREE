@@ -48,8 +48,8 @@
       "size": 10205
     },
     "templates/index.html": {
-      "sha256": "ae79cb5d25be78710dd8e0a66ae3d32decb6fd44fbe0de111c649e007afcdc17",
-      "size": 294911
+      "sha256": "98c257a0005354bd292a5a25a90469723ce7b5d5ac7d869d3bd48bef6557509a",
+      "size": 293682
     },
     "templates/live.html": {
       "sha256": "bd0e2d48dbaf6c6cd8a11aeffdd5a22bb22b7aedcb410f9fd0513f724b760501",
@@ -72,8 +72,8 @@
       "size": 8509
     },
     "static/ai_video_creation.js": {
-      "sha256": "34894379a6c6aaaffc13a979cc08fd69ab41fbdebe7bd919e01e62d56ac94ce5",
-      "size": 30441
+      "sha256": "1a72396ac20a795cd9bce270d106cef42bd78e8c6ccaa7c8fd8177854c4bce18",
+      "size": 34182
     },
     "static/android_bridge.js": {
       "sha256": "1b7ac49bc1b34d39cf93a465cd425b811bf8d04fc7b362c35a92a63915661944",
@@ -84,8 +84,8 @@
       "size": 21314
     },
     "static/app.js": {
-      "sha256": "ea4f70c1aa3e59b5df67658d949799479284fd1a62e8db574dca2f5fd69d4058",
-      "size": 253443
+      "sha256": "69b58caed11bfde4b6e7249d7a5306a603d22759f5381d524a9a0f95ff3280a8",
+      "size": 253467
     },
     "static/author-avatar.png": {
       "sha256": "c212ca53ce2627e99fed52264ba6533084d63fe918fc1517858fc25afaf826b1",
@@ -352,8 +352,8 @@
       "size": 11274
     },
     "static/promote_clips.js": {
-      "sha256": "4205d025f86b52b77f88598c83c94ce8a665e30a389ba056c2f29d73a3046345",
-      "size": 23658
+      "sha256": "35e2c4845e1bf97cf3c67b0ad4d4bb80b401b5af06c5bc356505d92373c5f554",
+      "size": 23453
     },
     "static/review_player.js": {
       "sha256": "003592f3376c66caa1a95c142334fad9a5db9b1cdad134dead60ebbc6a570335",
@@ -424,8 +424,8 @@
       "size": 48869
     },
     "static/v7_features.css": {
-      "sha256": "ac4d9d44bb6a3f1f2c1ecbb8032d4b7bc32669e620f1f3fa788e8d9fc237babb",
-      "size": 9704
+      "sha256": "8b703bc9452f1a43ad772e47ec50c0680195743a72c9a193a45e48c07ce63ee1",
+      "size": 11033
     },
     "static/v7_features.js": {
       "sha256": "4ad45e24ee1afb7cbc5d44ff5de7df78ec11fd697d14aa70763fd0a169c3f045",

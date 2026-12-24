@@ -624,8 +624,8 @@ $$('.mode-card').forEach(btn =>
 
 function syncDuration() {
 
-  let min = +minDuration.value;
-  let max = +maxDuration.value;
+  let min = Math.max(5, Math.min(180, +minDuration.value || 25));
+  let max = Math.max(5, Math.min(180, +maxDuration.value || 60));
 
   if (min > max) {
     max = min;
@@ -633,7 +633,7 @@ function syncDuration() {
   }
 
   $('#durationNote').textContent =
-    `Recommended: ${min}–${max} seconds. Qwen can refine boundaries inside candidates.`;
+    `Selected: ${min}–${max} seconds (max 180s). Qwen can refine boundaries inside candidates.`;
 }
 
 minDuration?.addEventListener('change', syncDuration);
@@ -4981,8 +4981,8 @@ function initBetaTestingSection() {
           job_id: betaState.jobId,
           mode: 'viral',
           clips: $('#betaClipsCount')?.value || 2,
-          min_duration: 25,
-          max_duration: 60,
+          min_duration: Math.max(5, Math.min(180, +(minDuration?.value || 25))),
+          max_duration: Math.max(5, Math.min(180, +(maxDuration?.value || 60))),
           trim_start: +(betaTextStart?.value || 0),
           trim_end: +(betaTextEnd?.value || 0),
           split_screen: splitScreen,

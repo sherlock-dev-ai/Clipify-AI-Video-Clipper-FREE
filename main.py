@@ -699,18 +699,16 @@ def _env_duration(name: str, default: int) -> int:
         val = int(str(raw).split()[0])
     except (TypeError, ValueError):
         val = default
-    # Old project defaults were 45 / 120 — those are no longer valid for Shorts.
+    # Old project default of 45s min is no longer used for Shorts.
     if name == "MIN_CLIP_DURATION" and val == 45:
         val = default
-    if name == "MAX_CLIP_DURATION" and val == 120:
-        val = default
-    return max(5, min(60, val))
+    return max(5, min(180, val))
 
 
 MIN_CLIP_DURATION = _env_duration("MIN_CLIP_DURATION", 25)
 MAX_CLIP_DURATION = _env_duration("MAX_CLIP_DURATION", 60)
 if MAX_CLIP_DURATION < MIN_CLIP_DURATION:
-    MAX_CLIP_DURATION = 60
+    MAX_CLIP_DURATION = min(180, max(MIN_CLIP_DURATION, 60))
 PREFERRED_MIN_CLIP_DURATION = max(MIN_CLIP_DURATION, min(MAX_CLIP_DURATION, _env_duration("PREFERRED_MIN_CLIP_DURATION", 30)))
 PREFERRED_MAX_CLIP_DURATION = max(PREFERRED_MIN_CLIP_DURATION, min(MAX_CLIP_DURATION, _env_duration("PREFERRED_MAX_CLIP_DURATION", 55)))
 
@@ -2008,11 +2006,294 @@ def transcribe_with_progress(audio_file_path, transcriber):
             else:
                 active_lang = active_lang.strip().lower()
 
-            transcription = transcriber.transcribe(
-                audio_file_path=audio_file_path,
-                iso6391_lang_code=active_lang,
-                batch_size=t_batch_size,
-            )
+            import datetime as _dt
+            import json as _json
+            import re as _re
+            import shutil as _shutil
+            import subprocess as _sp
+            import tempfile as _tempfile
+            import threading as _threading
+            from clipsai.transcribe.transcription import Transcription as _ClipsTranscription
+
+            def _resolve_ffprobe():
+                probe_cand = globals().get("FFPROBE_BIN")
+                if probe_cand and os.path.exists(str(probe_cand)):
+                    return str(probe_cand)
+                if "FFMPEG_BIN" in globals() and FFMPEG_BIN:
+                    sib = os.path.join(os.path.dirname(FFMPEG_BIN), "ffprobe" + (".exe" if os.name == "nt" else ""))
+                    if os.path.exists(sib):
+                        return sib
+                return _shutil.which("ffprobe") or "ffprobe"
+
+            def _probe_audio_meta(media_path):
+                dur_val = 0.0
+                has_aud = True
+                ffprobe_exe = _resolve_ffprobe()
+                try:
+                    p = _sp.run(
+                        [ffprobe_exe, "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", media_path],
+                        capture_output=True, text=True, timeout=30
+                    )
+                    if p.returncode == 0 and p.stdout.strip():
+                        info = _json.loads(p.stdout)
+                        dur_val = float((info.get("format") or {}).get("duration") or 0.0)
+                        streams = info.get("streams") or []
+                        has_aud = any((s.get("codec_type") == "audio") for s in streams)
+                        if dur_val <= 0.0:
+                            for s in streams:
+                                if s.get("duration"):
+                                    dur_val = max(dur_val, float(s["duration"]))
+                        return dur_val, has_aud
+                except Exception:
+                    pass
+                try:
+                    p = _sp.run([FFMPEG_BIN, "-hide_banner", "-i", media_path], capture_output=True, text=True, timeout=20)
+                    txt = (p.stderr or "") + (p.stdout or "")
+                    m_d = _re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", txt)
+                    if m_d:
+                        dur_val = int(m_d.group(1)) * 3600 + int(m_d.group(2)) * 60 + float(m_d.group(3))
+                    has_aud = "Audio:" in txt
+                except Exception:
+                    pass
+                return dur_val, has_aud
+
+            def _run_large_stack(fn):
+                res_box = {"val": None, "err": None}
+                prev_stack = None
+                try:
+                    prev_stack = _threading.stack_size(8 * 1024 * 1024)
+                except Exception:
+                    prev_stack = None
+                def _worker():
+                    try:
+                        res_box["val"] = fn()
+                    except BaseException as exc:
+                        res_box["err"] = exc
+                t = _threading.Thread(target=_worker, daemon=True)
+                t.start()
+                t.join()
+                if prev_stack is not None:
+                    try:
+                        _threading.stack_size(prev_stack)
+                    except Exception:
+                        pass
+                if res_box["err"] is not None:
+                    raise res_box["err"]
+                return res_box["val"]
+
+            def _char_item(ch, st, en):
+                st_f = max(0.0, float(st))
+                en_f = max(st_f + 0.005, float(en))
+                return {"char": ch, "start_time": st_f, "end_time": en_f, "speaker": None}
+
+            def _build_timeline_transcription(media_path, lang_code, total_dur):
+                # Synthetic timeline markers enable segmentation without burning fake placeholder captions onto video
+                os.environ["DISABLE_CAPTIONS"] = "1"
+                dur_use = max(30.0, float(total_dur or 0.0))
+                chars = []
+                # Generate clean sentence/pause boundaries from uniform intervals so ClipFinder always succeeds
+                step = 3.0
+                cur = 0.0
+                idx = 1
+                while cur < dur_use - 0.5:
+                    end_t = min(dur_use, cur + step)
+                    token = f"Segment {idx}. "
+                    dt_c = (end_t - cur) / max(1, len(token))
+                    for ci, ch in enumerate(token):
+                        chars.append(_char_item(ch, cur + ci * dt_c, cur + (ci + 1) * dt_c))
+                    cur = end_t
+                    idx += 1
+                return _ClipsTranscription({
+                    "source_software": "whisperx",
+                    "time_created": _dt.datetime.now(),
+                    "language": lang_code,
+                    "num_speakers": 1,
+                    "char_info": chars,
+                })
+
+            _fw_cache = {}
+            def _can_use_ct2_cuda():
+                if os.getenv("WHISPERX_DEVICE", "").lower() == "cpu" or os.getenv("CLIPPEDAI_FORCE_CPU_FW") == "1":
+                    return False
+                try:
+                    import ctranslate2 as _ct2
+                    if _ct2.get_cuda_device_count() > 0:
+                        return True
+                except Exception:
+                    pass
+                try:
+                    import torch as _t
+                    return bool(_t.cuda.is_available())
+                except Exception:
+                    return False
+
+            def _transcribe_wav_faster_whisper(wav_path, offset_sec, lang_code):
+                from faster_whisper import WhisperModel
+                if "model" not in _fw_cache:
+                    arch = os.getenv("WHISPERX_MODEL") or os.getenv("TRANSCRIPTION_MODEL") or os.getenv("WHISPER_MODEL") or "tiny"
+                    fw_threads = min(4, max(2, int(os.getenv("WHISPERX_THREADS", "4") or 4)))
+                    want_cuda = _can_use_ct2_cuda()
+                    loaded_m = None
+                    if want_cuda:
+                        try:
+                            try:
+                                loaded_m = WhisperModel(arch, device="cuda", compute_type="float16", local_files_only=True)
+                            except Exception:
+                                loaded_m = WhisperModel(arch, device="cuda", compute_type="float16", local_files_only=False)
+                        except Exception:
+                            loaded_m = None
+                    if loaded_m is None:
+                        try:
+                            loaded_m = WhisperModel(arch, device="cpu", compute_type="int8", cpu_threads=fw_threads, local_files_only=True)
+                        except Exception:
+                            loaded_m = WhisperModel(arch, device="cpu", compute_type="int8", cpu_threads=fw_threads, local_files_only=False)
+                    _fw_cache["model"] = loaded_m
+                fw_model = _fw_cache["model"]
+                segments, _info = fw_model.transcribe(
+                    wav_path,
+                    language=lang_code,
+                    vad_filter=False,
+                    word_timestamps=True,
+                    condition_on_previous_text=False,
+                )
+                out_chars = []
+                for seg in segments:
+                    words = getattr(seg, "words", None)
+                    if words:
+                        for w in words:
+                            w_txt = str(getattr(w, "word", "") or "")
+                            if not w_txt:
+                                continue
+                            w_st = float(getattr(w, "start", seg.start) or seg.start) + offset_sec
+                            w_en = float(getattr(w, "end", seg.end) or seg.end) + offset_sec
+                            if out_chars and out_chars[-1]["char"] != " " and not w_txt.startswith(" "):
+                                out_chars.append(_char_item(" ", w_st, w_st + 0.005))
+                            dt_c = max(0.005, (w_en - w_st) / max(1, len(w_txt)))
+                            for ci, ch in enumerate(w_txt):
+                                out_chars.append(_char_item(ch, w_st + ci * dt_c, w_st + (ci + 1) * dt_c))
+                    else:
+                        txt = str(getattr(seg, "text", "") or "").strip()
+                        if not txt:
+                            continue
+                        if out_chars and out_chars[-1]["char"] != " ":
+                            out_chars.append(_char_item(" ", float(seg.start) + offset_sec, float(seg.start) + offset_sec + 0.005))
+                        s_st = float(seg.start) + offset_sec
+                        s_en = float(seg.end) + offset_sec
+                        dt_c = max(0.005, (s_en - s_st) / max(1, len(txt)))
+                        for ci, ch in enumerate(txt):
+                            out_chars.append(_char_item(ch, s_st + ci * dt_c, s_st + (ci + 1) * dt_c))
+                return out_chars
+
+            def _extract_char_info(t_obj, offset_sec):
+                raw_list = getattr(t_obj, "char_info", None)
+                if raw_list is None and hasattr(t_obj, "_char_info"):
+                    raw_list = getattr(t_obj, "_char_info", None)
+                if raw_list is None and isinstance(t_obj, dict):
+                    raw_list = t_obj.get("char_info")
+                if raw_list is None:
+                    return []
+                out = []
+                for c in raw_list:
+                    if isinstance(c, dict):
+                        ch = str(c.get("char", ""))
+                        st = c.get("start_time")
+                        en = c.get("end_time")
+                        sp = c.get("speaker")
+                    else:
+                        ch = str(getattr(c, "char", ""))
+                        st = getattr(c, "start_time", None)
+                        en = getattr(c, "end_time", None)
+                        sp = getattr(c, "speaker", None)
+                    if st is None and en is None:
+                        out.append({"char": ch, "start_time": None, "end_time": None, "speaker": sp})
+                    else:
+                        st_f = max(0.0, float(st if st is not None else en) + offset_sec)
+                        en_f = max(st_f, float(en if en is not None else st) + offset_sec)
+                        out.append({"char": ch, "start_time": st_f, "end_time": en_f, "speaker": sp})
+                return out
+
+            _dur_sec, _has_audio = _probe_audio_meta(audio_file_path)
+            _chunk_sec = max(120, int(os.getenv("CLIPPEDAI_TRANSCRIBE_CHUNK_SEC", "600") or 600))
+            _direct_fw = os.getenv("CLIPPEDAI_DIRECT_FASTER_WHISPER") == "1"
+            _skip_wx = os.getenv("CLIPPEDAI_SKIP_WHISPERX") == "1"
+            _force_chunked = os.getenv("CLIPPEDAI_CHUNKED_TRANSCRIBE") == "1"
+            _has_cuda_fw = _can_use_ct2_cuda()
+            if not _direct_fw and os.getenv("CLIPPEDAI_FORCE_WHISPERX") != "1":
+                if (not _has_cuda_fw and _dur_sec > 1800) or _dur_sec > 3600:
+                    _direct_fw = True
+
+            if not _has_audio:
+                print(" [Transcribe] Source has no audio track; using timeline segmentation.", flush=True)
+                transcription = _build_timeline_transcription(audio_file_path, active_lang, _dur_sec)
+            elif _skip_wx:
+                print(f" [Transcribe] Safe timeline fallback mode enabled (duration={_dur_sec:.1f}s).", flush=True)
+                transcription = _build_timeline_transcription(audio_file_path, active_lang, _dur_sec)
+            elif _direct_fw or _force_chunked or _dur_sec > _chunk_sec:
+                total_dur = _dur_sec if _dur_sec > 0 else float(_chunk_sec)
+                num_chunks = max(1, int((total_dur + _chunk_sec - 1) // _chunk_sec)) if _dur_sec > 0 else 1
+                _fw_dev_tag = "CUDA" if _has_cuda_fw else "CPU"
+                mode_label = f"Direct {_fw_dev_tag} faster-whisper (no Silero VAD)" if _direct_fw else "Chunked WhisperX"
+                print(f" [Transcribe] {mode_label}: {total_dur:.1f}s split into {num_chunks} chunk(s) of up to {_chunk_sec}s.", flush=True)
+                merged_chars = []
+                tmp_chunk_dir = _tempfile.mkdtemp(prefix="clipify_tx_chunks_")
+                try:
+                    for c_idx in range(num_chunks):
+                        c_start = float(c_idx * _chunk_sec)
+                        c_len = float(min(_chunk_sec, max(1.0, total_dur - c_start))) if _dur_sec > 0 else float(_chunk_sec)
+                        c_wav = os.path.join(tmp_chunk_dir, f"chunk_{c_idx:04d}.wav")
+                        print(f" [Transcribe] Processing chunk {c_idx + 1}/{num_chunks} ({c_start:.0f}s - {c_start + c_len:.0f}s)...", flush=True)
+                        _sp.run(
+                            [FFMPEG_BIN, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{c_start:.3f}", "-t", f"{c_len:.3f}", "-i", audio_file_path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", c_wav],
+                            check=False, timeout=180
+                        )
+                        if not os.path.exists(c_wav) or os.path.getsize(c_wav) < 1024:
+                            continue
+                        chunk_chars = []
+                        if not _direct_fw:
+                            try:
+                                chunk_t = _run_large_stack(
+                                    lambda w=c_wav: transcriber.transcribe(
+                                        audio_file_path=w,
+                                        iso6391_lang_code=active_lang,
+                                        batch_size=t_batch_size,
+                                    )
+                                )
+                                chunk_chars = _extract_char_info(chunk_t, c_start)
+                            except Exception as wx_chunk_err:
+                                print(f" [Transcribe] WhisperX chunk {c_idx + 1} fell back to faster-whisper: {wx_chunk_err}", flush=True)
+                        if not chunk_chars:
+                            chunk_chars = _run_large_stack(
+                                lambda w=c_wav, st=c_start: _transcribe_wav_faster_whisper(w, st, active_lang)
+                            )
+                        if chunk_chars:
+                            if merged_chars and merged_chars[-1].get("char") != " " and chunk_chars[0].get("char") != " ":
+                                merged_chars.append(_char_item(" ", c_start, c_start + 0.005))
+                            merged_chars.extend(chunk_chars)
+                        try:
+                            os.remove(c_wav)
+                        except OSError:
+                            pass
+                finally:
+                    _shutil.rmtree(tmp_chunk_dir, ignore_errors=True)
+                if merged_chars:
+                    transcription = _ClipsTranscription({
+                        "source_software": "whisperx",
+                        "time_created": _dt.datetime.now(),
+                        "language": active_lang,
+                        "num_speakers": 1,
+                        "char_info": merged_chars,
+                    })
+                else:
+                    print(" [Transcribe] No speech recognized across chunks; using timeline segmentation.", flush=True)
+                    transcription = _build_timeline_transcription(audio_file_path, active_lang, total_dur)
+            else:
+                transcription = _run_large_stack(
+                    lambda: transcriber.transcribe(
+                        audio_file_path=audio_file_path,
+                        iso6391_lang_code=active_lang,
+                        batch_size=t_batch_size,
+                    )
+                )
         except Exception as rt_err:
             err_low = str(rt_err).lower()
             if "json.exception.type_error.305" in err_low or "cannot use operator[]" in err_low or "vocabulary" in err_low:
@@ -2248,8 +2529,10 @@ def create_transcriber(model_size: str) -> "Transcriber":
         asr_opts.setdefault("hallucination_silence_threshold", 2.0)
         if kwargs["device"] == "cpu":
             cpu_count = os.cpu_count() or 4
-            safe_cpu_threads = min(8, max(4, cpu_count))
-            kwargs["threads"] = int(os.getenv("WHISPERX_THREADS", str(safe_cpu_threads)))
+            safe_cpu_threads = min(6, max(2, cpu_count // 2))
+            env_threads = os.getenv("WHISPERX_THREADS")
+            req_threads = int(env_threads) if (env_threads and env_threads.isdigit()) else safe_cpu_threads
+            kwargs["threads"] = max(2, min(8, req_threads))
             # Accelerate CPU Whisper inference while keeping fallback capability
             asr_opts.setdefault("beam_size", int(os.getenv("WHISPERX_BEAM_SIZE", "1")))
             asr_opts.setdefault("best_of", int(os.getenv("WHISPERX_BEST_OF", "1")))
@@ -6636,11 +6919,18 @@ def _compose_gaming_split_layout(source_path: str, output_path: str,
         prof = get_upscale_profile()
         flags = prof.get("scale_flags", "lanczos")
         divider = top_h - 2
-        # Whole gameplay (16:9 gameplay center-cropped without black sidebars)
-        gameplay_crop = (
-            f"scale={target_w}:{game_h}:force_original_aspect_ratio=increase:flags={flags},"
-            f"crop={target_w}:{game_h}:(in_w-out_w)/2:(in_h-out_h)/2,setsar=1"
-        )
+        whole_gameplay = os.getenv("CLIPPEDAI_WHOLE_GAMEPLAY", "0").strip().lower() in {"1", "true", "yes", "on"}
+        if whole_gameplay:
+            gameplay_crop = (
+                f"scale={target_w}:{game_h}:force_original_aspect_ratio=decrease:flags={flags},"
+                f"pad={target_w}:{game_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+            )
+        else:
+            # Whole gameplay (16:9 gameplay center-cropped without black sidebars)
+            gameplay_crop = (
+                f"scale={target_w}:{game_h}:force_original_aspect_ratio=increase:flags={flags},"
+                f"crop={target_w}:{game_h}:(in_w-out_w)/2:(in_h-out_h)/2,setsar=1"
+            )
 
         if swap_split:
             vf = (
@@ -6993,8 +7283,8 @@ def create_candidate_clip_finder():
     """Limit generated Qwen candidates to the job's requested Short duration range."""
     from clipsai import ClipFinder
 
-    minimum = max(5, min(59, int(MIN_CLIP_DURATION)))
-    maximum = max(minimum + 1, min(60, int(MAX_CLIP_DURATION)))
+    minimum = max(5, min(179, int(MIN_CLIP_DURATION)))
+    maximum = max(minimum + 1, min(180, int(MAX_CLIP_DURATION)))
     if maximum <= minimum:
         maximum = minimum + 1
     return ClipFinder(
@@ -7011,9 +7301,9 @@ def _add_sentence_aligned_prefix_candidates(clips, transcription):
     unrelated host commentary. A Qwen-judged prefix lets the selector assess the
     earlier complete moment without inventing timestamps or cutting mid-sentence.
     """
-    minimum = max(5, min(60, int(MIN_CLIP_DURATION)))
-    maximum = max(minimum, min(60, int(MAX_CLIP_DURATION)))
-    target_duration = min(maximum, max(minimum, int(PREFERRED_MIN_CLIP_DURATION) + 5))
+    minimum = max(5, min(180, int(MIN_CLIP_DURATION)))
+    maximum = max(minimum, min(180, int(MAX_CLIP_DURATION)))
+    target_duration = min(maximum, max(minimum, (minimum + maximum) / 2.0))
     tolerance = max(2.0, min(5.0, target_duration * 0.10))
 
     try:
@@ -7415,8 +7705,8 @@ def process_single_video(
         if not sents:
             return out_clips
         min_d = max(5.0, float(MIN_CLIP_DURATION))
-        max_d = max(min_d + 1.0, min(60.0, float(MAX_CLIP_DURATION)))
-        target_d = min(max_d, max(min_d, float(PREFERRED_MIN_CLIP_DURATION) + 8.0))
+        max_d = min(180.0, max(min_d, float(MAX_CLIP_DURATION)))
+        target_d = min(max_d, max(min_d, (min_d + max_d) / 2.0))
         i = 0
         n = len(sents)
         while i < n:
@@ -7478,15 +7768,21 @@ def process_single_video(
                 total_duration = float(_check_output_hidden(probe_cmd, stderr=subprocess.DEVNULL).decode().strip())
             except Exception:
                 total_duration = 60.0
-            target_dur = max(MIN_CLIP_DURATION, min(MAX_CLIP_DURATION, 35.0))
+            min_d = float(MIN_CLIP_DURATION)
+            max_d = float(MAX_CLIP_DURATION)
+            span_d = max(0.0, max_d - min_d)
+            mid_dur = min_d + span_d * 0.5
             if total_duration >= MIN_CLIP_DURATION:
                 existing_spans = [(float(c.start_time), float(c.end_time)) for c in raw_clips]
-                available_space = max(1.0, total_duration - target_dur)
+                available_space = max(1.0, total_duration - mid_dur)
                 step = max(15.0, min(available_space / max(1, min_required_candidates - total_candidates + 1), 45.0))
                 curr = 0.0
                 synthetic_clips = []
+                dur_fracs = (0.65, 0.85, 0.45, 1.0, 0.55, 0.75)
                 while curr + MIN_CLIP_DURATION <= total_duration and (len(raw_clips) + len(synthetic_clips)) < min_required_candidates * 2:
-                    clip_end = min(curr + target_dur, total_duration)
+                    frac = dur_fracs[len(synthetic_clips) % len(dur_fracs)]
+                    cand_dur = min_d + span_d * frac
+                    clip_end = min(curr + cand_dur, total_duration)
                     if clip_end - curr >= MIN_CLIP_DURATION:
                         too_close = any(abs(curr - s[0]) < 14.0 for s in existing_spans)
                         if not too_close:
@@ -7494,7 +7790,7 @@ def process_single_video(
                             existing_spans.append((curr, clip_end))
                     curr += step
                 if not synthetic_clips and not raw_clips and total_duration >= 5.0:
-                    synthetic_clips.append(Clip(0.0, min(total_duration, target_dur), 0, 0))
+                    synthetic_clips.append(Clip(0.0, min(total_duration, max_d), 0, 0))
                 if synthetic_clips:
                     raw_clips.extend(synthetic_clips)
                     raw_clips = _dedupe_candidates(raw_clips)
@@ -7787,19 +8083,56 @@ def process_single_video(
                 _trim_enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "0"]
             fast_seek = max(0.0, float(clip.start_time) - 6.0)
             fine_seek = max(0.0, float(clip.start_time) - fast_seek)
-            trim_cmd = [
-                FFMPEG_BIN, "-hide_banner", "-y",
-                "-ss", f"{fast_seek:.3f}",
-                "-i", input_path,
-                "-ss", f"{fine_seek:.3f}",
-                "-t", f"{dur:.3f}",
-                "-filter_complex", "[0:v]setpts=PTS-STARTPTS[v];[0:a]aresample=async=1:first_pts=0,asetpts=PTS-STARTPTS[a]",
-                "-map", "[v]", "-map", "[a]",
-                *_trim_enc,
-                "-c:a", "aac", "-b:a", "192k",
-                trimmed_path,
-            ]
+            _input_has_audio = True
+            try:
+                _probe_cmd = [FFMPEG_BIN, "-hide_banner", "-i", input_path]
+                _pr = subprocess.run(_probe_cmd, capture_output=True, text=True, timeout=15)
+                _input_has_audio = "Audio:" in ((_pr.stderr or "") + (_pr.stdout or ""))
+            except Exception:
+                _input_has_audio = True
+            if _input_has_audio:
+                trim_cmd = [
+                    FFMPEG_BIN, "-hide_banner", "-y",
+                    "-ss", f"{fast_seek:.3f}",
+                    "-i", input_path,
+                    "-ss", f"{fine_seek:.3f}",
+                    "-t", f"{dur:.3f}",
+                    "-filter_complex", "[0:v]setpts=PTS-STARTPTS,format=yuv420p[v];[0:a]aresample=async=1:first_pts=0,asetpts=PTS-STARTPTS[a]",
+                    "-map", "[v]", "-map", "[a]",
+                    *_trim_enc,
+                    "-c:a", "aac", "-b:a", "192k",
+                    trimmed_path,
+                ]
+            else:
+                trim_cmd = [
+                    FFMPEG_BIN, "-hide_banner", "-y",
+                    "-ss", f"{fast_seek:.3f}",
+                    "-i", input_path,
+                    "-f", "lavfi", "-t", f"{(dur + fine_seek + 2.0):.3f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                    "-ss", f"{fine_seek:.3f}",
+                    "-t", f"{dur:.3f}",
+                    "-filter_complex", "[0:v]setpts=PTS-STARTPTS,format=yuv420p[v]",
+                    "-map", "[v]", "-map", "1:a",
+                    "-shortest",
+                    *_trim_enc,
+                    "-c:a", "aac", "-b:a", "192k",
+                    trimmed_path,
+                ]
             trim_res = _run_hidden(trim_cmd, check=False, capture_output=True, text=True, errors="replace")
+            if (not os.path.exists(trimmed_path) or os.path.getsize(trimmed_path) < 1024) and "libx264" not in _trim_enc:
+                print("     [Trim] Primary encoder produced empty output; retrying with software libx264...")
+                sw_cmd = []
+                skip_next = False
+                for arg in trim_cmd:
+                    if skip_next:
+                        skip_next = False
+                        continue
+                    if arg in ("-c:v", "-preset", "-crf", "-cq", "-rc", "-b:v", "-maxrate", "-bufsize", "-profile:v", "-quality", "-usage"):
+                        skip_next = True
+                        continue
+                    sw_cmd.append(arg)
+                sw_cmd[-1:-1] = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18"]
+                _run_hidden(sw_cmd, check=False, capture_output=True, text=True, errors="replace")
             if not os.path.exists(trimmed_path) or os.path.getsize(trimmed_path) < 1024:
                 # Fallback to clipsai if direct trim encountered an unexpected error
                 try:
@@ -7819,14 +8152,24 @@ def process_single_video(
 
             # Resize vertical with zoom
             print(f"     [2/5] Resize to 1080x1920 (subtle zoom)")
-            if EDIT_MODE == "gaming":
-                ok = resize_gaming_adaptive(trimmed_path, resized_path)
-            else:
-                ok = resize_to_vertical_with_zoom(
-                    trimmed_path,
-                    resized_path,
-                    zoom_factor=1.00,
-                )
+            try:
+                if EDIT_MODE == "gaming":
+                    ok = resize_gaming_adaptive(trimmed_path, resized_path)
+                else:
+                    ok = resize_to_vertical_with_zoom(
+                        trimmed_path,
+                        resized_path,
+                        zoom_factor=1.00,
+                    )
+            except Exception as _resize_err:
+                print(f"     [2/5] Primary resize failed ({_resize_err}); falling back to blurred vertical layout...")
+                ok = False
+            if not ok or not os.path.exists(resized_path) or os.path.getsize(resized_path) < 1024:
+                try:
+                    ok = _resize_with_blurred_background(trimmed_path, resized_path)
+                except Exception as _blur_err:
+                    print(f"     [2/5] Blurred fallback failed ({_blur_err})")
+                    ok = False
             if not ok or not os.path.exists(resized_path) or os.path.getsize(resized_path) < 1024:
                 raise RuntimeError(f"Vertical resize failed: {resized_path}")
 
@@ -8105,9 +8448,9 @@ def main():
     # Allow the CLI/web app to override duration without changing the source file.
     global MIN_CLIP_DURATION, MAX_CLIP_DURATION, PREFERRED_MIN_CLIP_DURATION, PREFERRED_MAX_CLIP_DURATION
     if args.min_duration is not None:
-        MIN_CLIP_DURATION = max(5, min(60, int(args.min_duration)))
+        MIN_CLIP_DURATION = max(5, min(180, int(args.min_duration)))
     if args.max_duration is not None:
-        MAX_CLIP_DURATION = max(5, min(60, int(args.max_duration)))
+        MAX_CLIP_DURATION = max(5, min(180, int(args.max_duration)))
     if MAX_CLIP_DURATION < MIN_CLIP_DURATION:
         MAX_CLIP_DURATION = MIN_CLIP_DURATION
     PREFERRED_MIN_CLIP_DURATION = max(MIN_CLIP_DURATION, min(MAX_CLIP_DURATION, PREFERRED_MIN_CLIP_DURATION))

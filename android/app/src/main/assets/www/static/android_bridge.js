@@ -460,8 +460,9 @@
         window._lastRenderStartMs = Date.now();
 
         const rId = 'mobile_job_' + Date.now();
-        // W6: Pass max window (default 60s); AndroidMediaProcessor varies length 20s..targetMs and snaps to sentences
-        const dur = Math.max(20, Math.min(180, Number(reqBody.max_duration || reqBody.duration || 60)));
+        // Support user-selected min/max clip lengths up to 180s; AndroidMediaProcessor varies length min..max and snaps to sentences
+        const minDur = Math.max(5, Math.min(180, Number(reqBody.min_duration || 20) || 20));
+        const dur = Math.max(minDur, Math.min(180, Number(reqBody.max_duration || reqBody.duration || 60) || 60));
         const isSplit = reqBody.layout === 'split' || reqBody.split_screen === '1' || reqBody.gaming_split === '1';
         const layoutMode = isSplit ? 'split' : 'center';
         const captionsOn = reqBody.captions !== 'no' && reqBody.disable_captions !== '1' && reqBody.captions_enabled !== '0';
@@ -475,7 +476,7 @@
           progress: 5,
           stage: 'Initializing hardware Media3 HD engine...',
           detail: 'Preparing real MP4 render...',
-          logs: [`[Media3] Starting ${layoutMode} HD render (${dur}s, ${count} clip(s), captions=${captionsOn})...`],
+          logs: [`[Media3] Starting ${layoutMode} HD render (${minDur}–${dur}s, ${count} clip(s), captions=${captionsOn})...`],
           outputs: [],
           candidates: [],
           output_metadata: {}
@@ -497,6 +498,7 @@
         if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
           window.AndroidBridge.startRenderWithOptions(JSON.stringify({
             uriStr: window._lastAndroidUri,
+            minDurationSec: minDur,
             durationSec: dur,
             layout: layoutMode,
             captionsEnabled: captionsOn,
@@ -2001,8 +2003,9 @@
             });
           }
           const sId = 'mobile_sludge_' + Date.now();
-          // W6: Variable highlight window (default max 60s; AndroidMediaProcessor varies length 20s..targetMs)
-          const dur = Math.max(20, Math.min(180, Number(reqBody.max_duration || 60) || 60));
+          // Support user-selected min/max clip lengths up to 180s
+          const minDur = Math.max(5, Math.min(180, Number(reqBody.min_duration || 20) || 20));
+          const dur = Math.max(minDur, Math.min(180, Number(reqBody.max_duration || 45) || 45));
           const count = Math.max(1, Math.min(5, Number(reqBody.clip_count || 1) || 1));
           const captionsOn = reqBody.caption_enabled !== 'false' && reqBody.caption_enabled !== '0';
           window._activeSludgeJob = {
@@ -2031,6 +2034,7 @@
           if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
             window.AndroidBridge.startRenderWithOptions(JSON.stringify({
               uriStr: srcUri,
+              minDurationSec: minDur,
               durationSec: dur,
               layout: 'split',
               captionsEnabled: captionsOn,

@@ -2182,7 +2182,8 @@ class MainActivity : AppCompatActivity() {
         fun startRenderWithOptions(optionsJson: String) {
             val opts = try { JSONObject(optionsJson) } catch (_: Exception) { JSONObject() }
             val uriStr = opts.optString("uriStr", "")
-            val durationSec = opts.optInt("durationSec", 30)
+            val minDurationSec = opts.optInt("minDurationSec", 20)
+            val durationSec = opts.optInt("durationSec", 60)
             val layout = opts.optString("layout", "center")
             val captionsEnabled = opts.optBoolean("captionsEnabled", true)
             val clipsCount = opts.optInt("clipsCount", 1)
@@ -2225,16 +2226,18 @@ class MainActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
 
-                val dur = if (durationSec in 5..180) durationSec else 30
+                val dur = if (durationSec in 5..180) durationSec else 60
+                val minDur = minDurationSec.coerceIn(5, dur)
                 val count = clipsCount.coerceIn(1, 5)
                 val qHeight = if (maxHeight in 360..4320) maxHeight else 4320
                 val projId = projectManager.createProject("Mobile Clip " + System.currentTimeMillis(), targetPath)
-                Toast.makeText(this@MainActivity, "Rendering $count 9:16 Short(s) (${if (qHeight >= 2160) "Best 4K/HD" else "${qHeight}p"})...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Rendering $count 9:16 Short(s) (${minDur}–${dur}s, ${if (qHeight >= 2160) "Best 4K/HD" else "${qHeight}p"})...", Toast.LENGTH_SHORT).show()
 
                 val serviceIntent = Intent(this@MainActivity, RenderForegroundService::class.java).apply {
                     action = RenderForegroundService.ACTION_START_RENDER
                     putExtra("video_uri", targetPath)
                     putExtra("project_id", projId)
+                    putExtra("min_duration_sec", minDur)
                     putExtra("duration_sec", dur)
                     putExtra("layout", layout)
                     putExtra("captions", captionsEnabled)

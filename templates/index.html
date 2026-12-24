@@ -474,6 +474,8 @@
               </div>
             </div>
             <div class="duration-row"><label>Min length<select id="minDuration">
+                  <option>15</option>
+                  <option>20</option>
                   <option selected>25</option>
                   <option>30</option>
                   <option>35</option>
@@ -482,7 +484,15 @@
                   <option>50</option>
                   <option>55</option>
                   <option>60</option>
+                  <option>75</option>
+                  <option>90</option>
+                  <option>105</option>
+                  <option>120</option>
+                  <option>150</option>
+                  <option>180</option>
                 </select></label><label>Max length<select id="maxDuration">
+                  <option>15</option>
+                  <option>20</option>
                   <option>25</option>
                   <option>30</option>
                   <option>35</option>
@@ -491,8 +501,14 @@
                   <option>50</option>
                   <option>55</option>
                   <option selected>60</option>
+                  <option>75</option>
+                  <option>90</option>
+                  <option>105</option>
+                  <option>120</option>
+                  <option>150</option>
+                  <option>180</option>
                 </select></label></div>
-            <div class="duration-note" id="durationNote">Recommended: 25–60 seconds. Qwen can refine boundaries inside
+            <div class="duration-note" id="durationNote">Recommended: 25–60 seconds (up to 180s). Qwen can refine boundaries inside
               candidates.</div>
             <div class="split-toggle-row">
               <label class="toggle-row"><input type="checkbox" id="splitScreenToggle"><span
@@ -1245,8 +1261,8 @@
             </label>
             <div class="sludge-row" style="margin-bottom:0;">
               <div class="sludge-field"><label>Clips Count</label><input type="number" id="sludgeClipCount" class="sludge-input" min="1" max="10" value="3"></div>
-              <div class="sludge-field"><label>Min Sec</label><input type="number" id="sludgeMinDur" class="sludge-input" min="10" max="60" value="20"></div>
-              <div class="sludge-field"><label>Max Sec</label><input type="number" id="sludgeMaxDur" class="sludge-input" min="10" max="60" value="45"></div>
+              <div class="sludge-field"><label>Min Sec</label><input type="number" id="sludgeMinDur" class="sludge-input" min="10" max="180" value="20"></div>
+              <div class="sludge-field"><label>Max Sec</label><input type="number" id="sludgeMaxDur" class="sludge-input" min="10" max="180" value="45"></div>
             </div>
           </div>
 
@@ -2146,7 +2162,10 @@
               <div class="instant-btn-group" id="instantDurationGroup">
                 <button type="button" class="instant-choice-btn" data-val="15">15s Hook</button>
                 <button type="button" class="instant-choice-btn active" data-val="30">30s Viral Short ★</button>
-                <button type="button" class="instant-choice-btn" data-val="60">60s Full Highlight</button>
+                <button type="button" class="instant-choice-btn" data-val="60">60s Highlight</button>
+                <button type="button" class="instant-choice-btn" data-val="90">90s Extended</button>
+                <button type="button" class="instant-choice-btn" data-val="120">120s Deep Cut</button>
+                <button type="button" class="instant-choice-btn" data-val="180">180s Max</button>
               </div>
             </div>
 

@@ -795,11 +795,13 @@ def sludge_generate():
         title_stem = cached_src.stem
 
     f = request.form
+    s_min_dur = max(5, min(180, int(f.get("min_duration", 20) or 20)))
+    s_max_dur = max(s_min_dur, min(180, int(f.get("max_duration", 45) or 45)))
     cfg = {
         "title": title_stem,
         "clip_count": max(1, min(10, int(f.get("clip_count", 3) or 3))),
-        "min_duration": max(5, min(60, int(f.get("min_duration", 20) or 20))),
-        "max_duration": max(5, min(60, int(f.get("max_duration", 45) or 45))),
+        "min_duration": s_min_dur,
+        "max_duration": s_max_dur,
         "split_ratio": max(25, min(75, int(f.get("split_ratio", 50) or 50))),
         "swap_panels": str(f.get("swap_panels", "false")).lower() == "true",
         "bg_name": Path(str(f.get("bg_name", "") or "")).name if f.get("bg_name") else "",

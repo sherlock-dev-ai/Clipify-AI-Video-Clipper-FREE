@@ -342,9 +342,10 @@ class AndroidMediaProcessor(private val context: Context) {
         count: Int = 1,
         sourceKey: String = sourceFile.name,
         captions: List<YouTubeStreamDownloader.CaptionSegment> = emptyList(),
+        minDurationSec: Int = 20,
         onProgress: ((Int, String) -> Unit)? = null
     ): List<Pair<Long, Long>> {
-        val targetMs = targetDurationSec.toLong() * 1000L
+        val targetMs = targetDurationSec.coerceIn(5, 180).toLong() * 1000L
         var durationMs = 0L
         val retriever = MediaMetadataRetriever()
         try {
@@ -484,11 +485,11 @@ class AndroidMediaProcessor(private val context: Context) {
 
         val sorted = candidates.sortedByDescending { it.score }
         val chosen = mutableListOf<Pair<Long, Long>>()
-        val minDurMs = (20_000L).coerceAtMost(targetMs).coerceAtMost(durationMs)
+        val minDurMs = (minDurationSec.coerceIn(5, 180).toLong() * 1000L).coerceAtMost(targetMs).coerceAtMost(durationMs)
         val minGapMs = (minDurMs * 0.75).toLong().coerceAtLeast(10_000L)
         val reasonsArr = JSONArray()
 
-        // W6: Snap to sentence/caption boundaries and vary duration (20s..targetMs) instead of blind fixed-60s cuts
+        // W6: Snap to sentence/caption boundaries and vary duration (minDurMs..targetMs, up to 180s) instead of blind fixed-60s cuts
         fun buildSnappedWindow(rawStartMs: Long, idx: Int, scoreVal: Double): Triple<Long, Long, String> {
             val ratios = doubleArrayOf(0.38, 0.68, 0.90, 0.52, 0.80)
             val idealMs = (minDurMs + ((targetMs - minDurMs) * ratios[idx % ratios.size])).toLong()
@@ -908,6 +909,7 @@ class AndroidMediaProcessor(private val context: Context) {
         splitRatio: Int = 50,
         captionLang: String = "auto",
         faceTrack: Boolean = true,
+        minDurationSec: Int = 20,
         onProgress: (Int, String) -> Unit
     ): Boolean {
         onProgress(10, "Analyzing highlight window...")
@@ -916,6 +918,7 @@ class AndroidMediaProcessor(private val context: Context) {
             targetDurationSec = targetDurationSec,
             count = 1,
             captions = captions,
+            minDurationSec = minDurationSec,
             onProgress = onProgress
         ).first()
 

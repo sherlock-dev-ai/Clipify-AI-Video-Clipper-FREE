@@ -707,6 +707,18 @@
 
     $('sludgeSplitSlider')?.addEventListener('input', () => { state.splitRatio = Number($('sludgeSplitSlider').value); renderPreviewLayout(); });
     $('sludgeSwapCheck')?.addEventListener('change', () => { state.swapPanels = $('sludgeSwapCheck').checked; renderPreviewLayout(); });
+    const syncSludgeDur = () => {
+      const sMinEl = $('sludgeMinDur');
+      const sMaxEl = $('sludgeMaxDur');
+      if (!sMinEl || !sMaxEl) return;
+      const mn = Math.max(10, Math.min(180, parseInt(sMinEl.value || '20', 10) || 20));
+      let mx = Math.max(10, Math.min(180, parseInt(sMaxEl.value || '45', 10) || 45));
+      if (mn > mx) mx = mn;
+      sMinEl.value = String(mn);
+      sMaxEl.value = String(mx);
+    };
+    $('sludgeMinDur')?.addEventListener('change', syncSludgeDur);
+    $('sludgeMaxDur')?.addEventListener('change', syncSludgeDur);
     $('sludgeOverlayToggle')?.addEventListener('change', () => {
       state.overlayEnabled = $('sludgeOverlayToggle').checked;
       if ($('sludgeOverlayControls')) $('sludgeOverlayControls').hidden = !state.overlayEnabled;
@@ -755,8 +767,14 @@
           if (state.mainUrl) fd.append('main_url', state.mainUrl);
         }
         fd.append('clip_count', $('sludgeClipCount')?.value || '3');
-        fd.append('min_duration', $('sludgeMinDur')?.value || '20');
-        fd.append('max_duration', $('sludgeMaxDur')?.value || '45');
+        const sMinEl = $('sludgeMinDur');
+        const sMaxEl = $('sludgeMaxDur');
+        const sMin = Math.max(10, Math.min(180, parseInt(sMinEl?.value || '20', 10) || 20));
+        const sMax = Math.max(sMin, Math.min(180, parseInt(sMaxEl?.value || '45', 10) || 45));
+        if (sMinEl) sMinEl.value = String(sMin);
+        if (sMaxEl) sMaxEl.value = String(sMax);
+        fd.append('min_duration', String(sMin));
+        fd.append('max_duration', String(sMax));
         fd.append('split_ratio', String(state.splitRatio));
         fd.append('swap_panels', String(state.swapPanels));
         fd.append('bg_name', state.bgName);

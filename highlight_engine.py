@@ -391,8 +391,12 @@ def find_best_highlights(
     """Find variable-length highlight clips with scores, reasons, and clean cut boundaries."""
     vpath = Path(video_path)
     duration = probe_duration(vpath)
-    min_d = max(5.0, min(120.0, float(min_dur)))
-    max_d = max(min_d + 2.0, min(180.0, float(max_dur))) if duration > min_d + 2.0 else max(min_d, float(max_dur))
+    min_d = max(5.0, min(180.0, float(min_dur)))
+    raw_max_d = max(min_d, min(180.0, float(max_dur)))
+    if duration > min_d + 2.0 and raw_max_d <= min_d:
+        max_d = min(180.0, min_d + 2.0)
+    else:
+        max_d = raw_max_d
     count = max(1, min(10, int(count)))
 
     if duration <= 1.0:

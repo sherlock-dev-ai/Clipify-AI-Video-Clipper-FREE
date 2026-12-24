@@ -20,6 +20,8 @@ import java.io.File
 object RenderState {
     var listener: ((progress: Int, stage: String, outputPath: String?) -> Unit)? = null
     var isRendering: Boolean = false
+    var progress: Int = 0
+    var stage: String = ""
     var lastExportPath: String? = null
     var lastMetadataJson: String = "{}"
     var lastOutputsJson: String = "[]"
@@ -50,7 +52,8 @@ class RenderForegroundService : Service() {
         }
 
         val videoUriStr = intent?.getStringExtra("video_uri") ?: ""
-        val durationSec = intent?.getIntExtra("duration_sec", 30) ?: 30
+        val durationSec = (intent?.getIntExtra("duration_sec", 60) ?: 60).coerceIn(5, 180)
+        val minDurationSec = (intent?.getIntExtra("min_duration_sec", 20) ?: 20).coerceIn(5, durationSec)
         val layout = intent?.getStringExtra("layout") ?: "center"
         val captions = intent?.getBooleanExtra("captions", true) ?: true
         val maxHeight = intent?.getIntExtra("max_height", 4320) ?: 4320
@@ -61,11 +64,18 @@ class RenderForegroundService : Service() {
         val captionMinWords = intent?.getIntExtra("caption_min_words", 2) ?: 2
         val captionMaxWords = intent?.getIntExtra("caption_max_words", 4) ?: 4
         val swapSplit = intent?.getBooleanExtra("swap_split", false) ?: false
+        val wholeGameplay = intent?.getBooleanExtra("whole_gameplay", false) ?: false
         val textOverlayText = intent?.getStringExtra("text_overlay_text") ?: ""
         val textOverlayX = intent?.getFloatExtra("text_overlay_x", 50f) ?: 50f
         val textOverlayY = intent?.getFloatExtra("text_overlay_y", 18f) ?: 18f
         val textOverlaySize = intent?.getFloatExtra("text_overlay_size", 42f) ?: 42f
         val textOverlayColor = intent?.getStringExtra("text_overlay_color") ?: "#FFFFFF"
+        val bgUriStr = intent?.getStringExtra("bg_uri") ?: ""
+        val bgStartSec = intent?.getIntExtra("bg_start_sec", 0) ?: 0
+        val splitRatio = intent?.getIntExtra("split_ratio", 50) ?: 50
+        val captionLang = intent?.getStringExtra("caption_lang") ?: "auto"
+        val faceTrack = intent?.getBooleanExtra("face_track", true) ?: true
+        val clipCategory = intent?.getStringExtra("clip_category") ?: (if (layout.equals("split", ignoreCase = true) || layout.equals("gaming", ignoreCase = true)) "sludge" else "standard")
         val captionStyleConfig = dev.sherlock.clipifyai.media.CaptionStyleConfig(
             styleId = captionStyleId,
             fontName = captionFont,
@@ -163,7 +173,7 @@ class RenderForegroundService : Service() {
                         val sourceFile: File? = if (YouTubeStreamDownloader.isYouTubeUrl(videoUriStr)) {
                             updateNotification("Downloading YouTube HD video on mobile...", 10)
                             RenderState.listener?.invoke(10, "[YouTube] Resolving HD stream & captions...", null)
-                            val res = YouTubeStreamDownloader.downloadYouTubeMp4(videoUriStr, dlFile, maxHeight) { pct, msg ->
+                            val res = YouTubeStreamDownloader.downloadYouTubeMp4(videoUriStr, dlFile, maxHeight, Int.MAX_VALUE, captionLang) { pct, msg ->
                                 val scaled = (pct * 0.45).toInt().coerceIn(10, 48)
                                 updateNotification(msg, scaled)
                                 RenderState.listener?.invoke(scaled, msg, null)
@@ -194,6 +204,7 @@ class RenderForegroundService : Service() {
                         val windows = processor.findHighlightWindowsMs(
                             sourceFile = sourceFile,
                             targetDurationSec = durationSec,
+                            minDurationSec = minDurationSec,
                             count = clipsCount,
                             sourceKey = sourceKey,
                             captions = dlCaptions
@@ -214,6 +225,7 @@ class RenderForegroundService : Service() {
                                 sourceFile = sourceFile,
                                 exportFile = exportFile,
                                 targetDurationSec = durationSec,
+                                minDurationSec = minDurationSec,
                                 layout = layout,
                                 captionsEnabled = captions,
                                 captions = dlCaptions,
@@ -221,11 +233,17 @@ class RenderForegroundService : Service() {
                                 windowOverride = win,
                                 captionStyleConfig = captionStyleConfig,
                                 swapSplit = swapSplit,
+                                wholeGameplay = wholeGameplay,
                                 textOverlayText = textOverlayText,
                                 textOverlayX = textOverlayX,
                                 textOverlayY = textOverlayY,
                                 textOverlaySize = textOverlaySize,
-                                textOverlayColor = textOverlayColor
+                                textOverlayColor = textOverlayColor,
+                                bgFile = if (layout.equals("split", ignoreCase = true) || layout.equals("gaming", ignoreCase = true)) processor.resolveBgVideoFile(bgUriStr) else null,
+                                bgStartSec = bgStartSec,
+                                splitRatio = splitRatio,
+                                captionLang = captionLang,
+                                faceTrack = faceTrack
                             ) { progress, stage ->
                                 val base = 50 + ((idx * 48) / windows.size)
                                 val span = 48 / windows.size
@@ -239,6 +257,8 @@ class RenderForegroundService : Service() {
                                 savedUrls.add(fUrl)
                                 try {
                                     val m = org.json.JSONObject(processor.lastClipMetadataJson)
+                                    m.put("category", clipCategory)
+                                    saveNativeClipMetadata(exportFile.name, m)
                                     metaMap.put(fUrl, m)
                                     candArr.put(m)
                                 } catch (_: Exception) {}
@@ -253,6 +273,7 @@ class RenderForegroundService : Service() {
                                 put("candidates", candArr)
                             }.toString()
                             updateNotification("✓ ${savedUrls.size} Short(s) saved to Gallery!", 100)
+                            ClipifyNotifier.notifyClipReady(this, savedUrls.size, dlTitle)
                             RenderState.listener?.invoke(100, "✔ Render complete! Saved ${savedUrls.size} Short(s).", lastSavedFile.absolutePath)
                         } else {
                             updateNotification("Could not render short", 100)
@@ -268,14 +289,41 @@ class RenderForegroundService : Service() {
                         RenderState.listener?.invoke(100, "Please choose a video from your gallery first", null)
                         return@execute
                     }
+                    var localTitle = sourceFile.nameWithoutExtension
+                    var localCaptions: List<YouTubeStreamDownloader.CaptionSegment> = emptyList()
+                    try {
+                        val metaFile = File(filesDir, "user_selected_video_meta.json")
+                        if (metaFile.exists()) {
+                            val mj = org.json.JSONObject(metaFile.readText())
+                            val t = mj.optString("title", "").trim()
+                            if (t.isNotEmpty()) localTitle = t
+                            val capArr = mj.optJSONArray("captions")
+                            if (capArr != null) {
+                                val list = mutableListOf<YouTubeStreamDownloader.CaptionSegment>()
+                                for (ci in 0 until capArr.length()) {
+                                    val co = capArr.optJSONObject(ci) ?: continue
+                                    val txt = co.optString("text", "").trim()
+                                    if (txt.isNotEmpty()) {
+                                        list.add(YouTubeStreamDownloader.CaptionSegment(co.optLong("startMs", 0L), co.optLong("endMs", 2000L), txt))
+                                    }
+                                }
+                                localCaptions = list
+                            }
+                        }
+                    } catch (_: Exception) {}
+                    if (localTitle.equals("working_source", ignoreCase = true) || localTitle.equals("user_selected_video", ignoreCase = true)) {
+                        localTitle = "Highlight Short"
+                    }
                     val clipsCount = intent?.getIntExtra("clipsCount", 1)?.coerceIn(1, 5) ?: 1
                     RenderState.listener?.invoke(10, "Scanning local video for best highlight moments...", null)
                     updateNotification("Scanning local video for highlights...", 15)
                     val windows = processor.findHighlightWindowsMs(
                         sourceFile = sourceFile,
                         targetDurationSec = durationSec,
+                        minDurationSec = minDurationSec,
                         count = clipsCount,
-                        sourceKey = sourceFile.name + "_" + sourceFile.length()
+                        sourceKey = localTitle + "_" + sourceFile.length(),
+                        captions = localCaptions
                     ) { pct, msg ->
                         RenderState.listener?.invoke(pct.coerceIn(10, 20), msg, null)
                     }
@@ -291,9 +339,11 @@ class RenderForegroundService : Service() {
                             sourceFile = sourceFile,
                             exportFile = exportFile,
                             targetDurationSec = durationSec,
+                            minDurationSec = minDurationSec,
                             layout = layout,
                             captionsEnabled = captions,
-                            videoTitle = sourceFile.nameWithoutExtension,
+                            captions = localCaptions,
+                            videoTitle = localTitle,
                             windowOverride = win,
                             captionStyleConfig = captionStyleConfig,
                             swapSplit = swapSplit,
@@ -301,11 +351,18 @@ class RenderForegroundService : Service() {
                             textOverlayX = textOverlayX,
                             textOverlayY = textOverlayY,
                             textOverlaySize = textOverlaySize,
-                            textOverlayColor = textOverlayColor
+                            textOverlayColor = textOverlayColor,
+                            bgFile = if (layout.equals("split", ignoreCase = true) || layout.equals("gaming", ignoreCase = true)) processor.resolveBgVideoFile(bgUriStr) else null,
+                            bgStartSec = bgStartSec,
+                            splitRatio = splitRatio,
+                            captionLang = captionLang,
+                            faceTrack = faceTrack
                         ) { progress, stage ->
                             val base = (idx * 98) / windows.size
                             val span = 98 / windows.size
                             val scaled = (base + ((progress * span) / 100)).coerceIn(12, 99)
+                            RenderState.progress = scaled
+                            RenderState.stage = "$clipPrefix$stage"
                             updateNotification("$clipPrefix$stage", scaled)
                             RenderState.listener?.invoke(scaled, "$clipPrefix$stage", null)
                         }
@@ -315,6 +372,8 @@ class RenderForegroundService : Service() {
                             savedUrls.add(fUrl)
                             try {
                                 val m = org.json.JSONObject(processor.lastClipMetadataJson)
+                                m.put("category", clipCategory)
+                                saveNativeClipMetadata(exportFile.name, m)
                                 metaMap.put(fUrl, m)
                                 candArr.put(m)
                             } catch (_: Exception) {}
@@ -329,6 +388,7 @@ class RenderForegroundService : Service() {
                             put("candidates", candArr)
                         }.toString()
                         updateNotification("✓ ${savedUrls.size} Short(s) saved to Gallery!", 100)
+                        ClipifyNotifier.notifyClipReady(this, savedUrls.size, localTitle)
                         RenderState.listener?.invoke(100, "Render complete! Saved ${savedUrls.size} Short(s).", lastSavedFile.absolutePath)
                     } else {
                         updateNotification("Could not complete render", 100)
@@ -350,11 +410,22 @@ class RenderForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun saveNativeClipMetadata(fileName: String, meta: org.json.JSONObject) {
+        try {
+            val f = File(filesDir, "clipify_clip_meta.json")
+            val root = if (f.exists()) {
+                try { org.json.JSONObject(f.readText()) } catch (_: Exception) { org.json.JSONObject() }
+            } else org.json.JSONObject()
+            root.put(fileName, meta)
+            f.writeText(root.toString())
+        } catch (_: Exception) {}
+    }
+
     private fun createNotification(message: String, progress: Int): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Clipify AI Studio")
             .setContentText(message)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_clipify)
             .setProgress(100, progress, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

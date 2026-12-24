@@ -3949,14 +3949,16 @@ def start():
     except (TypeError, ValueError):
         clips = 2
     try:
-        min_duration = max(25, min(60, int(data.get("min_duration", 25))))
+        min_duration = max(5, min(180, int(data.get("min_duration", 25))))
     except (TypeError, ValueError):
         min_duration = 25
     try:
-        max_duration = max(25, min(60, int(data.get("max_duration", 60))))
+        max_duration = max(5, min(180, int(data.get("max_duration", 60))))
     except (TypeError, ValueError):
         max_duration = 60
-    if max_duration <= min_duration:
+    if max_duration < min_duration:
+        max_duration = min_duration
+    elif max_duration == min_duration and max_duration < 180:
         max_duration = min_duration + 1
 
     # A source shorter than the requested minimum can never yield a clip, and
@@ -5014,7 +5016,7 @@ def instant_start():
     data = request.get_json(silent=True) or {}
     job_id = str(data.get("job_id", "")).strip()
     youtube_url = str(data.get("youtube_url", "")).strip()
-    target_dur = max(5.0, min(120.0, float(data.get("duration", 30.0))))
+    target_dur = max(5.0, min(180.0, float(data.get("duration", 30.0))))
     layout = str(data.get("layout", "center_crop")).strip()
     captions = str(data.get("captions", "yes")).strip().lower()
     num_clips = max(1, min(10, int(data.get("num_clips", data.get("clips", 1)))))

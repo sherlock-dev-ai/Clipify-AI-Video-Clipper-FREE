@@ -482,41 +482,49 @@
     }
   }
 
+  let listenersBound = false;
+
   function init() {
+    if (window.isAndroidApp || window.AndroidBridge) return;
     canvas = document.getElementById('betaMatrixCanvas');
-    betaSection = document.getElementById('beta');
+    betaSection = document.getElementById('promotersModalOverlay') || document.getElementById('promoters') || document.getElementById('beta');
     if (!canvas || !betaSection) return;
 
     ctx = canvas.getContext('2d');
 
-    // 1:1 Pixel-Accurate Mouse Event Tracking with window-level delegate for cards and nested inputs
-    window.addEventListener('mousemove', (e) => {
-      if (!running || !canvas || !betaSection) return;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const cx = e.clientX;
-        const cy = e.clientY;
-        if (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) {
-          mouse.x = (cx - rect.left) * (canvas.width / rect.width);
-          mouse.y = (cy - rect.top) * (canvas.height / rect.height);
-          mouse.active = true;
-        } else {
-          mouse.active = false;
+    if (!listenersBound) {
+      listenersBound = true;
+      window.addEventListener('mousemove', (e) => {
+        if (!running || !canvas || !betaSection) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const cx = e.clientX;
+          const cy = e.clientY;
+          if (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) {
+            mouse.x = (cx - rect.left) * (canvas.width / rect.width);
+            mouse.y = (cy - rect.top) * (canvas.height / rect.height);
+            mouse.active = true;
+          } else {
+            mouse.active = false;
+          }
         }
-      }
-    }, { passive: true });
+      }, { passive: true });
 
-    document.addEventListener('mouseleave', () => {
-      mouse.active = false;
-    });
+      document.addEventListener('mouseleave', () => {
+        mouse.active = false;
+      });
 
-    window.addEventListener('resize', () => {
-      if (running) resize();
-    });
+      window.addEventListener('resize', () => {
+        if (running) resize();
+      });
+    }
 
     function checkVisibility() {
+      if (!betaSection) return;
       const isVisible = betaSection.classList.contains('visible') ||
-        (window.location.hash || '').toLowerCase().includes('beta');
+        betaSection.classList.contains('active') ||
+        (betaSection.style && betaSection.style.display !== 'none' && betaSection.offsetParent !== null) ||
+        (window.location.hash || '').toLowerCase().includes('promoters');
       if (isVisible) {
         start();
       } else {

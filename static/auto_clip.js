@@ -63,26 +63,15 @@
     if (discordBtn) {
       if (data && data.discord_configured && data.discord_url) {
         discordBtn.href = data.discord_url;
-        discordBtn.title = 'Open Discord app or join server';
+        discordBtn.title = 'Join Clipify AI Discord Server';
         if (!discordBtn.dataset.wired) {
           discordBtn.dataset.wired = '1';
-          discordBtn.addEventListener('click', async (e) => {
+          discordBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            const orig = discordBtn.textContent;
-            discordBtn.textContent = 'Opening Discord...';
-            try {
-              const r = await fetch('/api/discord/open', { method: 'POST' });
-              const d = await r.json();
-              if (d.launched === 'app') {
-                discordBtn.textContent = 'Opened App ✓';
-                setTimeout(() => { discordBtn.textContent = orig; }, 3000);
-              } else {
-                discordBtn.textContent = orig;
-                window.open(d.invite_url || discordBtn.href, '_blank', 'noopener,noreferrer');
-              }
-            } catch (_) {
-              discordBtn.textContent = orig;
-              if (discordBtn.href) window.open(discordBtn.href, '_blank', 'noopener,noreferrer');
+            if (typeof window.openClipifyDiscordModal === 'function') {
+              window.openClipifyDiscordModal(discordBtn.href);
+            } else {
+              window.open(discordBtn.href, '_blank', 'noopener,noreferrer');
             }
           });
         }
@@ -93,7 +82,10 @@
     }
 
     if (root) root.classList.toggle('is-locked', !betaUnlocked);
-    if (overlay) overlay.classList.toggle('is-hidden', betaUnlocked);
+    if (overlay) {
+      overlay.classList.toggle('is-hidden', betaUnlocked);
+      overlay.style.display = betaUnlocked ? 'none' : 'flex';
+    }
 
     if (betaUnlocked) {
       await loadFullState();
@@ -326,6 +318,13 @@
       const tw = acc.twitch || {};
       twStatusEl.textContent = tw.connected ? `Connected (${tw.account_name || 'Twitch'})` : 'Disconnected';
     }
+    const ttStatusEl = $('acHeaderTtStatus');
+    if (ttStatusEl) {
+      const tt = acc.tiktok || {};
+      ttStatusEl.textContent = tt.connected
+        ? `Connected (${tt.account_name || 'TikTok'})`
+        : (tt.oauth_ready ? 'OAuth Ready' : 'Disconnected');
+    }
 
     // Progress stepper
     const phases = ['DISCOVERING', 'DOWNLOADING', 'CLIPPING', 'RENDERING', 'PUBLISHING'];
@@ -370,6 +369,7 @@
     if ($('acPublishYoutubeToggle')) $('acPublishYoutubeToggle').checked = cfg.publish_youtube !== false;
     if ($('acPublishInstagramToggle')) $('acPublishInstagramToggle').checked = cfg.publish_instagram !== false;
     if ($('acDiscoverTwitchToggle')) $('acDiscoverTwitchToggle').checked = cfg.discover_twitch !== false;
+    if ($('acPublishTikTokToggle')) $('acPublishTikTokToggle').checked = cfg.publish_tiktok !== false;
     if ($('acReviewBeforePublishToggle')) $('acReviewBeforePublishToggle').checked = Boolean(cfg.review_before_publish);
     if ($('acPrivacySelect')) $('acPrivacySelect').value = cfg.privacy || 'public';
 
@@ -407,30 +407,33 @@
     const yt = acc.youtube || {};
     const ig = acc.instagram || {};
     const tw = acc.twitch || {};
+    const tt = acc.tiktok || {};
     const ytCard = $('acYtAccountInfo');
     const igCard = $('acIgAccountInfo');
     const twCard = $('acTwAccountInfo');
+    const ttCard = $('acTtAccountInfo');
     const ytDisc = $('acBtnDisconnectYt');
     const igDisc = $('acBtnDisconnectIg');
     const twDisc = $('acBtnDisconnectTw');
-    if (ytCard) {
-      ytCard.innerHTML = yt.connected
-        ? `<strong style="color:#4ade80;">● Connected: ${esc(yt.account_name || 'YouTube')}</strong>`
-        : `<span style="color:#a1a1aa;">○ Not connected</span>`;
-    }
+    const ttDisc = $('acBtnDisconnectTt');
+    const fmtAcc = (a, fallback) => {
+      if (a.connected) {
+        const modeTag = a.direct_linked ? ' <span style="color:#a1a1aa;font-weight:500;font-size:0.72rem;">(Direct Link)</span>' : '';
+        return `<strong style="color:#4ade80;">● Connected: ${esc(a.account_name || fallback)}</strong>${modeTag}`;
+      }
+      if (a.oauth_ready) {
+        return `<strong style="color:#facc15;">● OAuth Ready</strong> <span style="color:#a1a1aa;font-size:0.74rem;">— click Connect to finish sign-in</span>`;
+      }
+      return `<span style="color:#a1a1aa;">○ Not connected</span>`;
+    };
+    if (ytCard) ytCard.innerHTML = fmtAcc(yt, 'YouTube');
     if (ytDisc) ytDisc.style.display = yt.connected ? 'inline-block' : 'none';
-    if (igCard) {
-      igCard.innerHTML = ig.connected
-        ? `<strong style="color:#4ade80;">● Connected: ${esc(ig.account_name || 'Instagram')}</strong>`
-        : `<span style="color:#a1a1aa;">○ Not connected</span>`;
-    }
+    if (igCard) igCard.innerHTML = fmtAcc(ig, 'Instagram');
     if (igDisc) igDisc.style.display = ig.connected ? 'inline-block' : 'none';
-    if (twCard) {
-      twCard.innerHTML = tw.connected
-        ? `<strong style="color:#4ade80;">● Connected: ${esc(tw.account_name || 'Twitch')}</strong>`
-        : `<span style="color:#a1a1aa;">○ Not connected</span>`;
-    }
+    if (twCard) twCard.innerHTML = fmtAcc(tw, 'Twitch');
     if (twDisc) twDisc.style.display = tw.connected ? 'inline-block' : 'none';
+    if (ttCard) ttCard.innerHTML = fmtAcc(tt, 'TikTok');
+    if (ttDisc) ttDisc.style.display = tt.connected ? 'inline-block' : 'none';
   }
 
   async function saveConfigPatch(patch) {
@@ -663,6 +666,7 @@
     $('acPublishYoutubeToggle')?.addEventListener('change', (e) => saveConfigPatch({ publish_youtube: Boolean(e.target.checked), discover_youtube: Boolean(e.target.checked) }));
     $('acPublishInstagramToggle')?.addEventListener('change', (e) => saveConfigPatch({ publish_instagram: Boolean(e.target.checked) }));
     $('acDiscoverTwitchToggle')?.addEventListener('change', (e) => saveConfigPatch({ discover_twitch: Boolean(e.target.checked) }));
+    $('acPublishTikTokToggle')?.addEventListener('change', (e) => saveConfigPatch({ publish_tiktok: Boolean(e.target.checked) }));
     $('acReviewBeforePublishToggle')?.addEventListener('change', (e) => saveConfigPatch({ review_before_publish: Boolean(e.target.checked) }));
     $('acPrivacySelect')?.addEventListener('change', (e) => saveConfigPatch({ privacy: e.target.value }));
 
@@ -717,14 +721,17 @@
       });
     });
 
-    // OAuth connect / setup / verify / disconnect for YouTube, Instagram & Twitch
-    ['youtube', 'instagram', 'twitch'].forEach((plat) => {
-      const cap = plat === 'youtube' ? 'Yt' : (plat === 'instagram' ? 'Ig' : 'Tw');
+    // OAuth connect / setup / verify / disconnect for YouTube, Instagram, Twitch & TikTok
+    ['youtube', 'instagram', 'twitch', 'tiktok'].forEach((plat) => {
+      const cap = plat === 'youtube' ? 'Yt' : (plat === 'instagram' ? 'Ig' : (plat === 'twitch' ? 'Tw' : 'Tt'));
       const drawer = $(`ac${cap}CredsDrawer`);
       const msgEl = $(`ac${cap}CredsMsg`);
       const redirEl = $(`ac${cap}RedirectUri`);
       if (redirEl) {
-        redirEl.textContent = `${window.location.origin}/api/publish/oauth/${plat}/callback`;
+        const cbOrigin = (window.location.protocol === 'file:' || !window.location.origin || window.location.origin === 'null')
+          ? 'http://127.0.0.1:5000'
+          : window.location.origin;
+        redirEl.textContent = `${cbOrigin}/api/publish/oauth/${plat}/callback`;
       }
       function showCredsMsg(text, isErr = false) {
         if (!msgEl) return;
@@ -763,12 +770,19 @@
             access_token: $(`acIgToken`)?.value?.trim() || '',
             instagram_account_id: $(`acIgUserId`)?.value?.trim() || '',
           };
-        } else {
+        } else if (plat === 'twitch') {
           body = {
             client_id: $(`acTwClientId`)?.value?.trim() || '',
             client_secret: $(`acTwClientSecret`)?.value?.trim() || '',
             access_token: $(`acTwAccessToken`)?.value?.trim() || '',
             display_name: $(`acTwChannelName`)?.value?.trim() || '',
+          };
+        } else {
+          body = {
+            client_key: $(`acTtClientKey`)?.value?.trim() || '',
+            client_secret: $(`acTtClientSecret`)?.value?.trim() || '',
+            access_token: $(`acTtAccessToken`)?.value?.trim() || '',
+            open_id: $(`acTtOpenId`)?.value?.trim() || '',
           };
         }
         const { ok, data } = await apiJson(`/api/publish/oauth/${plat}/credentials`, {

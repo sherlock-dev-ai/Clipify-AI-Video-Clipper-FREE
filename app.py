@@ -6014,6 +6014,15 @@ def oauth_disconnect(platform: str):
     from tools.mcp_publish import disconnect_account
     plat = platform.lower().strip()
     ok = disconnect_account(plat)
+    try:
+        cfg = autoclip_storage.get_config()
+        links = dict(cfg.get("direct_links") or {})
+        if plat in links:
+            del links[plat]
+            cfg["direct_links"] = links
+            autoclip_storage.save_config(cfg)
+    except Exception:
+        pass
     return jsonify({"ok": ok, "platform": plat})
 
 
@@ -9223,7 +9232,7 @@ def autoclip_config():
     payload = request.get_json(silent=True) or {}
     if isinstance(payload.get("config"), dict):
         autoclip_storage.save_config(payload["config"])
-    elif any(k in payload for k in ("enabled", "mode", "categories", "custom_search", "language", "region", "min_views", "clips_per_video", "max_clips_per_session", "max_videos_per_session", "split_screen", "split_screen_layout", "review_before_publish", "publish_youtube", "publish_instagram", "publish_twitch", "discover_youtube", "discover_twitch", "privacy")):
+    elif any(k in payload for k in ("enabled", "mode", "categories", "custom_search", "language", "region", "min_views", "clips_per_video", "max_clips_per_session", "max_videos_per_session", "split_screen", "split_screen_layout", "review_before_publish", "publish_youtube", "publish_instagram", "publish_twitch", "publish_tiktok", "discover_youtube", "discover_twitch", "privacy")):
         autoclip_storage.save_config(payload)
     if isinstance(payload.get("schedule"), dict):
         autoclip_storage.save_schedule(payload["schedule"])

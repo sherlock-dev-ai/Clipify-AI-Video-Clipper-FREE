@@ -44,7 +44,10 @@
       }
       try { this.best = Math.max(0, Number(localStorage.getItem('clipify.runner.best')) || 0); }
       catch { this.best = 0; }
+      this._lastServerBest = 0;
+      this._lastSaveTs = 0;
       this.syncHud();
+      this._initServerProgress();
 
       this.onKeyDown = (event) => this.handleKeyDown(event);
       this.onKeyUp = (event) => this.handleKeyUp(event);
@@ -363,11 +366,21 @@
         return;
       }
       this.score = Math.floor(this.distance / 13);
+      let newBest = false;
       if (this.score > this.best) {
         this.best = this.score;
+        newBest = true;
         try { localStorage.setItem('clipify.runner.best', String(this.best)); } catch { /* optional storage */ }
+        if (Date.now() - (this._lastSaveTs || 0) > 1500) {
+          this._pushServerBest(this.best);
+        }
       }
       this.syncHud();
+      if (newBest && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('clipify:runnerScore', { detail: { score: this.score, best: this.best } }));
+        } catch (_) {}
+      }
     }
 
     hasCollision() {
@@ -403,7 +416,37 @@
       return false;
     }
 
+    _initServerProgress() {
+      if (typeof fetch !== 'function') return;
+      fetch('/api/game/progress').then((r) => r.json()).then((d) => {
+        if (!d || !d.ok) return;
+        const srvBest = Math.max(0, Number(d.best_score) || 0);
+        this._lastServerBest = srvBest;
+        if (srvBest > this.best) {
+          this.best = srvBest;
+          try { localStorage.setItem('clipify.runner.best', String(this.best)); } catch {}
+          this.syncHud();
+          this.draw();
+          try { window.dispatchEvent(new CustomEvent('clipify:runnerScore', { detail: { score: this.score, best: this.best } })); } catch {}
+        } else if (this.best > srvBest) {
+          this._pushServerBest(this.best);
+        }
+      }).catch(() => {});
+    }
+
+    _pushServerBest(bestVal) {
+      if (typeof fetch !== 'function' || !bestVal || bestVal <= (this._lastServerBest || 0)) return;
+      this._lastSaveTs = Date.now();
+      this._lastServerBest = bestVal;
+      fetch('/api/game/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ best_score: bestVal }),
+      }).catch(() => {});
+    }
+
     endRun() {
+      this._pushServerBest(this.best);
       this.stopFrame();
       this.keys.clear();
       this.setState('gameover');
@@ -991,7 +1034,7 @@
     });
   }
 
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && !(window.isAndroidApp || window.AndroidBridge)) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initMiniGameModal);
     } else {

@@ -19,7 +19,7 @@
       try {
         const mapped = window.AndroidBridge.getPlayableMediaUrl(s);
         if (mapped) return mapped;
-      } catch (_) {}
+      } catch (_) { }
     }
     return s.startsWith('file://') ? s : ('file://' + s);
   }
@@ -48,7 +48,7 @@
         margin-left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
-        padding: 14px 14px 90px 14px !important;
+        padding: 10px 10px 92px 10px !important;
         box-sizing: border-box !important;
       }
       .page-section {
@@ -230,7 +230,7 @@
               const fUrl = toPlayableMediaUrl(filePath);
               srcPrev.src = fUrl;
               srcPrev.hidden = false;
-              try { srcPrev.load(); } catch (_) {}
+              try { srcPrev.load(); } catch (_) { }
             }
             if (window.onAndroidVideoSelected) {
               window.onAndroidVideoSelected(filePath, window._activeMobileYtJob.filename, 0);
@@ -247,21 +247,21 @@
         try {
           const parsedOuts = outputsJson ? JSON.parse(outputsJson) : [];
           if (Array.isArray(parsedOuts) && parsedOuts.length > 0) allOutputs = parsedOuts.map(toPlayableMediaUrl);
-        } catch (_) {}
+        } catch (_) { }
         if (allOutputs.length === 0 && fileUrl) allOutputs = [fileUrl];
 
         let metaPayload = {};
-        try { metaPayload = metaJson ? JSON.parse(metaJson) : {}; } catch (_) {}
+        try { metaPayload = metaJson ? JSON.parse(metaJson) : {}; } catch (_) { }
         const metaMap = metaPayload.metadata || {};
         const candList = Array.isArray(metaPayload.candidates) && metaPayload.candidates.length > 0
           ? metaPayload.candidates
           : allOutputs.map((u, i) => ({
-              title: metaPayload.title || `Clipify Viral Short ${i + 1}`,
-              description: metaPayload.description || 'Generated on-device by Clipify AI.',
-              start: metaPayload.start || 0,
-              end: metaPayload.end || 30,
-              score: 95
-            }));
+            title: metaPayload.title || `Clipify Viral Short ${i + 1}`,
+            description: metaPayload.description || 'Generated on-device by Clipify AI.',
+            start: metaPayload.start || 0,
+            end: metaPayload.end || 30,
+            score: 95
+          }));
         const outMetaObj = {};
         allOutputs.forEach((u, i) => {
           outMetaObj[u] = metaMap[u] || {
@@ -328,7 +328,7 @@
               }
             });
             localStorage.setItem('clipify_mobile_clip_meta', JSON.stringify(metaStore));
-          } catch (_) {}
+          } catch (_) { }
         }
         if (window._activeInstantJob) {
           window._activeInstantJob.ok = true;
@@ -357,7 +357,7 @@
         try {
           const b = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {});
           reqUrl = (b.url || '').trim();
-        } catch (_) {}
+        } catch (_) { }
 
         if (!reqUrl) {
           return new Response(JSON.stringify({ ok: false, error: 'Please paste a video URL first.' }), {
@@ -440,7 +440,7 @@
           } else {
             reqBody = options.body || {};
           }
-        } catch (_) {}
+        } catch (_) { }
 
         if (!window._lastAndroidUri) {
           return new Response(JSON.stringify({
@@ -450,7 +450,7 @@
         }
 
         if (window._activeMobileRenderJob && window._activeMobileRenderJob.status === 'running' &&
-            (Date.now() - (window._lastRenderStartMs || 0)) < 4000) {
+          (Date.now() - (window._lastRenderStartMs || 0)) < 4000) {
           return new Response(JSON.stringify({
             ok: true,
             job_id: window._activeMobileRenderJob.job_id,
@@ -541,7 +541,7 @@
         let reqBody = {};
         try {
           reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {});
-        } catch (_) {}
+        } catch (_) { }
 
         const srcUri = (reqBody.youtube_url || '').trim() || window._lastAndroidUri || '';
         if (!srcUri) {
@@ -633,7 +633,7 @@
         let bodyStr = null;
         if (endpoint === '/api/beta/editor/export') {
           let pObj = {};
-          try { pObj = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+          try { pObj = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) { }
           if (!pObj.source_path && window._lastAndroidUri) {
             pObj.source_path = window._lastAndroidUri;
           }
@@ -647,7 +647,7 @@
               status: parsed.status || 200,
               headers: { 'Content-Type': 'application/json' }
             });
-          } catch (_) {}
+          } catch (_) { }
         }
       }
 
@@ -724,38 +724,122 @@
         });
       }
 
-      // 7. Models Hub & Ollama (Real schema, no "undefined (Downloaded)", no fake 1s Ollama download)
+      // 7. Models Hub & Ollama (Real schema: string[] for #modelSelect + live Ollama & GGUF status + delete!)
+      const getMobileLocalSnapshot = () => {
+        let snap = { ok: true, ollama_up: false, ollama_models: [], gguf_installed: false, gguf_bytes: 0, part_bytes: 0, expected_bytes: 2497280256, downloading: false, dl_progress: 0, dl_status: '' };
+        try {
+          if (window.AndroidBridge && window.AndroidBridge.getLocalModelsJson) {
+            const raw = window.AndroidBridge.getLocalModelsJson();
+            if (raw) snap = Object.assign(snap, JSON.parse(raw));
+          }
+        } catch (_) { }
+        return snap;
+      };
+
+      const buildMobileModelStrings = (snap) => {
+        const list = [];
+        const seen = new Set();
+        const add = (id) => {
+          const clean = String(id || '').trim();
+          if (!clean) return;
+          const k = clean.toLowerCase();
+          if (seen.has(k)) return;
+          seen.add(k);
+          list.push(clean);
+        };
+        if (Array.isArray(snap.ollama_models)) snap.ollama_models.forEach(add);
+        if (snap.gguf_installed) add('qwen3:4b');
+        // Always include built-in mobile modes so the selector is usable even before Ollama is pulled
+        add('llama3.2-mobile');
+        add('whisper-audio-energy');
+        add('instant-heuristic');
+        return list;
+      };
+
       if (endpoint.includes('/api/models/ollama/details')) {
+        const snap = getMobileLocalSnapshot();
+        const details = [];
+        const seen = new Set();
+        if (Array.isArray(snap.ollama_models)) {
+          snap.ollama_models.forEach((n) => {
+            if (!n || seen.has(n)) return;
+            seen.add(n);
+            details.push({ name: n, size: 'Ollama Local', installed: true, source: 'ollama' });
+          });
+        }
+        if (snap.gguf_installed && !seen.has('qwen3:4b')) {
+          const gb = (Number(snap.gguf_bytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+          details.push({ name: 'qwen3:4b', size: `${gb} GB GGUF`, installed: true, source: 'local_gguf' });
+        }
+        const savedModel = (window.AndroidBridge && window.AndroidBridge.getSelectedMobileModel)
+          ? window.AndroidBridge.getSelectedMobileModel()
+          : (localStorage.getItem('clipify_mobile_ai_model') || 'qwen3:4b');
         return new Response(JSON.stringify({
           ok: true,
-          models: [],
-          default: ''
+          ollama_up: !!snap.ollama_up,
+          models: details,
+          default: details.some((d) => d.name === savedModel) ? savedModel : (details[0]?.name || '')
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (endpoint.includes('/api/models/ollama/download-status')) {
+        const snap = getMobileLocalSnapshot();
         return new Response(JSON.stringify({
-          ok: false,
-          active: false,
-          progress: 0,
-          status: 'Desktop Engine required',
-          error: 'Ollama requires Clipify Desktop Engine on your PC.'
-        }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+          ok: true,
+          active: !!snap.downloading,
+          progress: Number(snap.dl_progress || 0),
+          status: snap.dl_status || (snap.gguf_installed ? 'Installed & ready' : 'Not installed'),
+          error: ''
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
-      if (endpoint.includes('/api/models/ollama/download') || endpoint.includes('/api/models/ollama/pull') || endpoint.includes('/api/models/ollama/delete')) {
-        return new Response(JSON.stringify({
-          ok: false,
-          error: 'Ollama requires Clipify Desktop Engine on your PC. Connect your phone via USB or LAN to download and run Ollama models.'
-        }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+      if (endpoint.includes('/api/models/ollama/delete')) {
+        let reqBody = {};
+        try { reqBody = options?.body ? JSON.parse(options.body) : {}; } catch (_) { }
+        const target = String(reqBody.model || reqBody.name || 'qwen3:4b').trim();
+        let res = { ok: false, error: 'Delete unavailable' };
+        try {
+          if (window.AndroidBridge && window.AndroidBridge.deleteLocalModel) {
+            res = JSON.parse(window.AndroidBridge.deleteLocalModel(target) || '{}');
+          }
+        } catch (e) { res = { ok: false, error: String(e) }; }
+        return new Response(JSON.stringify(res), { status: res.ok ? 200 : 400, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (endpoint.includes('/api/models/ollama/download') || endpoint.includes('/api/models/ollama/pull')) {
+        let reqBody = {};
+        try { reqBody = options?.body ? JSON.parse(options.body) : {}; } catch (_) { }
+        const target = String(reqBody.model || reqBody.name || 'qwen3:4b').trim();
+        if (window.AndroidBridge && window.AndroidBridge.checkAndPullOllamaModel) {
+          try { window.AndroidBridge.checkAndPullOllamaModel(target); } catch (_) { }
+          return new Response(JSON.stringify({ ok: true, started: true, model: target }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: false, error: 'Model download service unavailable.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (endpoint.includes('/api/models/scan')) {
+        const snap = getMobileLocalSnapshot();
+        const models = buildMobileModelStrings(snap);
         return new Response(JSON.stringify({
-          ok: false,
-          models: [],
-          error: 'Ollama runs on Clipify Desktop Engine (PC).'
-        }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+          ok: models.length > 0,
+          models,
+          ollama_up: !!snap.ollama_up,
+          default: models[0] || 'llama3.2-mobile'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (endpoint.includes('/api/models/config')) {
+        const snap = getMobileLocalSnapshot();
+        const saved = (window.AndroidBridge && window.AndroidBridge.getSelectedMobileModel)
+          ? window.AndroidBridge.getSelectedMobileModel()
+          : (localStorage.getItem('clipify_mobile_ai_model') || 'qwen3:4b');
+        return new Response(JSON.stringify({
+          ok: true,
+          provider: 'ollama',
+          ollama_up: !!snap.ollama_up,
+          default_model: saved,
+          hf_model: 'Qwen/Qwen2.5-7B-Instruct'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
       if (endpoint.includes('/api/models') && !endpoint.includes('/api/models/config') && !endpoint.includes('/api/models/huggingface') && !endpoint.includes('/api/models/verify-hf')) {
@@ -769,16 +853,21 @@
                 return new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
               }
             }
-          } catch (_) {}
+          } catch (_) { }
         }
+        const snap = getMobileLocalSnapshot();
+        const modelStrings = buildMobileModelStrings(snap);
+        const savedModel = (window.AndroidBridge && window.AndroidBridge.getSelectedMobileModel)
+          ? window.AndroidBridge.getSelectedMobileModel()
+          : (localStorage.getItem('clipify_mobile_ai_model') || 'qwen3:4b');
+        const defaultModel = modelStrings.includes(savedModel) ? savedModel : modelStrings[0];
         return new Response(JSON.stringify({
           ok: true,
-          models: [
-            { id: 'mediacodec_hw', name: 'MediaCodec Hardware Engine (On-Device)', size: 'Built-in' },
-            { id: 'qwen2.5:3b', name: 'Qwen 2.5 3B (Connect PC for Ollama)', size: 'PC / Cloud' },
-            { id: 'qwen3:4b', name: 'Qwen 3 4B (Connect PC for Ollama)', size: 'PC / Cloud' }
-          ],
-          default: 'mediacodec_hw'
+          ollama_up: !!snap.ollama_up,
+          gguf_installed: !!snap.gguf_installed,
+          models: modelStrings,
+          default_model: defaultModel,
+          default: defaultModel
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
@@ -815,19 +904,90 @@
         });
       }
 
-      // 11. Standalone Mobile Projects / Recent Clips (matches loadProjects() schema)
+      // Standalone Mobile AI Video Creation Catalog & Honest Hardware Status
+      if (endpoint.startsWith('/api/ai-video/')) {
+        const mobileAivOfflineModels = [
+          { id: 'wan2.1-t2v-1.3b', label: 'Wan 2.1 T2V 1.3B (28.9 GB · ~8 GB VRAM)', repo: 'Wan-AI/Wan2.1-T2V-1.3B-Diffusers', size_gb: 28.94, vram_gb: 8, modes: ['t2v'], license: 'apache-2.0', gated: false, notes: 'Lightest real Wan text-to-video pipeline. Run on My PC (Paired) with CUDA GPU.' },
+          { id: 'wan2.2-ti2v-5b', label: 'Wan 2.2 TI2V 5B (34.2 GB · ~12 GB VRAM)', repo: 'Wan-AI/Wan2.2-TI2V-5B-Diffusers', size_gb: 34.2, vram_gb: 12, modes: ['t2v', 'i2v'], license: 'apache-2.0', gated: false, notes: 'Unified Text- & Image-to-Video with shot chaining. Run on My PC (Paired).' },
+          { id: 'wan2.1-t2v-14b', label: 'Wan 2.1 T2V 14B (80.4 GB · ~24 GB VRAM)', repo: 'Wan-AI/Wan2.1-T2V-14B-Diffusers', size_gb: 80.41, vram_gb: 24, modes: ['t2v'], license: 'apache-2.0', gated: false, notes: 'High-quality Wan 2.1 14B. Requires 24+ GB VRAM PC or remote GPU.' },
+          { id: 'wan2.1-i2v-14b-480p', label: 'Wan 2.1 I2V 14B 480p (90.1 GB · ~24 GB VRAM)', repo: 'Wan-AI/Wan2.1-I2V-14B-480P-Diffusers', size_gb: 90.1, vram_gb: 24, modes: ['i2v'], license: 'apache-2.0', gated: false, notes: 'Image-to-video 480p shot chaining. Requires 24+ GB VRAM PC.' },
+          { id: 'wan2.2-t2v-a14b', label: 'Wan 2.2 T2V A14B MoE (126.2 GB · ~40 GB VRAM)', repo: 'Wan-AI/Wan2.2-T2V-A14B-Diffusers', size_gb: 126.2, vram_gb: 40, modes: ['t2v'], license: 'apache-2.0', gated: false, notes: 'Flagship Wan 2.2 MoE text-to-video (remote GPU).' },
+          { id: 'agnes-video-2.0-moe', label: 'Agnes-Video 2.0 MoE (43.4 GB · ~40 GB VRAM)', repo: 'Agnes-AI/Agnes-Video-2.0-MoE', size_gb: 43.35, vram_gb: 40, modes: ['t2v', 'i2v'], license: 'apache-2.0', gated: false, notes: 'Verified Agnes-AI open-weight MoE repo (remote GPU recommended).' }
+        ];
+        const mobileAivCloudModels = [
+          { id: 'agnes-video-2.5-flash', label: 'agnes-video-2.5-flash (Cloud BYOK · RokoAPI)', tier: 'free', default_base_url: 'https://api.rokoapi.com/v1', notes: 'Hosted Agnes 2.5 Flash API. Requires your valid BYOK API key.' },
+          { id: 'agnes-video-2.5', label: 'agnes-video-2.5 (Cloud BYOK · paid slot)', tier: 'paid', default_base_url: 'https://api.rokoapi.com/v1', notes: 'Higher-tier hosted Agnes 2.5 API slot. Requires a valid BYOK API key.' },
+          { id: 'agnes-video-v2.0', label: 'agnes-video-v2.0 (legacy · vimax-agnes compat)', tier: 'legacy', default_base_url: 'https://api.rokoapi.com/v1', notes: 'Legacy compatibility slot for vimax-agnes gateway endpoints.' }
+        ];
+        const mobileAivAspectRatios = [
+          { id: '9:16', label: '9:16 (Vertical)', w: 480, h: 832, warning: 'Known 2.5-series cloud quirk: verify output orientation before publishing.' },
+          { id: '16:9', label: '16:9 (Landscape)', w: 832, h: 480, warning: '' },
+          { id: '1:1', label: '1:1 (Square)', w: 640, h: 640, warning: '' },
+          { id: '3:4', label: '3:4 (Portrait)', w: 576, h: 768, warning: '' }
+        ];
+        if (endpoint.includes('/api/ai-video/options')) {
+          return new Response(JSON.stringify({
+            ok: true,
+            cloud_models: mobileAivCloudModels,
+            offline_models: mobileAivOfflineModels,
+            aspect_ratios: mobileAivAspectRatios,
+            wan_3_notice: 'Wan 3.0 is hosted/API-only. Pair your Windows PC via LAN/Tailscale or use Cloud BYOK.',
+            hardware: {
+              can_run_local_diffusion: false,
+              cuda_available: false,
+              gpu_name: 'Android Mobile Device',
+              vram_gb: 0,
+              free_disk_gb: 0,
+              models_dir: 'My PC (Paired) / Cloud BYOK',
+              blockers: ['Local Wan diffusion runs on a PC CUDA GPU — enter your PC URL + pairing token above or switch to Cloud (BYOK).']
+            }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/ai-video/models')) {
+          return new Response(JSON.stringify({
+            ok: true,
+            models: mobileAivOfflineModels.map((m) => Object.assign({}, m, { status: 'remote_only', downloaded_bytes: 0, total_bytes: Math.round(m.size_gb * 1e9) })),
+            token: { configured: false, account: '', masked: '' }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/ai-video/token')) {
+          return new Response(JSON.stringify({ ok: false, configured: false, error: 'Pair your Windows PC backend to store Hugging Face tokens securely.' }), {
+            status: 400, headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        if (endpoint.includes('/api/ai-video/jobs')) {
+          const reqMethod = (options.method || 'GET').toUpperCase();
+          if (reqMethod === 'GET') {
+            return new Response(JSON.stringify({ ok: true, jobs: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          return new Response(JSON.stringify({
+            ok: false,
+            error: 'Wan diffusion cannot run directly on Android hardware. Enter your paired Windows PC backend URL + token (LAN or Tailscale) and tap Test, or switch to Cloud (BYOK).'
+          }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+
+      // 11. Standalone Mobile Projects / Recent Clips (cached 12s to avoid repeated IPC on rapid tab switches)
       if (endpoint === '/api/projects' || endpoint.startsWith('/api/projects?')) {
+        const nowMs = Date.now();
+        if (window.__mobProjRespCache && (nowMs - window.__mobProjRespCacheAt) < 12000) {
+          return new Response(window.__mobProjRespCache, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
         let clips = [];
         let metaStore = {};
-        try { metaStore = JSON.parse(localStorage.getItem('clipify_mobile_clip_meta') || '{}'); } catch (_) {}
+        try { metaStore = JSON.parse(localStorage.getItem('clipify_mobile_clip_meta') || '{}'); } catch (_) { }
         try {
           if (window.AndroidBridge && window.AndroidBridge.getRecentProjectsJson) {
             clips = JSON.parse(window.AndroidBridge.getRecentProjectsJson() || '[]');
           }
-        } catch (_) {}
+        } catch (_) { }
         const projects = clips.map((c, idx) => {
           const m = metaStore[c.name] || {};
           const fileUrl = c.path ? toPlayableMediaUrl(c.path) : '';
+          const thumbUrl = c.thumbUrl || (fileUrl.includes('/media?path=') ? fileUrl.replace('/media?path=', '/thumb?path=') : '');
           const durSec = Number(c.durationSec || m.duration || 30);
           const resolvedTitle = c.title || m.title || (c.name || ('Clipify Short ' + (idx + 1))).replace(/\.mp4$/i, '');
           const resolvedDesc = c.description || m.description || `${c.formattedSize || 'MP4'} · ${durSec}s · Saved in Movies/ClipifyAI`;
@@ -840,7 +1000,9 @@
             filename: c.name || '',
             status: 'done',
             duration: durSec,
-            thumbUrl: c.thumbUrl || '',
+            dateModified: c.dateModified || Date.now(),
+            created_at: Math.floor((c.dateModified || Date.now()) / 1000),
+            thumbUrl: thumbUrl,
             category: resolvedCat,
             outputs: c.path ? [fileUrl] : [],
             output_metadata: c.path ? {
@@ -851,7 +1013,10 @@
             } : {}
           };
         });
-        return new Response(JSON.stringify({ ok: true, projects }), {
+        const jsonOut = JSON.stringify({ ok: true, projects });
+        window.__mobProjRespCache = jsonOut;
+        window.__mobProjRespCacheAt = nowMs;
+        return new Response(jsonOut, {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -926,7 +1091,7 @@
               raw = JSON.parse(txt.replace(/^\uFEFF/, ''));
             }
           }
-        } catch (_) {}
+        } catch (_) { }
         if (!raw) {
           try {
             const resp = await originalFetch('./static/narrate_thumbs/manifest.json');
@@ -934,7 +1099,7 @@
               const txt = await resp.text();
               raw = JSON.parse(txt.replace(/^\uFEFF/, ''));
             }
-          } catch (_) {}
+          } catch (_) { }
         }
         if (Array.isArray(raw) && raw.length > 0) {
           window._narrateManifestCache = raw.map((item, idx) => ({
@@ -1009,7 +1174,7 @@
             clearInterval(window._mobileNarrateExtraTimer);
             window._mobileNarrateExtraTimer = null;
             window._mobileNarrateExtraUnlocked = true;
-            try { localStorage.setItem('clipify_narrate_extra_unlocked', '1'); } catch (_) {}
+            try { localStorage.setItem('clipify_narrate_extra_unlocked', '1'); } catch (_) { }
             window._mobileNarrateExtraState = { status: 'completed', progress: 100, current_file: 'All videos ready!', downloaded_count: total, total_count: total };
           } else {
             window._mobileNarrateExtraState = { status: 'downloading', progress: pct, current_file: curItem ? curItem.name : 'Gameplay clip', downloaded_count: done, total_count: total };
@@ -1051,7 +1216,7 @@
               });
             });
           }
-        } catch (_) {}
+        } catch (_) { }
         return new Response(JSON.stringify({ ok: true, history }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
@@ -1062,7 +1227,7 @@
         let reqBody = {};
         try {
           reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {});
-        } catch (_) {}
+        } catch (_) { }
         const manifest = await loadNarrateManifest();
         const pickedClip = manifest.find(v => v.id === reqBody.video) || manifest[0];
         const bgAsset = (pickedClip && pickedClip.bg) ? pickedClip.bg : 'narrate_bg/bg_loop_1.mp4';
@@ -1089,7 +1254,7 @@
                 headers: { 'Content-Type': 'application/json' }
               });
             }
-          } catch (_) {}
+          } catch (_) { }
         }
         return new Response(JSON.stringify({ ok: false, error: 'Could not start native narration render.' }), {
           status: 500,
@@ -1108,7 +1273,7 @@
                 status: p.status || 200,
                 headers: { 'Content-Type': 'application/json' }
               });
-            } catch (_) {}
+            } catch (_) { }
           }
         }
         return new Response(JSON.stringify({ ok: true, status: 'done', progress: 100, output: '' }), {
@@ -1121,9 +1286,9 @@
         let reqBody = {};
         try {
           reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {});
-        } catch (_) {}
+        } catch (_) { }
         window._mobileLastBranding = reqBody;
-        try { localStorage.setItem('clipify_mobile_branding', JSON.stringify(reqBody)); } catch (_) {}
+        try { localStorage.setItem('clipify_mobile_branding', JSON.stringify(reqBody)); } catch (_) { }
         const targetFile = reqBody.filename || reqBody.file || window.state?.reviewFile || '';
         if (window.AndroidBridge && window.AndroidBridge.showToast) {
           window.AndroidBridge.showToast('✓ Caption & branding style saved for mobile render!');
@@ -1138,11 +1303,11 @@
       // Mobile VIP (Account-Based + 25 Single-Use Codes + 2500 Tokens + Top 10 Cloud Models)
       if (endpoint.includes('/api/vip/')) {
         const VIP_CODES_25 = [
-          'CLIP-9CL6-M5FD','CLIP-EAU6-XJMS','CLIP-Q8SZ-GRHA','CLIP-TLRD-AKHM','CLIP-Q4TP-ME66',
-          'CLIP-P2DA-R4F2','CLIP-4F3K-F6HX','CLIP-ARDL-ZCTZ','CLIP-Q54H-Q8C2','CLIP-VNE6-Y3JJ',
-          'CLIP-37UT-PBU5','CLIP-2QBN-P5SC','CLIP-BFQQ-NV77','CLIP-WSKU-ZRMW','CLIP-T55E-M676',
-          'CLIP-WB7D-UKFU','CLIP-9CGT-SCDS','CLIP-4QQU-YTHM','CLIP-JD8M-Z86S','CLIP-5LYQ-YHNG',
-          'CLIP-E8R6-7JSG','CLIP-6ZYU-FMHD','CLIP-3DB9-S9P3','CLIP-2H9Y-24B8','CLIP-HL5U-8U3Y'
+          'CLIP-9CL6-M5FD', 'CLIP-EAU6-XJMS', 'CLIP-Q8SZ-GRHA', 'CLIP-TLRD-AKHM', 'CLIP-Q4TP-ME66',
+          'CLIP-P2DA-R4F2', 'CLIP-4F3K-F6HX', 'CLIP-ARDL-ZCTZ', 'CLIP-Q54H-Q8C2', 'CLIP-VNE6-Y3JJ',
+          'CLIP-37UT-PBU5', 'CLIP-2QBN-P5SC', 'CLIP-BFQQ-NV77', 'CLIP-WSKU-ZRMW', 'CLIP-T55E-M676',
+          'CLIP-WB7D-UKFU', 'CLIP-9CGT-SCDS', 'CLIP-4QQU-YTHM', 'CLIP-JD8M-Z86S', 'CLIP-5LYQ-YHNG',
+          'CLIP-E8R6-7JSG', 'CLIP-6ZYU-FMHD', 'CLIP-3DB9-S9P3', 'CLIP-2H9Y-24B8', 'CLIP-HL5U-8U3Y'
         ];
         const TOP_CLOUD_MODELS = [
           { id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B Instruct' },
@@ -1157,7 +1322,7 @@
           { id: 'NousResearch/Hermes-3-Llama-3.1-8B', label: 'Hermes 3 Llama 8B' }
         ];
         let reqBody = {};
-        try { reqBody = options?.body ? JSON.parse(options.body) : {}; } catch (_) {}
+        try { reqBody = options?.body ? JSON.parse(options.body) : {}; } catch (_) { }
         const getReqUser = () => {
           const u = String(reqBody.username || (options?.headers && (options.headers['X-Clipify-User'] || options.headers['x-clipify-user'])) || '').trim();
           if (u && u !== 'desktop_local') return u;
@@ -1168,9 +1333,9 @@
           } catch (_) { return ''; }
         };
         const loadVipAccts = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {}; } catch (_) { return {}; } };
-        const saveVipAccts = (m) => { try { localStorage.setItem('clipify_mobile_vip_accounts_v1', JSON.stringify(m)); } catch (_) {} };
+        const saveVipAccts = (m) => { try { localStorage.setItem('clipify_mobile_vip_accounts_v1', JSON.stringify(m)); } catch (_) { } };
         const loadUsedCodes = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_vip_used_codes_v1') || '{}') || {}; } catch (_) { return {}; } };
-        const saveUsedCodes = (m) => { try { localStorage.setItem('clipify_mobile_vip_used_codes_v1', JSON.stringify(m)); } catch (_) {} };
+        const saveUsedCodes = (m) => { try { localStorage.setItem('clipify_mobile_vip_used_codes_v1', JSON.stringify(m)); } catch (_) { } };
         const uname = getReqUser();
         const accts = loadVipAccts();
         const acct = uname && accts[uname.toLowerCase()] ? accts[uname.toLowerCase()] : { vip_active: false, cloud_models_enabled: false, cloud_model: TOP_CLOUD_MODELS[0].id };
@@ -1221,7 +1386,7 @@
       if (endpoint.includes('/api/stories')) {
         const loadVipAccts = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {}; } catch (_) { return {}; } };
         const loadStories = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_stories_v1') || '[]') || []; } catch (_) { return []; } };
-        const saveStories = (arr) => { try { localStorage.setItem('clipify_mobile_stories_v1', JSON.stringify(arr.slice(0, 30))); } catch (_) {} };
+        const saveStories = (arr) => { try { localStorage.setItem('clipify_mobile_stories_v1', JSON.stringify(arr.slice(0, 30))); } catch (_) { } };
         const getAcctUser = () => {
           try {
             const raw = localStorage.getItem('clipify_supabase_session_v1');
@@ -1251,11 +1416,17 @@
 
         const cleanPath = endpoint.split('?')[0];
         if (cleanPath === '/api/stories' && (!options?.method || options.method.toUpperCase() === 'GET')) {
-          return new Response(JSON.stringify({ ok: true, stories: loadStories() }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          const normalized = loadStories().map((s) => {
+            const rawVid = s && (s.video_url || s.output_path || s.path || '');
+            const playable = rawVid ? toPlayableMediaUrl(rawVid) : '';
+            const thumb = (s && (s.thumb_url || s.thumbUrl || s.poster_url)) || (playable.includes('/media?path=') ? playable.replace('/media?path=', '/thumb?path=') : '');
+            return Object.assign({}, s, { video_url: playable, thumb_url: thumb });
+          });
+          return new Response(JSON.stringify({ ok: true, stories: normalized }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (cleanPath === '/api/stories' && options?.method?.toUpperCase() === 'POST') {
           let reqBody = {};
-          try { reqBody = JSON.parse(options.body || '{}'); } catch (_) {}
+          try { reqBody = JSON.parse(options.body || '{}'); } catch (_) { }
           const idea = String(reqBody.idea || '').trim();
           if (idea.length < 3) return new Response(JSON.stringify({ ok: false, error: 'Enter 3 to 300 characters.' }), { status: 422, headers: { 'Content-Type': 'application/json' } });
           if (!isVip && cdRem > 0) {
@@ -1358,7 +1529,7 @@
             return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
           }
           if (m === 'PATCH') {
-            let b = {}; try { b = JSON.parse(options?.body || '{}'); } catch (_) {}
+            let b = {}; try { b = JSON.parse(options?.body || '{}'); } catch (_) { }
             const list = loadStories().map(x => x.id === jid ? Object.assign({}, x, { idea: b.title || x.idea }) : x);
             saveStories(list);
             return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -1392,9 +1563,157 @@
         // W5: Admin Panel is strictly Windows-desktop-only — fail closed on Android even for sherlock.fy
         return new Response(JSON.stringify({ ok: false, error: 'Admin access is restricted to Windows desktop.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
       }
+      // Mobile Auto Clipping OAuth + State (YouTube, Instagram, Twitch, TikTok)
+      if (endpoint.includes('/api/publish/oauth/')) {
+        const loadOAuth = () => { try { return JSON.parse(localStorage.getItem('clipify_mobile_oauth_v1') || '{}') || {}; } catch (_) { return {}; } };
+        const saveOAuth = (m) => { try { localStorage.setItem('clipify_mobile_oauth_v1', JSON.stringify(m)); } catch (_) {} };
+        const m = endpoint.match(/\/api\/publish\/oauth\/(youtube|instagram|twitch|tiktok)\/(credentials|start|verify|disconnect)/i);
+        if (!m) {
+          return new Response(JSON.stringify({ ok: false, error: 'Unsupported OAuth endpoint.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+        }
+        const plat = m[1].toLowerCase();
+        const action = m[2].toLowerCase();
+        const all = loadOAuth();
+        const entry = Object.assign({}, all[plat] || {});
+
+        if (action === 'credentials') {
+          let payload = {};
+          try { payload = JSON.parse(options?.body || '{}'); } catch (_) {}
+          if (plat === 'tiktok') {
+            const ckey = String(payload.client_key || payload.client_id || '').trim();
+            const csec = String(payload.client_secret || '').trim();
+            const tok = String(payload.access_token || '').trim();
+            const oid = String(payload.open_id || '').trim();
+            if (ckey) entry.client_key = ckey;
+            if (csec) entry.client_secret = csec;
+            if (tok) { entry.access_token = tok; entry.enabled = true; }
+            if (oid) entry.open_id = oid;
+            if (!((entry.client_key && entry.client_secret) || entry.access_token)) {
+              return new Response(JSON.stringify({ ok: false, error: 'Provide TikTok Client Key + Client Secret (or Access Token).' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            }
+          } else if (plat === 'youtube') {
+            if (payload.client_id) entry.client_id = String(payload.client_id).trim();
+            if (payload.client_secret) entry.client_secret = String(payload.client_secret).trim();
+            if (payload.access_token) { entry.access_token = String(payload.access_token).trim(); entry.enabled = true; }
+            if (payload.refresh_token) entry.refresh_token = String(payload.refresh_token).trim();
+            if (!((entry.client_id && entry.client_secret) || entry.access_token)) {
+              return new Response(JSON.stringify({ ok: false, error: 'Provide YouTube Client ID + Client Secret (or Access Token).' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            }
+          } else if (plat === 'instagram') {
+            if (payload.app_id) entry.app_id = String(payload.app_id).trim();
+            if (payload.app_secret) entry.app_secret = String(payload.app_secret).trim();
+            if (payload.access_token) { entry.access_token = String(payload.access_token).trim(); entry.enabled = true; }
+            if (payload.instagram_account_id) entry.instagram_account_id = String(payload.instagram_account_id).trim();
+            if (!((entry.app_id && entry.app_secret) || (entry.access_token && entry.instagram_account_id))) {
+              return new Response(JSON.stringify({ ok: false, error: 'Provide Meta App ID + App Secret, or Access Token + IG User ID.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            }
+          } else if (plat === 'twitch') {
+            if (payload.client_id) entry.client_id = String(payload.client_id).trim();
+            if (payload.client_secret) entry.client_secret = String(payload.client_secret).trim();
+            if (payload.access_token) { entry.access_token = String(payload.access_token).trim(); entry.enabled = true; }
+            if (payload.display_name) entry.display_name = String(payload.display_name).trim();
+            if (!((entry.client_id && entry.client_secret) || entry.access_token)) {
+              return new Response(JSON.stringify({ ok: false, error: 'Provide Twitch Client ID + Client Secret (or Access Token).' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            }
+          }
+          all[plat] = entry;
+          saveOAuth(all);
+          const connected = plat === 'instagram'
+            ? !!(entry.access_token && entry.instagram_account_id)
+            : !!entry.access_token;
+          const oauthReady = plat === 'tiktok'
+            ? !!(entry.client_key && entry.client_secret)
+            : plat === 'instagram'
+              ? !!(entry.app_id && entry.app_secret)
+              : !!(entry.client_id && entry.client_secret);
+          return new Response(JSON.stringify({
+            ok: true,
+            platform: plat,
+            account: { connected, configured: connected || oauthReady, oauth_ready: oauthReady, account_name: entry.display_name || (connected ? plat.toUpperCase() : '') }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (action === 'start') {
+          const cb = `http://127.0.0.1:5000/api/publish/oauth/${plat}/callback`;
+          let authUrl = '';
+          if (plat === 'tiktok') {
+            if (!entry.client_key) return new Response(JSON.stringify({ ok: false, error: 'TikTok Client Key is required first.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            authUrl = `https://www.tiktok.com/v2/auth/authorize/?client_key=${encodeURIComponent(entry.client_key)}&scope=${encodeURIComponent('user.info.basic,video.upload,video.publish')}&response_type=code&redirect_uri=${encodeURIComponent(cb)}&state=clipify_tt`;
+          } else if (plat === 'youtube') {
+            if (!entry.client_id) return new Response(JSON.stringify({ ok: false, error: 'YouTube Client ID is required first.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(entry.client_id)}&redirect_uri=${encodeURIComponent(cb)}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly')}&access_type=offline`;
+          } else if (plat === 'twitch') {
+            if (!entry.client_id) return new Response(JSON.stringify({ ok: false, error: 'Twitch Client ID is required first.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            authUrl = `https://id.twitch.tv/oauth2/authorize?client_id=${encodeURIComponent(entry.client_id)}&redirect_uri=${encodeURIComponent(cb)}&response_type=code&scope=clips:edit+user:read:email`;
+          } else if (plat === 'instagram') {
+            if (!entry.app_id) return new Response(JSON.stringify({ ok: false, error: 'Meta App ID is required first.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+            authUrl = `https://www.facebook.com/v19.0/dialog/oauth?client_id=${encodeURIComponent(entry.app_id)}&redirect_uri=${encodeURIComponent(cb)}&scope=instagram_basic,instagram_content_publish,pages_show_list`;
+          }
+          return new Response(JSON.stringify({ ok: true, auth_url: authUrl }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (action === 'verify') {
+          let allLinks = {};
+          try { allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {}; } catch (_) {}
+          if (entry.access_token) {
+            return new Response(JSON.stringify({ ok: true, connected: true, account_name: entry.display_name || plat.toUpperCase() }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          if (allLinks[plat]?.connected) {
+            return new Response(JSON.stringify({ ok: true, connected: true, account_name: allLinks[plat].account_name || plat.toUpperCase() }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          const hasCreds = (entry.client_key && entry.client_secret) || (entry.client_id && entry.client_secret) || (entry.app_id && entry.app_secret);
+          return new Response(JSON.stringify({ ok: false, connected: false, error: hasCreds ? 'OAuth credentials saved. Tap Connect to finish sign-in or enter an Access Token.' : `${plat.toUpperCase()} is not connected yet.` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+
+        if (action === 'disconnect') {
+          delete all[plat];
+          saveOAuth(all);
+          try {
+            const allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {};
+            delete allLinks[plat];
+            localStorage.setItem('clipify_mobile_direct_links', JSON.stringify(allLinks));
+          } catch (_) {}
+          return new Response(JSON.stringify({ ok: true, platform: plat }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+
+      if (endpoint.includes('/api/autoclip/state')) {
+        let allLinks = {};
+        let allOAuth = {};
+        try { allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {}; } catch (_) {}
+        try { allOAuth = JSON.parse(localStorage.getItem('clipify_mobile_oauth_v1') || '{}') || {}; } catch (_) {}
+        const mergeAcc = (plat) => {
+          const oa = allOAuth[plat] || {};
+          const dl = allLinks[plat] || {};
+          const oaConnected = plat === 'instagram' ? !!(oa.access_token && oa.instagram_account_id) : !!oa.access_token;
+          const oauthReady = plat === 'tiktok'
+            ? !!(oa.client_key && oa.client_secret)
+            : plat === 'instagram' ? !!(oa.app_id && oa.app_secret) : !!(oa.client_id && oa.client_secret);
+          if (oaConnected) return { connected: true, configured: true, oauth_ready: oauthReady, account_name: oa.display_name || plat.toUpperCase() };
+          if (dl.connected) return { connected: true, configured: true, direct_linked: true, oauth_ready: oauthReady, account_name: dl.account_name || plat.toUpperCase(), profile_url: dl.profile_url || '' };
+          return { connected: false, configured: oauthReady, oauth_ready: oauthReady, account_name: '' };
+        };
+        return new Response(JSON.stringify({
+          ok: true,
+          running: false,
+          enabled: false,
+          phase: 'STOPPED',
+          next_run_at: '',
+          config: { publish_youtube: true, publish_instagram: true, publish_tiktok: true, discover_youtube: true, discover_twitch: true },
+          schedule: {},
+          branding: {},
+          accounts: {
+            youtube: mergeAcc('youtube'),
+            instagram: mergeAcc('instagram'),
+            twitch: mergeAcc('twitch'),
+            tiktok: mergeAcc('tiktok')
+          }
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       if (endpoint.includes('/api/autoclip/accounts/link')) {
         let bodyObj = {};
-        try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
+        try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) { }
         const plat = String(bodyObj.platform || '').trim().toLowerCase();
         const rawUrl = String(bodyObj.url || '').trim();
         if (!['youtube', 'instagram', 'tiktok'].includes(plat) || !rawUrl) {
@@ -1408,18 +1727,18 @@
           const allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {};
           allLinks[plat] = { connected: true, account_name: acctName, profile_url: normUrl, link_mode: 'direct', linked_at: Math.floor(Date.now() / 1000) };
           localStorage.setItem('clipify_mobile_direct_links', JSON.stringify(allLinks));
-        } catch (_) {}
+        } catch (_) { }
         return new Response(JSON.stringify({ ok: true, platform: plat, connected: true, account_name: acctName, profile_url: normUrl }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/autoclip/accounts/links')) {
         let allLinks = {};
-        try { allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {}; } catch (_) {}
+        try { allLinks = JSON.parse(localStorage.getItem('clipify_mobile_direct_links') || '{}') || {}; } catch (_) { }
         return new Response(JSON.stringify({ ok: true, links: allLinks }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/v7/quota')) {
         let role = 'normal';
         let u = '';
-        try { const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); u = (s && s.username) || ''; role = (s && s.role) || (localStorage.getItem('clipify_mobile_vip_active') === '1' ? 'vip' : 'normal'); } catch (_) {}
+        try { const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); u = (s && s.username) || ''; role = (s && s.role) || (localStorage.getItem('clipify_mobile_vip_active') === '1' ? 'vip' : 'normal'); } catch (_) { }
         if (u.toLowerCase() === 'sherlock.fy') role = 'admin';
         const limit = (role === 'vip' || role === 'admin') ? null : (role === 'bug_hunter' ? 10 : 1);
         return new Response(JSON.stringify({
@@ -1439,16 +1758,16 @@
       }
       if (endpoint.includes('/api/autoclip/beta/unlock')) {
         let code = '';
-        try { code = JSON.parse(options?.body || '{}').code || ''; } catch (_) {}
+        try { code = JSON.parse(options?.body || '{}').code || ''; } catch (_) { }
         const normCode = String(code).trim().toUpperCase();
         if (normCode === 'B3TA2027' || normCode === 'BETACLIPPY2027') {
-          try { localStorage.setItem('clipify_mobile_beta_unlocked', '1'); } catch (_) {}
+          try { localStorage.setItem('clipify_mobile_beta_unlocked', '1'); } catch (_) { }
           return new Response(JSON.stringify({ ok: true, unlocked: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         return new Response(JSON.stringify({ ok: false, unlocked: false, error: 'Invalid beta access code. Join Discord for the code.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/autoclip/beta/revoke')) {
-        try { localStorage.removeItem('clipify_mobile_beta_unlocked'); } catch (_) {}
+        try { localStorage.removeItem('clipify_mobile_beta_unlocked'); } catch (_) { }
         return new Response(JSON.stringify({ ok: true, unlocked: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/promote/clips')) {
@@ -1462,7 +1781,7 @@
         try { list = (JSON.parse(localStorage.getItem(key) || '[]') || []).filter((x) => (x.created_at || 0) >= expiryCutoff); } catch (_) { list = []; }
         try { claims = (JSON.parse(localStorage.getItem(claimsKey) || '[]') || []).filter((x) => (x.claimed_at || 0) >= expiryCutoff); } catch (_) { claims = []; }
         let bal = 5.0;
-        try { const v = localStorage.getItem(coinsKey); if (v !== null) bal = Number(v) || 0; } catch (_) {}
+        try { const v = localStorage.getItem(coinsKey); if (v !== null) bal = Number(v) || 0; } catch (_) { }
 
         const claimM = endpoint.match(/\/api\/promote\/clips\/(\d+)\/(?:claim|like)/);
         if (claimM && method === 'POST') {
@@ -1476,12 +1795,12 @@
           const item = list.find((x) => Number(x.id) === cid);
           claims.push({ clip_id: cid, claimed_at: nowSec });
           bal = Math.round((bal + 0.2) * 100) / 100;
-          try { localStorage.setItem(claimsKey, JSON.stringify(claims)); localStorage.setItem(coinsKey, String(bal)); } catch (_) {}
+          try { localStorage.setItem(claimsKey, JSON.stringify(claims)); localStorage.setItem(coinsKey, String(bal)); } catch (_) { }
           return new Response(JSON.stringify({ ok: true, clip_id: cid, external_url: item ? item.url : '', reward_coins: 0.2, coins: bal, active_claims: claims.length, claim_cap: 15 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (method === 'POST') {
           let bodyObj = {};
-          try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) {}
+          try { bodyObj = JSON.parse(options?.body || '{}'); } catch (_) { }
           if (bal < 1.0) {
             return new Response(JSON.stringify({ ok: false, error: 'Insufficient coins (need 1.00).', coins: bal }), { status: 402, headers: { 'Content-Type': 'application/json' } });
           }
@@ -1499,7 +1818,7 @@
             created_at: nowSec, time_left_sec: 7 * 86400, claimed: false, reward_coins: 0.2
           };
           list.unshift(newItem);
-          try { localStorage.setItem(key, JSON.stringify(list)); localStorage.setItem(coinsKey, String(bal)); } catch (_) {}
+          try { localStorage.setItem(key, JSON.stringify(list)); localStorage.setItem(coinsKey, String(bal)); } catch (_) { }
           return new Response(JSON.stringify({ ok: true, id: newItem.id, is_vip: isVip, coins: bal }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         const sorted = list.map((x) => Object.assign({}, x, {
@@ -1525,13 +1844,13 @@
             const arr = getImports().filter((x) => x.name !== entry.name);
             arr.unshift(entry);
             localStorage.setItem(sludgeCacheKey, JSON.stringify(arr.slice(0, 15)));
-          } catch (_) {}
+          } catch (_) { }
         };
 
         if (endpoint.includes('/api/sludge/state')) {
           const customBgs = getImports().filter((x) => x.kind === 'bg');
           let defBg = null;
-          try { defBg = JSON.parse(localStorage.getItem('clipify_mobile_sludge_default_bg') || 'null'); } catch (_) {}
+          try { defBg = JSON.parse(localStorage.getItem('clipify_mobile_sludge_default_bg') || 'null'); } catch (_) { }
           return new Response(JSON.stringify({
             ok: true,
             default_bg: defBg && defBg.cached ? defBg : { cached: false, duration: 0, size_mb: 0, est_size_mb: 783, download_state: { status: 'idle' } },
@@ -1547,6 +1866,10 @@
         }
 
         if (endpoint.includes('/api/sludge/projects')) {
+          const nowMs = Date.now();
+          if (window.__mobSludgeRespCache && (nowMs - window.__mobSludgeRespCacheAt) < 12000) {
+            return new Response(window.__mobSludgeRespCache, { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
           let projs = [];
           try {
             const metaStore = JSON.parse(localStorage.getItem('clipify_mobile_clip_meta') || '{}');
@@ -1574,13 +1897,16 @@
                 }, []);
               }
             }
-          } catch (_) {}
-          return new Response(JSON.stringify({ ok: true, projects: projs }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          } catch (_) { }
+          const outJson = JSON.stringify({ ok: true, projects: projs });
+          window.__mobSludgeRespCache = outJson;
+          window.__mobSludgeRespCacheAt = nowMs;
+          return new Response(outJson, { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
 
         if (endpoint.includes('/api/sludge/main/import-url') || endpoint.includes('/api/sludge/bg/import-url') || endpoint.includes('/api/sludge/bg/download')) {
           let reqBody = {};
-          try { reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+          try { reqBody = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) { }
           const reqUrl = String(reqBody.url || '').trim();
           if (!reqUrl) {
             return new Response(JSON.stringify({ ok: false, error: 'Please paste a valid YouTube URL.' }), {
@@ -1647,7 +1973,7 @@
                 size_mb: itemObj.size_mb,
                 download_state: { status: 'done', progress: 100 }
               }));
-            } catch (_) {}
+            } catch (_) { }
           } else {
             saveImport(itemObj);
           }
@@ -1664,7 +1990,7 @@
             } else if (typeof options.body === 'string') {
               reqBody = JSON.parse(options.body);
             }
-          } catch (_) {}
+          } catch (_) { }
           const cachedMatch = reqBody.main_cached_name
             ? getImports().find((x) => x.name === reqBody.main_cached_name)
             : null;
@@ -1695,7 +2021,7 @@
           try {
             const defObj = JSON.parse(localStorage.getItem('clipify_mobile_sludge_default_bg') || 'null');
             if (defObj && defObj.path) defBgPath = defObj.path;
-          } catch (_) {}
+          } catch (_) { }
           const bgUriStr = (reqBody.bg_name === 'preset://parkour')
             ? 'preset://parkour'
             : ((bgMatch && bgMatch.path) || defBgPath || 'preset://parkour');
@@ -1877,7 +2203,7 @@
 
     const fileUrl = uri.startsWith('file://') ? uri : ('file://' + uri.replace(/\\/g, '/'));
     if (typeof window.loadVideoIntoProEditor === 'function') {
-      try { window.loadVideoIntoProEditor(fileUrl, jId, filename); } catch (_) {}
+      try { window.loadVideoIntoProEditor(fileUrl, jId, filename); } catch (_) { }
     }
 
     if (window.AndroidBridge && window.AndroidBridge.showToast) {
@@ -1927,7 +2253,7 @@
           window.AndroidBridge.openExternalUrl(url);
           return;
         }
-      } catch (_) {}
+      } catch (_) { }
       window.open(url, '_blank', 'noopener,noreferrer');
     };
 
@@ -1988,6 +2314,11 @@
             <span class="drawer-copy"><b>Clipify VIP</b><small>Unlimited Stories, Cloud Models &amp; App Icon</small></span>
             <span class="drawer-pill" style="background:#fafafa;color:#09090b;font-weight:800;">VIP</span>
           </button>
+          <button type="button" class="mobile-drawer-item" data-drawer-action="switch-engine">
+            <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></span>
+            <span class="drawer-copy"><b>Switch Android Engine</b><small id="drawerEngineSub">Standalone Mobile AI (Default)</small></span>
+            <span class="drawer-pill" id="drawerEngineBadge" style="background:rgba(255,255,255,0.12);color:#fafafa;border:1px solid rgba(255,255,255,0.22);">Standalone</span>
+          </button>
           <button type="button" class="mobile-drawer-item" data-drawer-action="connect-pc">
             <span class="drawer-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
             <span class="drawer-copy"><b>Connect PC (Ollama AI)</b><small>Use your laptop/PC Ollama models &amp; GPU</small></span>
@@ -2035,6 +2366,12 @@
           if (typeof window.openConnectPcModal === 'function') window.openConnectPcModal();
         });
       });
+      sheet.querySelectorAll('[data-drawer-action="switch-engine"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (typeof window.openSwitchEngineModal === 'function') window.openSwitchEngineModal();
+        });
+      });
       sheet.querySelectorAll('[data-drawer-action="discord-community"]').forEach(btn => {
         btn.addEventListener('click', () => {
           window.closeMobileMoreDrawer();
@@ -2061,10 +2398,11 @@
         btn.addEventListener('click', () => {
           const dest = btn.getAttribute('data-drawer-nav');
           window.closeMobileMoreDrawer();
+          const curPath = String(window.location.pathname || '').toLowerCase();
           if (dest === 'live') {
-            window.location.href = 'live.html';
+            if (!curPath.includes('live.html')) window.location.href = 'live.html';
           } else if (dest === 'narrate') {
-            window.location.href = 'narrate.html';
+            if (!curPath.includes('narrate.html')) window.location.href = 'narrate.html';
           } else if (typeof window.navigateTo === 'function') {
             window.navigateTo(dest);
           } else {
@@ -2183,7 +2521,7 @@
           btn.onclick = () => {
             btn.disabled = true;
             btn.textContent = 'Downloading...';
-            try { if (apkSig) localStorage.setItem('clipify_installed_apk_sig', apkSig); } catch (_) {}
+            try { if (apkSig) localStorage.setItem('clipify_installed_apk_sig', apkSig); } catch (_) { }
             window.onMobileUpdateProgress(2, `Downloading ${latestTag}...`);
             if (!apkAsset || !apkAsset.browser_download_url) {
               if (window.AndroidBridge && window.AndroidBridge.openExternalUrl) {
@@ -2244,7 +2582,7 @@
     if (prevSeen && prevSeen !== curVer && window.AndroidBridge && window.AndroidBridge.showToast) {
       window.AndroidBridge.showToast(`✓ Updated to v${curVer} successfully!`);
     }
-    try { localStorage.setItem('clipify_last_seen_version', curVer); } catch (_) {}
+    try { localStorage.setItem('clipify_last_seen_version', curVer); } catch (_) { }
     const sbBadge = document.getElementById('sidebarVersionBadge');
     const navTag = document.getElementById('navVersionTag');
     const topVer = document.querySelector('#topBrandVersionBadge .version-num');
@@ -3098,7 +3436,7 @@
     function syncFontSelection(fontName) {
       if (!fontName) return;
       window._mobileInstantFont = fontName;
-      try { localStorage.setItem('clipify_mobile_caption_font', fontName); } catch (_) {}
+      try { localStorage.setItem('clipify_mobile_caption_font', fontName); } catch (_) { }
       const sel = document.getElementById('fontSelect');
       if (sel && Array.from(sel.options).some((o) => (o.value || o.text) === fontName)) {
         sel.value = fontName;
@@ -3173,7 +3511,7 @@
       document.body.appendChild(modal);
 
       const closeModal = () => {
-        try { modal.querySelector('#cppmVideo')?.pause(); } catch (_) {}
+        try { modal.querySelector('#cppmVideo')?.pause(); } catch (_) { }
         modal.remove();
       };
       modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
@@ -3181,7 +3519,7 @@
 
       const copyAndNotify = (txt, label) => {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(txt).catch(() => {});
+          navigator.clipboard.writeText(txt).catch(() => { });
         }
         if (window.AndroidBridge && window.AndroidBridge.showToast) {
           window.AndroidBridge.showToast(`✓ ${label} copied!`);
@@ -3207,17 +3545,20 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       let savedFont = 'Montserrat Extra Bold';
-      try { savedFont = localStorage.getItem('clipify_mobile_caption_font') || savedFont; } catch (_) {}
+      try { savedFont = localStorage.getItem('clipify_mobile_caption_font') || savedFont; } catch (_) { }
       syncFontSelection(savedFont);
 
-      // Cycle spoken-word highlight animation on #instantLiveCapLine every 550ms
+      // Cycle spoken-word highlight animation on #instantLiveCapLine every 550ms (paused when hidden or off-section!)
       let wordIdx = 0;
       setInterval(() => {
+        if (document.hidden) return;
+        const instSec = document.getElementById('instant');
+        if (!instSec || !instSec.classList.contains('visible')) return;
         const words = document.querySelectorAll('#instantLiveCapLine .instant-live-word');
         if (!words.length) return;
         wordIdx = (wordIdx + 1) % words.length;
         words.forEach((w, i) => w.classList.toggle('is-active', i === wordIdx));
-      }, 550);
+      }, 650);
 
       document.querySelectorAll('.clipify-font-card').forEach((card) => {
         card.addEventListener('click', () => {
@@ -3253,12 +3594,19 @@
       });
       syncFaceTrackUi(true);
 
-      // Auto-tuck right-edge SUPPORT / APP GUIDE vertical buttons during scroll
+      // Auto-tuck right-edge SUPPORT / APP GUIDE vertical buttons during scroll (avoid style thrash on every px!)
       let tuckTimer = null;
+      let isTucked = false;
       const tuckOnScroll = () => {
-        document.body.classList.add('side-tabs-tucked');
+        if (!isTucked) {
+          isTucked = true;
+          document.body.classList.add('side-tabs-tucked');
+        }
         if (tuckTimer) clearTimeout(tuckTimer);
-        tuckTimer = setTimeout(() => document.body.classList.remove('side-tabs-tucked'), 1400);
+        tuckTimer = setTimeout(() => {
+          isTucked = false;
+          document.body.classList.remove('side-tabs-tucked');
+        }, 1200);
       };
       window.addEventListener('scroll', tuckOnScroll, { passive: true });
       document.addEventListener('scroll', tuckOnScroll, { passive: true, capture: true });
@@ -3381,7 +3729,7 @@
         return true;
       });
       if (!visible.length) {
-        dock.innerHTML = '';
+        if (dock.innerHTML !== '') dock.innerHTML = '';
         return;
       }
       dock.innerHTML = visible.slice(0, 2).map((j) => `
@@ -3398,8 +3746,8 @@
         card.onclick = () => {
           const targetUrl = card.getAttribute('data-url') || 'index.html';
           const targetTab = card.getAttribute('data-tab') || '';
-          if (targetTab && getCurrentPageKey() === 'index' && typeof window.showSection === 'function') {
-            window.showSection(targetTab);
+          if (targetTab && getCurrentPageKey() === 'index' && typeof window.navigateTo === 'function') {
+            window.navigateTo(targetTab);
             return;
           }
           window.location.href = targetUrl + (targetTab ? ('#' + targetTab) : '');
@@ -3416,11 +3764,909 @@
         if (parsed.status !== 200) return;
         const data = JSON.parse(parsed.body || '{}');
         renderDock(data.jobs || []);
-      } catch (_) {}
+      } catch (_) { }
     };
 
-    setTimeout(pollActiveJobs, 1200);
-    setInterval(pollActiveJobs, 3000);
+    setTimeout(pollActiveJobs, 3000);
+    setInterval(() => {
+      if (document.hidden) return;
+      const hasDock = (document.getElementById('clipifyActiveJobDock')?.children.length || 0) > 0;
+      if (hasDock || document.getElementById('projects')?.classList.contains('visible')) {
+        pollActiveJobs();
+      }
+    }, 10000);
+  })();
+
+  // =========================================================================
+  // v7.0.0 Engine 7 — Smooth Low-End Perf, Real Models/Delete/VIP,
+  // Mobile App Icon + Theme Editor & Smart First-Run Boot Splash
+  // =========================================================================
+  (function initEngine7BootAndSwitchers() {
+    const ENGINE_META = {
+      standalone: { label: 'Standalone Mobile AI', badge: 'Standalone', sub: '100% offline · MediaCodec + AI (Default)' },
+      termux: { label: 'Termux + Ollama Local', badge: 'Termux', sub: 'Local LLM server on 127.0.0.1:11434' },
+      desktop: { label: 'Desktop Sync (Wi-Fi)', badge: 'PC Sync', sub: 'Offload renders to Windows/Mac Clipify AI' }
+    };
+    const MOBILE_MODELS = [
+      { id: 'qwen3:4b', name: 'Qwen3: 4B', badge: 'DEFAULT', desc: 'On-device flagship model (2.5 GB). Downloads cleanly in background with live notification.' },
+      { id: 'llama3.2-mobile', name: 'Llama 3.2 Mobile', badge: 'MOBILE', desc: 'Lightweight moment detection, hooks, titles & descriptions.' },
+      { id: 'whisper-audio-energy', name: 'Whisper Audio Energy', badge: 'AUDIO', desc: 'Speech cadence + hype peaks, laughter & high-energy detection.' },
+      { id: 'instant-heuristic', name: 'Instant Heuristic Mode', badge: 'FAST', desc: 'Zero-model ultra-fast clipping for low-end phones & instant results.' }
+    ];
+    const VIP_CLOUD_MODELS_LIST = [
+      { id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B Instruct', tag: 'BEST' },
+      { id: 'meta-llama/Llama-3.3-70B-Instruct', label: 'Llama 3.3 70B Instruct', tag: 'PRO' },
+      { id: 'deepseek-ai/DeepSeek-R1', label: 'DeepSeek R1', tag: 'REASON' },
+      { id: 'deepseek-ai/DeepSeek-V3', label: 'DeepSeek V3', tag: 'FAST' },
+      { id: 'Qwen/QwQ-32B', label: 'QwQ 32B Reasoning', tag: 'REASON' },
+      { id: 'google/gemma-2-27b-it', label: 'Gemma 2 27B IT', tag: 'BALANCED' },
+      { id: 'mistralai/Mistral-Small-24B-Instruct-2501', label: 'Mistral Small 24B', tag: 'FAST' },
+      { id: 'Qwen/Qwen2.5-Coder-32B-Instruct', label: 'Qwen 2.5 32B Instruct', tag: 'PRO' },
+      { id: 'microsoft/Phi-4', label: 'Microsoft Phi-4', tag: 'LITE' },
+      { id: 'NousResearch/Hermes-3-Llama-3.1-8B', label: 'Hermes 3 Llama 8B', tag: 'FAST' }
+    ];
+    const MOBILE_THEME_PRESETS = [
+      { id: 'pure-black', name: 'Pure Black', bg: '#000000', surface: '#0c0c10', accent: '#ffffff', text: '#fafafa', bar: '#09090b' },
+      { id: 'obsidian', name: 'Obsidian', bg: '#0a0a0d', surface: '#141418', accent: '#e4e4e7', text: '#fafafa', bar: '#0d0d11' },
+      { id: 'indigo', name: 'Midnight Indigo', bg: '#070812', surface: '#101225', accent: '#818cf8', text: '#f5f7ff', bar: '#080914' },
+      { id: 'emerald', name: 'Forest', bg: '#050b08', surface: '#0c1812', accent: '#34d399', text: '#f0fdf7', bar: '#060d0a' },
+      { id: 'crimson', name: 'Crimson', bg: '#0c0607', surface: '#180d10', accent: '#f43f5e', text: '#fff1f2', bar: '#0e0708' },
+      { id: 'slate', name: 'Slate', bg: '#090d14', surface: '#121a26', accent: '#60a5fa', text: '#f1f5f9', bar: '#0b1018' }
+    ];
+    const ICON_PRESETS = [
+      { key: 'default', name: 'Classic', bg: '#09090b', fg: '#ffffff', ring: '#3f3f46' },
+      { key: 'gold', name: 'Gold', bg: '#1c1504', fg: '#facc15', ring: '#ca8a04' },
+      { key: 'noir', name: 'Noir', bg: '#000000', fg: '#d4d4d8', ring: '#52525b' },
+      { key: 'crimson', name: 'Crimson', bg: '#1c060b', fg: '#fb7185', ring: '#e11d48' }
+    ];
+
+    // Low-end device auto-detection + manual toggle
+    function applyLowEndMode(enabled) {
+      document.documentElement.classList.toggle('low-end-mode', !!enabled);
+      try { localStorage.setItem('clipify_low_end_mode', enabled ? '1' : '0'); } catch (_) { }
+      const btn = document.getElementById('mmLowEndToggle');
+      if (btn) btn.checked = !!enabled;
+    }
+    (function initLowEndAuto() {
+      let pref = null;
+      try { pref = localStorage.getItem('clipify_low_end_mode'); } catch (_) { }
+      if (pref === '1' || pref === '0') {
+        document.documentElement.classList.toggle('low-end-mode', pref === '1');
+      } else {
+        const mem = Number(navigator.deviceMemory || 0);
+        const cores = Number(navigator.hardwareConcurrency || 0);
+        if ((mem > 0 && mem <= 4) || (cores > 0 && cores <= 4)) {
+          document.documentElement.classList.add('low-end-mode');
+        }
+      }
+    })();
+
+    function getEngineMode() {
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.getRuntimeMode) {
+          return window.AndroidBridge.getRuntimeMode() || 'standalone';
+        }
+        return localStorage.getItem('clipify_runtime_mode') || 'standalone';
+      } catch (_) { return 'standalone'; }
+    }
+
+    function setEngineMode(mode) {
+      const m = ENGINE_META[mode] ? mode : 'standalone';
+      try { localStorage.setItem('clipify_runtime_mode', m); } catch (_) { }
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.setRuntimeMode) {
+          window.AndroidBridge.setRuntimeMode(m);
+        }
+      } catch (_) { }
+      const subEl = document.getElementById('drawerEngineSub');
+      const badgeEl = document.getElementById('drawerEngineBadge');
+      if (subEl) subEl.textContent = `${ENGINE_META[m].label}${m === 'standalone' ? ' (Default)' : ''}`;
+      if (badgeEl) badgeEl.textContent = ENGINE_META[m].badge;
+      return m;
+    }
+
+    function getMobileModel() {
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.getSelectedMobileModel) {
+          return window.AndroidBridge.getSelectedMobileModel() || 'qwen3:4b';
+        }
+        return localStorage.getItem('clipify_mobile_ai_model') || 'qwen3:4b';
+      } catch (_) { return 'qwen3:4b'; }
+    }
+
+    function getStartupState() {
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.getStartupModelState) {
+          return JSON.parse(window.AndroidBridge.getStartupModelState() || '{}') || {};
+        }
+      } catch (_) { }
+      return {
+        first_boot_done: localStorage.getItem('clipify_e7_first_boot_done') === '1',
+        qwen_deferred: localStorage.getItem('clipify_e7_qwen_deferred') === '1',
+        qwen_installed: localStorage.getItem('clipify_qwen3_ready') === '1',
+        gguf_bytes: 0,
+        part_bytes: 0,
+        expected_bytes: 2497280256,
+        downloading: false,
+        dl_progress: 0,
+        dl_status: ''
+      };
+    }
+
+    function getLocalModelsSnapshotSafe() {
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.getLocalModelsJson) {
+          return JSON.parse(window.AndroidBridge.getLocalModelsJson() || '{}') || {};
+        }
+      } catch (_) { }
+      return { ollama_up: false, ollama_models: [], gguf_installed: false, gguf_bytes: 0, part_bytes: 0, expected_bytes: 2497280256, downloading: false, dl_progress: 0, dl_status: '' };
+    }
+
+    function getVipStateMobile() {
+      try {
+        const rawSess = localStorage.getItem('clipify_supabase_session_v1');
+        const sess = rawSess ? JSON.parse(rawSess) : null;
+        const uname = sess && sess.username ? String(sess.username).trim().toLowerCase() : '';
+        const accts = JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {};
+        const acct = uname && accts[uname] ? accts[uname] : {};
+        return { uname, vip_active: !!acct.vip_active, cloud_model: acct.cloud_model || VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: !!(acct.vip_active && acct.cloud_models_enabled) };
+      } catch (_) {
+        return { uname: '', vip_active: false, cloud_model: VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: false };
+      }
+    }
+
+    function syncModelSelectDropdown() {
+      const sel = document.getElementById('modelSelect');
+      if (!sel) return;
+      const snap = getLocalModelsSnapshotSafe();
+      const opts = [];
+      const seen = new Set();
+      const add = (val) => {
+        const clean = String(val || '').trim();
+        if (!clean || seen.has(clean.toLowerCase())) return;
+        seen.add(clean.toLowerCase());
+        opts.push(clean);
+      };
+      if (Array.isArray(snap.ollama_models)) snap.ollama_models.forEach(add);
+      if (snap.gguf_installed) add('qwen3:4b');
+      add('llama3.2-mobile');
+      add('whisper-audio-energy');
+      add('instant-heuristic');
+
+      const curSaved = getMobileModel();
+      sel.innerHTML = '';
+      opts.forEach((m) => {
+        const o = document.createElement('option');
+        o.value = m;
+        o.textContent = m;
+        sel.appendChild(o);
+      });
+      sel.disabled = false;
+      sel.value = opts.includes(curSaved) ? curSaved : opts[0];
+      const ht = document.getElementById('healthText');
+      if (ht) ht.textContent = `${opts.length} model${opts.length === 1 ? '' : 's'} ready`;
+      document.getElementById('healthDot')?.classList.add('online');
+      const sp = document.getElementById('statusPill');
+      if (sp) sp.innerHTML = '<span></span> Local AI ready';
+      const scanBtn = document.getElementById('scanModelsBtn');
+      if (scanBtn) scanBtn.style.display = 'none';
+    }
+
+    function setMobileModel(id, autoPull = false) {
+      const cleanId = String(id || 'qwen3:4b').trim();
+      try { localStorage.setItem('clipify_mobile_ai_model', cleanId); } catch (_) { }
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.setSelectedMobileModel) {
+          window.AndroidBridge.setSelectedMobileModel(cleanId);
+        }
+      } catch (_) { }
+      syncModelSelectDropdown();
+      const sel = document.getElementById('modelSelect');
+      if (sel && Array.from(sel.options).some((o) => o.value === cleanId)) {
+        sel.value = cleanId;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      document.querySelectorAll('#mobileModelSwitcherCard .mm-opt').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.modelId === cleanId);
+      });
+      const picked = MOBILE_MODELS.find((x) => x.id === cleanId);
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`Model: ${picked ? picked.name : cleanId}`);
+      }
+      if (autoPull && cleanId === 'qwen3:4b' && window.AndroidBridge && window.AndroidBridge.checkAndPullOllamaModel) {
+        try { window.AndroidBridge.checkAndPullOllamaModel('qwen3:4b'); } catch (_) { }
+      }
+      return cleanId;
+    }
+
+    // Apply live mobile theme (CSS variables + Android native bars)
+    function applyMobileTheme(themeObj) {
+      const t = Object.assign({}, MOBILE_THEME_PRESETS[0], themeObj || {});
+      const root = document.documentElement;
+      root.style.setProperty('--bg', t.bg);
+      root.style.setProperty('--bg-elevated', t.surface);
+      root.style.setProperty('--surface', t.surface);
+      root.style.setProperty('--accent', t.accent);
+      root.style.setProperty('--text', t.text);
+      document.body && (document.body.style.backgroundColor = t.bg);
+      let st = document.getElementById('clipifyMobileDynamicTheme');
+      if (!st) {
+        st = document.createElement('style');
+        st.id = 'clipifyMobileDynamicTheme';
+        document.head.appendChild(st);
+      }
+      st.textContent = `
+        html, body, .app-shell, .main, .page-section { background-color: ${t.bg} !important; }
+        .mobile-active-accent { color: ${t.accent} !important; border-color: ${t.accent} !important; }
+        .mm-opt.active, .vip-icon-tile.active, .vip-theme-chip.active { border-color: ${t.accent} !important; }
+        .mm-opt.active .mm-badge, .btn-theme-accent { background: ${t.accent} !important; color: ${t.bg === '#000000' || t.bg.startsWith('#0') ? '#09090b' : '#ffffff'} !important; }
+        .vip-cloud-item.active { border-color: ${t.accent} !important; background: ${t.surface} !important; }
+      `;
+      try { localStorage.setItem('clipify_mobile_theme_v1', JSON.stringify(t)); } catch (_) { }
+      try {
+        if (window.AndroidBridge && window.AndroidBridge.setSystemBarColors) {
+          window.AndroidBridge.setSystemBarColors(t.bar || t.bg);
+        }
+      } catch (_) { }
+    }
+
+    function loadSavedMobileTheme() {
+      try {
+        const raw = localStorage.getItem('clipify_mobile_theme_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.bg && parsed.accent) {
+            applyMobileTheme(parsed);
+            return parsed;
+          }
+        }
+      } catch (_) { }
+      return MOBILE_THEME_PRESETS[0];
+    }
+
+    // 1. Switch Android Engine Modal (accessible from More -> Switch Android Engine)
+    window.openSwitchEngineModal = function () {
+      const old = document.getElementById('mobileSwitchEngineModal');
+      if (old) old.remove();
+      const cur = getEngineMode();
+      const ov = document.createElement('div');
+      ov.id = 'mobileSwitchEngineModal';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:100020;background:rgba(0,0,0,0.88);display:flex;align-items:center;justify-content:center;padding:16px;';
+      ov.innerHTML = `
+        <div style="width:100%;max-width:400px;background:#09090b;border:1px solid rgba(255,255,255,0.16);border-radius:16px;padding:18px;color:#fff;box-shadow:0 24px 64px rgba(0,0,0,0.9);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+            <div>
+              <strong style="font-size:16px;display:block;">Switch Android Engine</strong>
+              <small style="color:#a1a1aa;font-size:12px;">Standalone Mobile AI is recommended &amp; default</small>
+            </div>
+            <button type="button" id="seCloseBtn" style="width:32px;height:32px;border-radius:9px;background:#18181b;border:1px solid rgba(255,255,255,0.14);color:#fff;padding:0;font-size:14px;">✕</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:9px;margin-bottom:14px;">
+            ${Object.entries(ENGINE_META).map(([k, info]) => `
+              <button type="button" data-engine-choice="${k}" class="mm-opt ${cur === k ? 'active' : ''}" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 13px;border-radius:12px;background:${cur === k ? '#141418' : '#0c0c10'};border:1px solid ${cur === k ? '#ffffff' : 'rgba(255,255,255,0.12)'};color:#fff;text-align:left;cursor:pointer;">
+                <div>
+                  <b style="display:block;font-size:14px;">${info.label}</b>
+                  <small style="display:block;font-size:12px;color:#a1a1aa;margin-top:2px;">${info.sub}</small>
+                </div>
+                <span class="mm-badge" style="font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;background:${cur === k ? '#fafafa' : 'rgba(255,255,255,0.1)'};color:${cur === k ? '#09090b' : '#e4e4e7'};white-space:nowrap;">${k === 'standalone' ? 'BEST' : info.badge}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div id="seNote" style="font-size:11px;color:#a1a1aa;line-height:1.45;">
+            Switching to <b>Desktop Sync</b> lets you connect via Wi-Fi / USB in <b>More → Connect PC</b>.
+          </div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+      ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+      ov.querySelector('#seCloseBtn').onclick = () => ov.remove();
+      ov.querySelectorAll('[data-engine-choice]').forEach((btn) => {
+        btn.onclick = () => {
+          const picked = setEngineMode(btn.dataset.engineChoice);
+          if (window.AndroidBridge && window.AndroidBridge.showToast) {
+            window.AndroidBridge.showToast(`Engine: ${ENGINE_META[picked].label}`);
+          }
+          ov.remove();
+          if (picked === 'desktop' && typeof window.openConnectPcModal === 'function') {
+            window.openConnectPcModal();
+          }
+        };
+      });
+    };
+
+    // 2. Refresh & Mount Mobile AI Models + Delete + Live Ollama + VIP Cloud Models (Top 10) inside #models
+    function renderMobileModelsCard() {
+      const modelsSec = document.getElementById('models');
+      if (!modelsSec) return;
+      const cur = getMobileModel();
+      const snap = getLocalModelsSnapshotSafe();
+      const gbDone = (Number(snap.gguf_bytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+      const gbPart = (Number(snap.part_bytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+      const expected = Number(snap.expected_bytes || 2497280256);
+      const partPct = snap.part_bytes > 0 ? Math.min(99, Math.round((snap.part_bytes * 100) / expected)) : 0;
+      const qwenReady = !!snap.gguf_installed || (Array.isArray(snap.ollama_models) && snap.ollama_models.some((x) => String(x).toLowerCase().startsWith('qwen3:4b')));
+      const qwenDownloading = !!snap.downloading;
+      const hasPart = Number(snap.part_bytes || 0) > 1024;
+      const qwenStatusText = qwenDownloading
+        ? (snap.dl_status || `Downloading ${snap.dl_progress || 0}%…`)
+        : qwenReady
+          ? (snap.gguf_installed ? `Installed locally · ${gbDone} GB GGUF` : 'Installed in local Ollama')
+          : hasPart
+            ? `Paused · ${partPct}% (${gbPart} GB saved)`
+            : (snap.ollama_up ? 'Ollama connected · tap Download to install' : 'Not installed · 2.5 GB direct download');
+      const qwenBadgeText = qwenDownloading ? `${snap.dl_progress || 0}%` : (qwenReady ? 'READY' : (hasPart ? 'PAUSED' : 'GET'));
+
+      const extraOllama = (Array.isArray(snap.ollama_models) ? snap.ollama_models : [])
+        .filter((n) => !String(n).toLowerCase().startsWith('qwen3:4b'));
+
+      let card = document.getElementById('mobileModelSwitcherCard');
+      if (!card) {
+        card = document.createElement('div');
+        card.id = 'mobileModelSwitcherCard';
+        const header = modelsSec.querySelector('header');
+        if (header && header.nextSibling) modelsSec.insertBefore(card, header.nextSibling);
+        else modelsSec.prepend(card);
+      }
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <div>
+            <span style="font-size:0.68rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">ON-DEVICE ENGINE</span>
+            <h3 style="margin:2px 0 0;font-size:1.1rem;color:#ffffff;">Mobile AI Models</h3>
+          </div>
+          <span style="font-size:0.68rem;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);color:#fafafa;">${snap.ollama_up ? 'Ollama Live' : 'Standalone'}</span>
+        </div>
+        <div class="mm-opt-list">
+          ${MOBILE_MODELS.map((m) => `
+            <div class="mm-opt ${cur === m.id ? 'active' : ''}" data-model-id="${m.id}" role="button" tabindex="0">
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <b>${m.name}</b>
+                  <span class="mm-badge" id="${m.id === 'qwen3:4b' ? 'mmQwenBadge' : ''}">${m.id === 'qwen3:4b' ? qwenBadgeText : m.badge}</span>
+                </div>
+                <small>${m.desc}</small>
+                ${m.id === 'qwen3:4b' ? `
+                  <small id="mmQwenStatus" style="color:#d4d4d8;font-family:ui-monospace,monospace;margin-top:5px;word-break:break-word;">${qwenStatusText}</small>
+                  <div id="mmQwenProgressWrap" style="display:${qwenDownloading || hasPart ? 'block' : 'none'};width:100%;height:5px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:hidden;margin-top:6px;">
+                    <div id="mmQwenProgressBar" style="height:100%;width:${qwenDownloading ? Math.max(2, snap.dl_progress || 0) : partPct}%;background:#ffffff;border-radius:999px;transition:width 0.25s ease;"></div>
+                  </div>
+                  <div class="mm-actions-row">
+                    ${qwenDownloading
+            ? `<button type="button" class="mm-action-btn" id="mmQwenPauseBtn">Pause</button>`
+            : (!qwenReady
+              ? `<button type="button" class="mm-action-btn is-primary" id="mmQwenDlBtn">${hasPart ? 'Resume' : 'Download'}</button>`
+              : `<button type="button" class="mm-action-btn" id="mmQwenUseBtn">${cur === 'qwen3:4b' ? 'Selected' : 'Use Model'}</button>`)
+          }
+                    ${(qwenReady || hasPart)
+            ? `<button type="button" class="mm-action-btn is-danger" id="mmQwenDeleteBtn">Delete</button>`
+            : ''
+          }
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `).join('')}
+          ${extraOllama.map((name) => `
+            <div class="mm-opt ${cur === name ? 'active' : ''}" data-model-id="${name}" role="button" tabindex="0">
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <b>${name}</b>
+                  <span class="mm-badge">OLLAMA</span>
+                </div>
+                <small>Detected in your local Termux/Ollama installation.</small>
+                <div class="mm-actions-row">
+                  <button type="button" class="mm-action-btn" data-ollama-use="${name}">${cur === name ? 'Selected' : 'Use Model'}</button>
+                  <button type="button" class="mm-action-btn is-danger" data-ollama-del="${name}">Delete</button>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <label class="mm-perf-row">
+          <div>
+            <b>Low-End Performance Mode</b>
+            <small>Reduces animations &amp; heavy effects for smoother switching</small>
+          </div>
+          <input type="checkbox" id="mmLowEndToggle" ${document.documentElement.classList.contains('low-end-mode') ? 'checked' : ''} />
+        </label>
+      `;
+
+      // Bind model selection
+      card.querySelectorAll('.mm-opt').forEach((row) => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          setMobileModel(row.dataset.modelId, false);
+        });
+      });
+      card.querySelector('#mmQwenDlBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const startDownload = () => {
+          setMobileModel('qwen3:4b', true);
+          const bgPill = ensureBgPullPill();
+          const onModels = document.getElementById('models')?.classList.contains('visible');
+          bgPill.classList.toggle('is-visible', !onModels);
+          bgPill.textContent = '[↓] qwen3:4b · starting…';
+          setTimeout(renderMobileModelsCard, 350);
+        };
+        const netType = (window.AndroidBridge && window.AndroidBridge.getNetworkType) ? window.AndroidBridge.getNetworkType() : 'wifi';
+        if (netType === 'cellular') {
+          showCellularPopup(startDownload, null);
+        } else {
+          startDownload();
+        }
+      });
+      card.querySelector('#mmQwenPauseBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        try { window.AndroidBridge?.cancelModelDownload?.(); } catch (_) { }
+        setTimeout(renderMobileModelsCard, 350);
+      });
+      card.querySelector('#mmQwenUseBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setMobileModel('qwen3:4b', false);
+        renderMobileModelsCard();
+      });
+      card.querySelector('#mmQwenDeleteBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!confirm('Delete Qwen3: 4B model files from this phone? You can re-download anytime from Models.')) return;
+        try {
+          const res = JSON.parse(window.AndroidBridge?.deleteLocalModel?.('qwen3:4b') || '{}');
+          localStorage.removeItem('clipify_qwen3_ready');
+          if (window.AndroidBridge?.showToast) {
+            window.AndroidBridge.showToast(res.ok ? `Deleted qwen3:4b (${res.freed_mb || 'freed'})` : 'Model cleared');
+          }
+        } catch (_) { }
+        syncModelSelectDropdown();
+        renderMobileModelsCard();
+      });
+      card.querySelectorAll('[data-ollama-use]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setMobileModel(b.dataset.ollamaUse, false);
+          renderMobileModelsCard();
+        });
+      });
+      card.querySelectorAll('[data-ollama-del]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const m = b.dataset.ollamaDel;
+          if (!confirm(`Delete ${m} from local Ollama?`)) return;
+          try {
+            window.AndroidBridge?.deleteLocalModel?.(m);
+            if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast(`Deleted ${m}`);
+          } catch (_) { }
+          syncModelSelectDropdown();
+          renderMobileModelsCard();
+        });
+      });
+      card.querySelector('#mmLowEndToggle')?.addEventListener('change', (e) => {
+        applyLowEndMode(e.target.checked);
+        if (window.AndroidBridge?.showToast) {
+          window.AndroidBridge.showToast(e.target.checked ? 'Low-End Performance Mode ON' : 'Low-End Performance Mode OFF');
+        }
+      });
+
+      // VIP Cloud Models (Top 10) card directly inside #models
+      renderVipCloudModelsCard(modelsSec);
+    }
+
+    function renderVipCloudModelsCard(modelsSec) {
+      if (!modelsSec) return;
+      const vip = getVipStateMobile();
+      let wrap = document.getElementById('mobileVipCloudModelsCard');
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.id = 'mobileVipCloudModelsCard';
+        const anchor = document.getElementById('mobileModelSwitcherCard');
+        if (anchor && anchor.nextSibling) modelsSec.insertBefore(wrap, anchor.nextSibling);
+        else modelsSec.appendChild(wrap);
+      }
+      wrap.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <div>
+            <span style="font-size:0.68rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">VIP CLOUD MODELS</span>
+            <h3 style="margin:2px 0 0;font-size:1.05rem;color:#ffffff;">Top 10 Cloud Models</h3>
+          </div>
+          <span class="mm-badge" style="${vip.vip_active ? 'background:#fafafa;color:#09090b;' : ''}">${vip.vip_active ? 'UNLOCKED' : 'VIP ONLY'}</span>
+        </div>
+        <div class="vip-cloud-list">
+          ${VIP_CLOUD_MODELS_LIST.map((m) => `
+            <button type="button" class="vip-cloud-item ${vip.vip_active && vip.cloud_model === m.id ? 'active' : ''} ${vip.vip_active ? '' : 'is-locked'}" data-vip-cloud-id="${m.id}">
+              <div style="min-width:0;text-align:left;">
+                <b>${m.label}</b>
+                <small>${m.id}</small>
+              </div>
+              <span class="mm-badge">${vip.vip_active ? (vip.cloud_model === m.id ? 'ACTIVE' : m.tag) : 'VIP'}</span>
+            </button>
+          `).join('')}
+        </div>
+        ${vip.vip_active ? '' : `
+          <button type="button" id="modelsOpenVipBtn" class="btn-theme-accent" style="width:100%;height:40px;margin-top:10px;border-radius:10px;border:none;font-weight:800;font-size:0.84rem;background:#fafafa;color:#09090b;cursor:pointer;">Activate VIP to Unlock Cloud Models →</button>
+        `}
+      `;
+      const goSec = (secId) => {
+        if (typeof window.navigateTo === 'function') window.navigateTo(secId);
+        else if (typeof window.showSection === 'function') window.showSection(secId);
+        else document.querySelector(`[data-section="${secId}"], [data-target="${secId}"]`)?.click();
+      };
+      wrap.querySelector('#modelsOpenVipBtn')?.addEventListener('click', () => goSec('vip'));
+      wrap.querySelectorAll('.vip-cloud-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const st = getVipStateMobile();
+          if (!st.vip_active) {
+            if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast('Activate VIP to use Top 10 Cloud Models');
+            goSec('vip');
+            return;
+          }
+          try {
+            const accts = JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {};
+            const key = st.uname;
+            accts[key] = Object.assign({}, accts[key], { vip_active: true, cloud_models_enabled: true, cloud_model: btn.dataset.vipCloudId });
+            localStorage.setItem('clipify_mobile_vip_accounts_v1', JSON.stringify(accts));
+          } catch (_) { }
+          if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast(`Cloud model: ${btn.querySelector('b')?.textContent || btn.dataset.vipCloudId}`);
+          renderVipCloudModelsCard(modelsSec);
+        });
+      });
+    }
+
+    // 3. Replace Following Animal & Cursor FX in Mobile #vip with Change App Icon (incl. Upload Custom Icon) + Edit App Theme
+    function replaceMobileVipPersonalization() {
+      const vipSec = document.getElementById('vip');
+      if (!vipSec) return;
+      if (document.getElementById('mobileVipPersonalizePanel')) return;
+      const oldPanel = document.getElementById('vipCompanionSelect')?.closest('.panel');
+      if (!oldPanel) return;
+
+      const currentIcon = (window.AndroidBridge && window.AndroidBridge.getAppIcon) ? (window.AndroidBridge.getAppIcon() || 'default') : 'default';
+      const savedTheme = loadSavedMobileTheme();
+      // Keep mobile VIP hero copy consistent (no Following Animal / Cursor FX on mobile)
+      vipSec.querySelectorAll('p').forEach((p) => {
+        if (/following animals|cursor animations/i.test(p.textContent || '')) {
+          p.innerHTML = 'Unlock <strong>UNLIMITED AI Video generation</strong> and <strong>UNLIMITED Animated Stories generation</strong> (zero 1-hour cooldown), Top 10 Cloud AI Models, Custom App Icon &amp; Theme Editor, and 24-hour Top Pin in Promote Clips.';
+        }
+      });
+      oldPanel.id = 'mobileVipPersonalizePanel';
+      oldPanel.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <span style="font-size:0.68rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">PERSONALIZATION</span>
+            <h3 style="margin:3px 0 0;font-size:1.1rem;color:#fafafa;">App Icon &amp; Theme Editor</h3>
+          </div>
+          <span class="mm-badge" style="background:rgba(255,255,255,0.1);color:#fafafa;">MOBILE</span>
+        </div>
+
+        <div class="vip-sub-block">
+          <div style="font-size:0.84rem;font-weight:700;color:#fafafa;margin-bottom:8px;">Change App Icon</div>
+          <div class="vip-icon-grid">
+            ${ICON_PRESETS.map((ic) => `
+              <button type="button" class="vip-icon-tile ${currentIcon === ic.key ? 'active' : ''}" data-icon-key="${ic.key}">
+                <span class="vip-icon-swatch" style="background:${ic.bg};border-color:${ic.ring};color:${ic.fg};">C7</span>
+                <small>${ic.name}</small>
+              </button>
+            `).join('')}
+          </div>
+          <div class="vip-upload-row">
+            <input type="file" id="vipCustomIconFile" accept="image/*" style="display:none;" />
+            <input type="text" id="vipCustomIconLabel" value="Clipify AI" maxlength="16" placeholder="Shortcut name" />
+            <button type="button" id="vipUploadCustomIconBtn">Upload Custom Icon</button>
+          </div>
+          <small style="display:block;color:#a1a1aa;font-size:0.72rem;margin-top:6px;">Presets switch the real Clipify launcher icon. Custom images pin a launcher shortcut with your uploaded icon.</small>
+        </div>
+
+        <div class="vip-sub-block" style="margin-top:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span style="font-size:0.84rem;font-weight:700;color:#fafafa;">Edit App Theme</span>
+            <button type="button" id="vipThemeResetBtn" class="mm-action-btn">Reset</button>
+          </div>
+          <div class="vip-theme-grid">
+            ${MOBILE_THEME_PRESETS.map((th) => `
+              <button type="button" class="vip-theme-chip ${savedTheme.id === th.id ? 'active' : ''}" data-theme-id="${th.id}">
+                <span class="vip-theme-dot" style="background:${th.accent};box-shadow:inset 0 0 0 2px ${th.bg};"></span>
+                <span>${th.name}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div class="vip-color-pick-row">
+            <label for="vipAccentColorInput">Custom Accent</label>
+            <input type="color" id="vipAccentColorInput" value="${savedTheme.accent || '#ffffff'}" />
+          </div>
+        </div>
+      `;
+
+      oldPanel.querySelectorAll('.vip-icon-tile').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.iconKey;
+          let ok = false;
+          try { ok = !!(window.AndroidBridge && window.AndroidBridge.setAppIcon && window.AndroidBridge.setAppIcon(key)); } catch (_) { }
+          oldPanel.querySelectorAll('.vip-icon-tile').forEach((x) => x.classList.toggle('active', x.dataset.iconKey === key));
+          if (window.AndroidBridge?.showToast) {
+            window.AndroidBridge.showToast(ok ? `App icon changed to ${key.toUpperCase()} (launcher updates shortly)` : 'Icon updated');
+          }
+        });
+      });
+
+      const fileIn = oldPanel.querySelector('#vipCustomIconFile');
+      oldPanel.querySelector('#vipUploadCustomIconBtn')?.addEventListener('click', () => fileIn?.click());
+      fileIn?.addEventListener('change', () => {
+        const file = fileIn.files && fileIn.files[0];
+        if (!file) return;
+        const label = (oldPanel.querySelector('#vipCustomIconLabel')?.value || 'Clipify AI').trim().slice(0, 16);
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 192;
+            canvas.height = 192;
+            const ctx = canvas.getContext('2d');
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 192, 192);
+            const dataUrl = canvas.toDataURL('image/png');
+            let ok = false;
+            try { ok = !!(window.AndroidBridge && window.AndroidBridge.pinCustomAppIconShortcut && window.AndroidBridge.pinCustomAppIconShortcut(dataUrl, label)); } catch (_) { }
+            if (window.AndroidBridge?.showToast) {
+              window.AndroidBridge.showToast(ok ? `Custom icon "${label}" sent to launcher` : 'Could not pin custom icon');
+            }
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+        fileIn.value = '';
+      });
+
+      oldPanel.querySelectorAll('.vip-theme-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const preset = MOBILE_THEME_PRESETS.find((t) => t.id === chip.dataset.themeId);
+          if (!preset) return;
+          applyMobileTheme(preset);
+          oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.toggle('active', c.dataset.themeId === preset.id));
+          const col = oldPanel.querySelector('#vipAccentColorInput');
+          if (col) col.value = preset.accent;
+          if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast(`Theme: ${preset.name}`);
+        });
+      });
+
+      oldPanel.querySelector('#vipAccentColorInput')?.addEventListener('input', (e) => {
+        const cur = loadSavedMobileTheme();
+        applyMobileTheme(Object.assign({}, cur, { id: 'custom', name: 'Custom', accent: e.target.value }));
+        oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.remove('active'));
+      });
+
+      oldPanel.querySelector('#vipThemeResetBtn')?.addEventListener('click', () => {
+        applyMobileTheme(MOBILE_THEME_PRESETS[0]);
+        oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.toggle('active', c.dataset.themeId === 'pure-black'));
+        const col = oldPanel.querySelector('#vipAccentColorInput');
+        if (col) col.value = '#ffffff';
+        if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast('Theme reset to Pure Black');
+      });
+    }
+
+    // 4. Smart Boot Splash:
+    //    - First launch after install & model missing (not deferred): show download bar + cellular popup ("Later" persists forever!)
+    //    - Every other launch (or model ready / deferred): ONLY show "Setting up Clipify Engine 7" for 1 second!
+    function ensureBgPullPill() {
+      let pill = document.getElementById('e7BgPullPill');
+      if (pill) return pill;
+      pill = document.createElement('button');
+      pill.type = 'button';
+      pill.id = 'e7BgPullPill';
+      pill.textContent = '[↓] qwen3:4b · downloading…';
+      pill.addEventListener('click', () => {
+        if (typeof window.navigateTo === 'function') window.navigateTo('models');
+        else if (typeof window.showSection === 'function') window.showSection('models');
+        else document.querySelector('[data-section="models"], [data-target="models"]')?.click();
+      });
+      (document.body || document.documentElement).appendChild(pill);
+      return pill;
+    }
+
+    function showCellularPopup(onConfirm, onLater) {
+      const old = document.getElementById('e7CellularModal');
+      if (old) old.remove();
+      const ov = document.createElement('div');
+      ov.id = 'e7CellularModal';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;padding:24px;';
+      ov.innerHTML = `
+        <div style="width:min(320px,90vw);background:#101014;border:1px solid rgba(255,255,255,0.16);border-radius:14px;padding:18px 18px 14px;color:#fff;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.85);">
+          <div style="font-size:15px;font-weight:700;margin-bottom:6px;">Download on cellular data?</div>
+          <div style="font-size:12.5px;color:#a1a1aa;line-height:1.45;margin-bottom:16px;">Qwen3: 4B is about 2.5 GB.</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="e7CellLater" style="flex:1;height:38px;border-radius:9px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:#e4e4e7;font-size:13px;font-weight:600;cursor:pointer;">Later</button>
+            <button type="button" id="e7CellYes" style="flex:1;height:38px;border-radius:9px;background:#ffffff;border:1px solid #ffffff;color:#09090b;font-size:13px;font-weight:700;cursor:pointer;">Download</button>
+          </div>
+        </div>
+      `;
+      (document.body || document.documentElement).appendChild(ov);
+      ov.querySelector('#e7CellYes').onclick = () => { ov.remove(); if (onConfirm) onConfirm(); };
+      ov.querySelector('#e7CellLater').onclick = () => { ov.remove(); if (onLater) onLater(); };
+    }
+
+    function mountBootSplash() {
+      const bindGlobalProgress = (splashRef, finishFn) => {
+        window.onMobileModelPullProgress = function (model, state, pct, msg) {
+          const text = msg || state;
+          const pctNum = Math.max(0, Math.min(100, Number(pct) || 0));
+
+          const stEl = document.getElementById('mmQwenStatus');
+          if (stEl) stEl.textContent = text;
+          const pWrap = document.getElementById('mmQwenProgressWrap');
+          const pBar = document.getElementById('mmQwenProgressBar');
+          const qBadge = document.getElementById('mmQwenBadge');
+          const liveLine = document.getElementById('e7ConsoleLine');
+          const topBar = splashRef ? splashRef.querySelector('.e7-bar') : null;
+          const bgPill = ensureBgPullPill();
+
+          if (state === 'checking') {
+            window._e7PullActive = true;
+            if (liveLine) liveLine.textContent = 'Checking qwen3:4b…';
+            if (qBadge) qBadge.textContent = 'CHECK';
+            if (pWrap) pWrap.style.display = 'none';
+          } else if (state === 'pulling') {
+            window._e7PullActive = true;
+            const showPct = Math.max(2, pctNum);
+            if (liveLine) liveLine.textContent = text;
+            if (topBar) { topBar.style.animation = 'none'; topBar.style.width = `${showPct}%`; }
+            if (pWrap) pWrap.style.display = 'block';
+            if (pBar) pBar.style.width = `${showPct}%`;
+            if (qBadge) qBadge.textContent = `${showPct}%`;
+            const onModels = document.getElementById('models')?.classList.contains('visible');
+            if ((window._e7SplashSkipped || !splashRef) && !onModels) {
+              bgPill.classList.add('is-visible');
+              bgPill.textContent = `[↓] qwen3:4b · ${showPct}%`;
+            } else if (onModels) {
+              bgPill.classList.remove('is-visible');
+            }
+          } else if (state === 'ready') {
+            window._e7PullActive = false;
+            try { localStorage.setItem('clipify_qwen3_ready', '1'); } catch (_) { }
+            try { window.AndroidBridge?.markFirstBootDone?.(); } catch (_) { }
+            if (liveLine) liveLine.textContent = `✓ ${text}`;
+            if (topBar) { topBar.style.animation = 'none'; topBar.style.width = '100%'; }
+            if (pWrap) pWrap.style.display = 'block';
+            if (pBar) pBar.style.width = '100%';
+            if (qBadge) qBadge.textContent = 'READY';
+            bgPill.classList.remove('is-visible');
+            syncModelSelectDropdown();
+            renderMobileModelsCard();
+            if (finishFn && !window._e7SplashSkipped) setTimeout(finishFn, 600);
+          } else {
+            window._e7PullActive = false;
+            if (liveLine) liveLine.textContent = text;
+            if (qBadge) qBadge.textContent = state === 'error' ? 'RETRY' : 'PAUSED';
+            bgPill.classList.remove('is-visible');
+            renderMobileModelsCard();
+          }
+        };
+      };
+
+      // Never hold the user on a splash screen:
+      // - Repeat opens / already booted / deferred / installed -> 0ms (no splash at all!)
+      // - First launch after install & model missing -> instant background check + brief 0.35s fade-out (never 10s!)
+      const alreadyBootedThisSession = (() => {
+        try {
+          if (window.AndroidBridge && window.AndroidBridge.hasSessionBooted && window.AndroidBridge.hasSessionBooted()) return true;
+        } catch (_) { }
+        try {
+          if (sessionStorage.getItem('clipify_e7_session_booted') === '1') return true;
+        } catch (_) { }
+        return false;
+      })();
+
+      const bootState = getStartupState();
+      const shouldOfferDownload =
+        !alreadyBootedThisSession &&
+        !bootState.first_boot_done &&
+        !bootState.qwen_deferred &&
+        !bootState.qwen_installed &&
+        !bootState.downloading &&
+        getMobileModel() === 'qwen3:4b';
+
+      try { sessionStorage.setItem('clipify_e7_session_booted', '1'); } catch (_) { }
+      try { window.AndroidBridge?.markSessionBooted?.(); } catch (_) { }
+
+      if (!shouldOfferDownload) {
+        bindGlobalProgress(null, null);
+        if (bootState.downloading && !document.getElementById('models')?.classList.contains('visible')) {
+          const pill = ensureBgPullPill();
+          pill.classList.add('is-visible');
+          pill.textContent = `[↓] qwen3:4b · ${bootState.dl_progress || 0}%`;
+        }
+        return;
+      }
+
+      if (document.getElementById('clipifyEngine7Boot')) return;
+      const splash = document.createElement('div');
+      splash.id = 'clipifyEngine7Boot';
+      const symbolArt = [
+        '  /\\____/\\     ',
+        ' (  o  o  )  7 ',
+        '  \\  ==  /  >>>',
+        '  CLIPIFY AI   '
+      ].join('\n');
+
+      // Ultra-brief 0.4s first-launch flash only; download proceeds cleanly in background notification
+      splash.innerHTML = `
+        <pre class="e7-symbol-logo" aria-hidden="true">${symbolArt}</pre>
+        <div class="e7-title">Setting up Clipify Engine 7</div>
+        <div class="e7-track" style="width:min(220px,68vw);height:4px;margin-top:14px;"><div class="e7-bar"></div></div>
+      `;
+      (document.body || document.documentElement).appendChild(splash);
+      bindGlobalProgress(null, null);
+
+      const dismissNow = () => {
+        splash.classList.add('is-done');
+        setTimeout(() => splash.remove(), 180);
+      };
+      setTimeout(dismissNow, 380);
+
+      const startPull = () => {
+        try { localStorage.setItem('clipify_e7_first_boot_done', '1'); } catch (_) { }
+        try { window.AndroidBridge?.markFirstBootDone?.(); } catch (_) { }
+        if (window.AndroidBridge && window.AndroidBridge.checkAndPullOllamaModel) {
+          try { window.AndroidBridge.checkAndPullOllamaModel('qwen3:4b'); } catch (_) { }
+        }
+      };
+
+      setTimeout(() => {
+        const netType = (window.AndroidBridge && window.AndroidBridge.getNetworkType)
+          ? window.AndroidBridge.getNetworkType()
+          : 'wifi';
+        if (netType === 'cellular') {
+          showCellularPopup(
+            () => startPull(),
+            () => {
+              try { localStorage.setItem('clipify_e7_qwen_deferred', '1'); } catch (_) { }
+              try { localStorage.setItem('clipify_e7_first_boot_done', '1'); } catch (_) { }
+              try { window.AndroidBridge?.setQwenDeferred?.(true); } catch (_) { }
+            }
+          );
+        } else {
+          startPull();
+        }
+      }, 420);
+    }
+
+    // Push callback invoked by MainActivity when async background Ollama probe detects a change
+    window.onMobileModelsRefreshed = function () {
+      syncModelSelectDropdown();
+      if (document.getElementById('models')?.classList.contains('visible')) {
+        renderMobileModelsCard();
+      }
+    };
+
+    const onReady = () => {
+      loadSavedMobileTheme();
+      setEngineMode(getEngineMode());
+      mountBootSplash();
+      syncModelSelectDropdown();
+      // Only build Models / VIP heavy DOM eagerly if already on those sections; otherwise lazy-build on navigateTo
+      const activeId = document.querySelector('.page-section.visible')?.id || (location.hash || '').slice(1);
+      if (activeId === 'models') renderMobileModelsCard();
+      if (activeId === 'vip') replaceMobileVipPersonalization();
+      // Keep Models & VIP sections fresh whenever user navigates to them
+      const origNav = window.navigateTo;
+      if (typeof origNav === 'function' && !origNav._e7Wrapped) {
+        const wrapped = function (id, ...rest) {
+          const out = origNav.call(this, id, ...rest);
+          try { window.AndroidBridge?.syncActiveTab?.(id); } catch (_) { }
+          if (id === 'models') {
+            renderMobileModelsCard();
+            document.getElementById('e7BgPullPill')?.classList.remove('is-visible');
+          } else if (window._e7PullActive) {
+            document.getElementById('e7BgPullPill')?.classList.add('is-visible');
+          }
+          if (id === 'vip') replaceMobileVipPersonalization();
+          return out;
+        };
+        wrapped._e7Wrapped = true;
+        window.navigateTo = wrapped;
+      }
+      // Single delayed sync in case app.js loadOptions finishes after DOMContentLoaded
+      setTimeout(syncModelSelectDropdown, 1500);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady);
+    else onReady();
   })();
 
 })();

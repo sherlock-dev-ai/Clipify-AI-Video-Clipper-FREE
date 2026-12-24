@@ -128,8 +128,43 @@ class AndroidMediaProcessor(private val context: Context) {
         return File(clipifyDir, "Clipify_Short_$timestamp.mp4")
     }
 
+    private val durCacheLock = Any()
+    private val durCacheMap = mutableMapOf<String, Int>()
+    @Volatile private var durCacheLoaded = false
+
+    private fun loadDurCacheIfNeeded() {
+        if (durCacheLoaded) return
+        synchronized(durCacheLock) {
+            if (durCacheLoaded) return
+            durCacheLoaded = true
+            try {
+                val f = File(context.cacheDir, "clipify_dur_cache.json")
+                if (f.exists()) {
+                    val obj = org.json.JSONObject(f.readText())
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        durCacheMap[k] = obj.optInt(k, 0)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun persistDurCache() {
+        try {
+            val obj = org.json.JSONObject()
+            synchronized(durCacheLock) {
+                for ((k, v) in durCacheMap) obj.put(k, v)
+            }
+            File(context.cacheDir, "clipify_dur_cache.json").writeText(obj.toString())
+        } catch (_: Exception) {}
+    }
+
     fun getRecentClips(): List<ClipInfo> {
         val list = mutableListOf<ClipInfo>()
+        loadDurCacheIfNeeded()
+        var cacheDirty = false
         try {
             val moviesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
             val clipifyDir = File(moviesDir, "ClipifyAI")
@@ -137,14 +172,21 @@ class AndroidMediaProcessor(private val context: Context) {
                 val files = clipifyDir.listFiles { f -> f.isFile && f.name.endsWith(".mp4", ignoreCase = true) && f.length() > 1024 }
                 files?.sortedByDescending { it.lastModified() }?.forEach { f ->
                     val sizeMb = String.format(Locale.US, "%.1f MB", f.length().toDouble() / (1024 * 1024))
-                    var durSec = 0
-                    val ret = MediaMetadataRetriever()
-                    try {
-                        ret.setDataSource(f.absolutePath)
-                        durSec = ((ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000L).toInt()
-                    } catch (_: Exception) {
-                    } finally {
-                        try { ret.release() } catch (_: Exception) {}
+                    val cacheKey = "${f.name}|${f.length()}|${f.lastModified()}"
+                    var durSec = synchronized(durCacheLock) { durCacheMap[cacheKey] }
+                    if (durSec == null) {
+                        var parsed = 0
+                        val ret = MediaMetadataRetriever()
+                        try {
+                            ret.setDataSource(f.absolutePath)
+                            parsed = ((ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000L).toInt()
+                        } catch (_: Exception) {
+                        } finally {
+                            try { ret.release() } catch (_: Exception) {}
+                        }
+                        durSec = parsed
+                        synchronized(durCacheLock) { durCacheMap[cacheKey] = parsed }
+                        cacheDirty = true
                     }
                     list.add(ClipInfo(f.name, f.absolutePath, f.length(), sizeMb, f.lastModified(), durSec))
                 }
@@ -152,6 +194,7 @@ class AndroidMediaProcessor(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Error listing clips", e)
         }
+        if (cacheDirty) persistDurCache()
         return list
     }
 

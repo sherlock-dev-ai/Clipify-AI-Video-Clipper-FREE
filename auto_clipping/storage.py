@@ -31,9 +31,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "publish_youtube": True,
     "publish_instagram": True,
     "publish_twitch": False,
+    "publish_tiktok": True,
     "discover_youtube": True,
     "discover_twitch": True,
     "privacy": "public",
+    "direct_links": {},
 }
 
 DEFAULT_SCHEDULE: Dict[str, Any] = {

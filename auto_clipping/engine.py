@@ -207,6 +207,21 @@ class AutoClipEngine:
         worker_alive = self.is_worker_running()
         phase = self._phase if worker_alive else ("PAUSED" if self._pause_event.is_set() else ("MONITORING" if cfg.get("enabled") else "STOPPED"))
 
+        direct_links = cfg.get("direct_links") if isinstance(cfg.get("direct_links"), dict) else {}
+        merged_accounts: Dict[str, Dict[str, Any]] = {}
+        for plat_key in ("youtube", "instagram", "twitch", "tiktok"):
+            base_acc = dict(accounts.get(plat_key, {"connected": False}) or {})
+            dl = direct_links.get(plat_key) if isinstance(direct_links.get(plat_key), dict) else None
+            if dl and dl.get("connected") and not base_acc.get("connected"):
+                base_acc["connected"] = True
+                base_acc["configured"] = True
+                base_acc["direct_linked"] = True
+                base_acc["link_mode"] = "direct"
+                base_acc["account_name"] = dl.get("account_name") or base_acc.get("account_name") or plat_key.title()
+                base_acc["display_name"] = base_acc["account_name"]
+                base_acc["profile_url"] = dl.get("profile_url") or ""
+            merged_accounts[plat_key] = base_acc
+
         return {
             "ok": True,
             "running": worker_alive,
@@ -218,11 +233,7 @@ class AutoClipEngine:
             "config": cfg,
             "schedule": sched,
             "branding": branding,
-            "accounts": {
-                "youtube": accounts.get("youtube", {"connected": False}),
-                "instagram": accounts.get("instagram", {"connected": False}),
-                "twitch": accounts.get("twitch", {"connected": False}),
-            },
+            "accounts": merged_accounts,
         }
 
     def start_manual_run(self, categories_override: Optional[List[str]] = None) -> Dict[str, Any]:

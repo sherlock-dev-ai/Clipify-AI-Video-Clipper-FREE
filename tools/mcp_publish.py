@@ -445,8 +445,12 @@ def list_social_accounts() -> Dict[str, Any]:
         "tiktok": {
             "configured": bool(tk.get("access_token") or tk.get("client_key")),
             "connected": bool(tk.get("access_token")),
+            "oauth_ready": bool(tk.get("client_key") and tk.get("client_secret")),
             "enabled": bool(tk.get("enabled", False)),
             "display_name": tk.get("display_name") or "",
+            "account_name": tk.get("display_name") or "",
+            "open_id": tk.get("open_id") or "",
+            "expires_at": tk.get("expires_at") or 0,
             "platform_name": "TikTok",
             "required_fields": ["access_token", "client_key", "client_secret"],
         },

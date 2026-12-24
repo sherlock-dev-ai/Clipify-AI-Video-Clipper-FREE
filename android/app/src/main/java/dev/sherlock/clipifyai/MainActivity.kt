@@ -53,6 +53,15 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "ClipifyMainActivity"
+        @Volatile private var e7SessionBooted = false
+        @Volatile private var cachedOllamaUp = false
+        @Volatile private var cachedOllamaModelsJson = "[]"
+        @Volatile private var lastOllamaProbeMs = 0L
+        private val ollamaProbeInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile private var cachedProjectsJson: String? = null
+        @Volatile private var cachedProjectsMs: Long = 0L
+        private val thumbLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+        private val thumbExecutor = Executors.newFixedThreadPool(2)
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -63,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var liveManager: MobileLiveManager
     private lateinit var syncClient: DesktopSyncClient
     private val apiExecutor = Executors.newCachedThreadPool()
+    private val qwenPullRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var initialPageLoaded = false
     private val proEditJobs = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private val narrateJobs = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private var tts: TextToSpeech? = null
@@ -120,12 +131,14 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         prefs = getSharedPreferences("clipify_prefs", Context.MODE_PRIVATE)
-        val skipOnboarding = intent.getBooleanExtra("skip_onboarding", false)
-        val onboardingComplete = prefs.getBoolean("onboarding_complete", false) || skipOnboarding
-        if (!onboardingComplete) {
-            startActivity(Intent(this, OnboardingActivity::class.java))
-            finish()
-            return
+        // Standalone Mobile AI is the default engine; skip the legacy multi-step setup wizard
+        if (!prefs.contains("runtime_mode")) {
+            prefs.edit()
+                .putString("runtime_mode", "standalone")
+                .putBoolean("onboarding_complete", true)
+                .apply()
+        } else if (!prefs.getBoolean("onboarding_complete", false)) {
+            prefs.edit().putBoolean("onboarding_complete", true).apply()
         }
 
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -165,7 +178,7 @@ class MainActivity : AppCompatActivity() {
         setupRenderListener()
         loadInitialPage()
         handleCustomIntent(intent)
-        requestNotificationPermissionIfNeeded()
+        requestStartupPermissionsIfNeeded()
 
         val filter = IntentFilter("dev.sherlock.clipifyai.ACTION_CMD")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -175,10 +188,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    private fun requestStartupPermissionsIfNeeded() {
+        val perms = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.READ_MEDIA_VIDEO)
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }
+        if (perms.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, perms.toTypedArray(), 101)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            runOnUiThread {
+                binding.webView.evaluateJavascript(
+                    "if(typeof window.loadProjects==='function')window.loadProjects();if(typeof window.refreshProjectsHub==='function')window.refreshProjectsHub();",
+                    null
+                )
             }
         }
     }
@@ -248,7 +284,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupWebView() {
         WebView.setWebContentsDebuggingEnabled(true)
         binding.webView.setBackgroundColor(android.graphics.Color.parseColor("#000000"))
-        binding.webView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+        binding.webView.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
         binding.webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -281,10 +317,15 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (initialPageLoaded) {
+                    binding.webProgress.visibility = android.view.View.GONE
+                    return
+                }
                 if (newProgress < 100) {
                     binding.webProgress.visibility = android.view.View.VISIBLE
                     binding.webProgress.progress = newProgress
                 } else {
+                    initialPageLoaded = true
                     binding.webProgress.visibility = android.view.View.GONE
                 }
             }
@@ -334,6 +375,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.webView.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                Log.e(TAG, "WebView renderer gone (didCrash=${detail?.didCrash()}); recovering gracefully.")
+                runOnUiThread {
+                    try {
+                        binding.webView.reload()
+                    } catch (_: Exception) {}
+                }
+                return true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                initialPageLoaded = true
+                binding.webProgress.visibility = android.view.View.GONE
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
                 if (url.startsWith("http://") || url.startsWith("https://")) {
@@ -347,10 +404,63 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.webView.addJavascriptInterface(ClipifyAndroidBridge(), "AndroidBridge")
+        refreshOllamaCacheAsync(false)
+    }
+
+    private fun refreshOllamaCacheAsync(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastOllamaProbeMs) < 10_000L) return
+        if (!ollamaProbeInFlight.compareAndSet(false, true)) return
+        apiExecutor.execute {
+            try {
+                var up = false
+                val names = JSONArray()
+                try {
+                    val client = okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(350, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .readTimeout(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .build()
+                    val req = okhttp3.Request.Builder().url("http://127.0.0.1:11434/api/tags").get().build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            up = true
+                            val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("models") ?: JSONArray()
+                            for (i in 0 until arr.length()) {
+                                val name = arr.optJSONObject(i)?.optString("name", "").orEmpty()
+                                if (name.isNotBlank()) names.put(name)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    up = false
+                }
+                val newJson = names.toString()
+                val changed = (up != cachedOllamaUp) || (newJson != cachedOllamaModelsJson)
+                cachedOllamaUp = up
+                cachedOllamaModelsJson = newJson
+                lastOllamaProbeMs = System.currentTimeMillis()
+                if (changed && !isDestroyed) {
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            binding.webView.evaluateJavascript(
+                                "if(typeof window.onMobileModelsRefreshed==='function')window.onMobileModelsRefreshed();",
+                                null
+                            )
+                        }
+                    }
+                }
+            } finally {
+                ollamaProbeInFlight.set(false)
+            }
+        }
     }
 
     private fun setupRenderListener() {
         RenderState.listener = { progress, stage, outputPath ->
+            if (!outputPath.isNullOrBlank()) {
+                cachedProjectsJson = null
+                cachedProjectsMs = 0L
+            }
             runOnUiThread {
                 val outJson = JSONObject.quote(outputPath?.replace("\\", "/") ?: "")
                 val stageQ = JSONObject.quote(stage)
@@ -358,6 +468,18 @@ class MainActivity : AppCompatActivity() {
                 val outsQ = JSONObject.quote(RenderState.lastOutputsJson)
                 val js = "if (window.onMobileRenderProgress) window.onMobileRenderProgress($progress, $stageQ, $outJson, $metaQ, $outsQ);"
                 binding.webView.evaluateJavascript(js, null)
+            }
+        }
+        dev.sherlock.clipifyai.service.ModelDownloadState.listener = { model, state, pct, msg ->
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val mQ = JSONObject.quote(model)
+                val sQ = JSONObject.quote(state)
+                val msgQ = JSONObject.quote(msg)
+                binding.webView.evaluateJavascript(
+                    "if(typeof window.onMobileModelPullProgress==='function')window.onMobileModelPullProgress($mQ,$sQ,$pct,$msgQ);",
+                    null
+                )
             }
         }
     }
@@ -461,6 +583,7 @@ class MainActivity : AppCompatActivity() {
                 selectTabUi(tabView)
                 val currentUrl = binding.webView.url ?: ""
                 val isLocalAsset = currentUrl.startsWith("file:///android_asset/www/")
+                val pathLow = currentUrl.lowercase(Locale.US)
                 if (!isLocalAsset) {
                     when (target) {
                         "live" -> binding.webView.loadUrl("file:///android_asset/www/live.html")
@@ -470,8 +593,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else {
                     when (target) {
-                        "live" -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'live.html';", null)
-                        "narrate" -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'narrate.html';", null)
+                        "live" -> if (!pathLow.contains("/live.html")) binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'live.html';", null)
+                        "narrate" -> if (!pathLow.contains("/narrate.html")) binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); window.location.href = 'narrate.html';", null)
                         "more" -> binding.webView.evaluateJavascript("if (typeof window.toggleMobileMoreDrawer === 'function') window.toggleMobileMoreDrawer();", null)
                         else -> binding.webView.evaluateJavascript("if (typeof window.closeMobileMoreDrawer === 'function') window.closeMobileMoreDrawer(); if (typeof navigateTo === 'function') navigateTo('$target'); else window.location.href = 'index.html#$target';", null)
                     }
@@ -558,7 +681,9 @@ class MainActivity : AppCompatActivity() {
                 while (!srv.isClosed && !Thread.currentThread().isInterrupted) {
                     try {
                         val client = srv.accept()
-                        apiExecutor.execute { handleMediaClient(client) }
+                        if (client != null) {
+                            apiExecutor.execute { handleMediaClient(client) }
+                        }
                     } catch (_: Exception) {
                         if (srv.isClosed) break
                     }
@@ -655,39 +780,50 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (rawTarget.startsWith("/thumb")) {
-                    val thumbFile = java.io.File(cacheDir, "thumb_${file.absolutePath.hashCode()}_${file.length()}.jpg")
+                    val thumbKey = "${file.absolutePath.hashCode()}_${file.length()}"
+                    val thumbFile = java.io.File(cacheDir, "thumb_sm_$thumbKey.jpg")
                     if (!thumbFile.exists() || thumbFile.length() < 100) {
-                        val ret = MediaMetadataRetriever()
-                        var fis: java.io.FileInputStream? = null
-                        try {
-                            try {
-                                ret.setDataSource(file.absolutePath)
-                            } catch (_: Exception) {
-                                fis = java.io.FileInputStream(file)
-                                ret.setDataSource(fis.fd)
-                            }
-                            val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                                ret.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 854)
-                                    ?: ret.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 854)
-                            } else {
-                                ret.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    ?: ret.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                            }
-                            if (bmp != null) {
-                                java.io.FileOutputStream(thumbFile).use { fos ->
-                                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, fos)
+                        // Serialize & bound thumbnail decoding to 2 threads so MediaCodec never explodes!
+                        val fut = thumbExecutor.submit {
+                            val lock = thumbLocks.computeIfAbsent(thumbKey) { Any() }
+                            synchronized(lock) {
+                                if (thumbFile.exists() && thumbFile.length() >= 100) return@synchronized
+                                val ret = MediaMetadataRetriever()
+                                var fis: java.io.FileInputStream? = null
+                                try {
+                                    try {
+                                        ret.setDataSource(file.absolutePath)
+                                    } catch (_: Exception) {
+                                        val localFis = java.io.FileInputStream(file)
+                                        fis = localFis
+                                        ret.setDataSource(localFis.fd)
+                                    }
+                                    val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                        ret.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 288, 512)
+                                            ?: ret.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 288, 512)
+                                    } else {
+                                        ret.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                            ?: ret.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    }
+                                    if (bmp != null) {
+                                        java.io.FileOutputStream(thumbFile).use { fos ->
+                                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, fos)
+                                        }
+                                        bmp.recycle()
+                                    }
+                                } catch (_: Exception) {
+                                } finally {
+                                    try { fis?.close() } catch (_: Exception) {}
+                                    try { ret.release() } catch (_: Exception) {}
+                                    thumbLocks.remove(thumbKey)
                                 }
-                                bmp.recycle()
                             }
-                        } catch (_: Exception) {
-                        } finally {
-                            try { fis?.close() } catch (_: Exception) {}
-                            try { ret.release() } catch (_: Exception) {}
                         }
+                        try { fut.get(10, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
                     }
                     if (thumbFile.exists() && thumbFile.length() > 100) {
                         val bytes = thumbFile.readBytes()
-                        val hdr = "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.size}\r\nCache-Control: max-age=3600\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+                        val hdr = "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.size}\r\nCache-Control: public, max-age=86400\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
                         out.write(hdr.toByteArray())
                         out.write(bytes)
                         out.flush()
@@ -2134,6 +2270,255 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getRuntimeMode(): String {
+            return prefs.getString("runtime_mode", "standalone") ?: "standalone"
+        }
+
+        @JavascriptInterface
+        fun setRuntimeMode(rawMode: String): String {
+            val mode = when (rawMode.trim().lowercase(Locale.US)) {
+                "termux", "ollama" -> "termux"
+                "desktop", "pc" -> "desktop"
+                else -> "standalone"
+            }
+            prefs.edit().putString("runtime_mode", mode).putBoolean("onboarding_complete", true).apply()
+            return mode
+        }
+
+        @JavascriptInterface
+        fun getSelectedMobileModel(): String {
+            return prefs.getString("mobile_ai_model", "qwen3:4b") ?: "qwen3:4b"
+        }
+
+        @JavascriptInterface
+        fun setSelectedMobileModel(rawModel: String): String {
+            val m = when (rawModel.trim().lowercase(Locale.US)) {
+                "llama3.2-mobile", "llama3.2", "llama" -> "llama3.2-mobile"
+                "whisper-audio-energy", "whisper_energy", "whisper" -> "whisper-audio-energy"
+                "instant-heuristic", "heuristic" -> "instant-heuristic"
+                else -> "qwen3:4b"
+            }
+            prefs.edit().putString("mobile_ai_model", m).apply()
+            return m
+        }
+
+        @JavascriptInterface
+        fun openTermuxApp(): Boolean {
+            return try {
+                val launch = packageManager.getLaunchIntentForPackage("com.termux")
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun getNetworkType(): String {
+            return try {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return "wifi"
+                val net = cm.activeNetwork ?: return "offline"
+                val caps = cm.getNetworkCapabilities(net) ?: return "offline"
+                when {
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                    else -> "wifi"
+                }
+            } catch (_: Exception) {
+                "wifi"
+            }
+        }
+
+        @JavascriptInterface
+        fun hasSessionBooted(): Boolean = e7SessionBooted
+
+        @JavascriptInterface
+        fun markSessionBooted() {
+            e7SessionBooted = true
+        }
+
+        @JavascriptInterface
+        fun getStartupModelState(): String {
+            val modelsDir = File(filesDir, "models")
+            val ggufFile = File(modelsDir, dev.sherlock.clipifyai.service.ModelDownloadService.QWEN3_GGUF_NAME)
+            val partFile = File(modelsDir, "${dev.sherlock.clipifyai.service.ModelDownloadService.QWEN3_GGUF_NAME}.part")
+            val expected = dev.sherlock.clipifyai.service.ModelDownloadService.EXPECTED_QWEN3_BYTES
+            val ggufInstalled = ggufFile.exists() && ggufFile.length() >= expected - 1024L
+            val ollamaFlag = prefs.getBoolean("ollama_qwen3_installed", false)
+            val dl = dev.sherlock.clipifyai.service.ModelDownloadState
+            return JSONObject().apply {
+                put("first_boot_done", prefs.getBoolean("e7_first_boot_done", false))
+                put("qwen_deferred", prefs.getBoolean("e7_qwen_deferred", false))
+                put("qwen_installed", ggufInstalled || ollamaFlag)
+                put("gguf_installed", ggufInstalled)
+                put("gguf_bytes", if (ggufFile.exists()) ggufFile.length() else 0L)
+                put("part_bytes", if (partFile.exists()) partFile.length() else 0L)
+                put("expected_bytes", expected)
+                put("downloading", dl.isDownloading)
+                put("dl_model", dl.model)
+                put("dl_state", dl.state)
+                put("dl_progress", dl.progress)
+                put("dl_status", dl.status)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun setQwenDeferred(deferred: Boolean) {
+            prefs.edit()
+                .putBoolean("e7_qwen_deferred", deferred)
+                .putBoolean("e7_first_boot_done", true)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun markFirstBootDone() {
+            prefs.edit().putBoolean("e7_first_boot_done", true).apply()
+        }
+
+        @JavascriptInterface
+        fun getLocalModelsJson(): String {
+            // Non-blocking: return cached Ollama snapshot instantly (<1ms) and refresh async in background
+            refreshOllamaCacheAsync(false)
+            val modelsDir = File(filesDir, "models")
+            val ggufFile = File(modelsDir, dev.sherlock.clipifyai.service.ModelDownloadService.QWEN3_GGUF_NAME)
+            val partFile = File(modelsDir, "${dev.sherlock.clipifyai.service.ModelDownloadService.QWEN3_GGUF_NAME}.part")
+            val expected = dev.sherlock.clipifyai.service.ModelDownloadService.EXPECTED_QWEN3_BYTES
+            val ggufInstalled = ggufFile.exists() && ggufFile.length() >= expected - 1024L
+            if (ggufInstalled) {
+                prefs.edit().putBoolean("ollama_qwen3_installed", true).apply()
+            }
+            val ollamaNames = try { JSONArray(cachedOllamaModelsJson) } catch (_: Exception) { JSONArray() }
+            val dl = dev.sherlock.clipifyai.service.ModelDownloadState
+            return JSONObject().apply {
+                put("ok", true)
+                put("ollama_up", cachedOllamaUp)
+                put("ollama_models", ollamaNames)
+                put("gguf_installed", ggufInstalled)
+                put("gguf_bytes", if (ggufFile.exists()) ggufFile.length() else 0L)
+                put("part_bytes", if (partFile.exists()) partFile.length() else 0L)
+                put("expected_bytes", expected)
+                put("downloading", dl.isDownloading)
+                put("dl_progress", dl.progress)
+                put("dl_status", dl.status)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun deleteLocalModel(rawModel: String): String {
+            val target = rawModel.trim().ifEmpty { "qwen3:4b" }
+            var deletedLocal = false
+            var deletedOllama = false
+            var freedBytes = 0L
+            try {
+                if (target.equals("qwen3:4b", ignoreCase = true) || target.contains("qwen3", ignoreCase = true)) {
+                    val modelsDir = File(filesDir, "models")
+                    val ggufFile = File(modelsDir, dev.sherlock.clipifyai.service.ModelDownloadService.QWEN3_GGUF_NAME)
+                    val partFile = File(modelsDir, "${dev.sherlock.clipifyai.service.ModelDownloadService.QWEN3_GGUF_NAME}.part")
+                    if (ggufFile.exists()) {
+                        freedBytes += ggufFile.length()
+                        deletedLocal = ggufFile.delete() || deletedLocal
+                    }
+                    if (partFile.exists()) {
+                        freedBytes += partFile.length()
+                        deletedLocal = partFile.delete() || deletedLocal
+                    }
+                    prefs.edit()
+                        .putBoolean("ollama_qwen3_installed", false)
+                        .remove("qwen3_gguf_path")
+                        .apply()
+                }
+                // Also delete from local Ollama if running
+                val client = okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .readTimeout(4000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .build()
+                val body = JSONObject().apply { put("name", target) }
+                    .toString()
+                    .toRequestBody("application/json; charset=utf-8".toMediaType())
+                val req = okhttp3.Request.Builder()
+                    .url("http://127.0.0.1:11434/api/delete")
+                    .delete(body)
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) deletedOllama = true
+                }
+            } catch (_: Exception) {}
+            refreshOllamaCacheAsync(true)
+            val freedMb = String.format(Locale.US, "%.1f MB", freedBytes / (1024.0 * 1024.0))
+            return JSONObject().apply {
+                put("ok", deletedLocal || deletedOllama)
+                put("deleted_local", deletedLocal)
+                put("deleted_ollama", deletedOllama)
+                put("freed_bytes", freedBytes)
+                put("freed_mb", freedMb)
+                put("model", target)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun cancelModelDownload() {
+            try {
+                val i = Intent(this@MainActivity, dev.sherlock.clipifyai.service.ModelDownloadService::class.java).apply {
+                    action = dev.sherlock.clipifyai.service.ModelDownloadService.ACTION_CANCEL
+                }
+                startService(i)
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun checkAndPullOllamaModel(rawModel: String) {
+            val targetModel = rawModel.trim().ifEmpty { "qwen3:4b" }
+            try {
+                val i = Intent(this@MainActivity, dev.sherlock.clipifyai.service.ModelDownloadService::class.java).apply {
+                    action = dev.sherlock.clipifyai.service.ModelDownloadService.ACTION_START
+                    putExtra(dev.sherlock.clipifyai.service.ModelDownloadService.EXTRA_MODEL, targetModel)
+                }
+                ContextCompat.startForegroundService(this@MainActivity, i)
+            } catch (e: Exception) {
+                val msgQ = JSONObject.quote("Could not start download: ${e.message ?: "error"}")
+                runOnUiThread {
+                    binding.webView.evaluateJavascript(
+                        "if(typeof window.onMobileModelPullProgress==='function')window.onMobileModelPullProgress(${JSONObject.quote(targetModel)},'error',0,$msgQ);",
+                        null
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setSystemBarColors(hexColor: String): Boolean {
+            return try {
+                val parsed = android.graphics.Color.parseColor(hexColor.trim())
+                val lum = (0.299 * android.graphics.Color.red(parsed) +
+                    0.587 * android.graphics.Color.green(parsed) +
+                    0.114 * android.graphics.Color.blue(parsed)) / 255.0
+                val isLight = lum > 0.6
+                runOnUiThread {
+                    try {
+                        window.statusBarColor = parsed
+                        window.navigationBarColor = parsed
+                        binding.headerLayout.setBackgroundColor(parsed)
+                        binding.bottomNavScroll.setBackgroundColor(parsed)
+                        binding.root.setBackgroundColor(parsed)
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = isLight
+                            isAppearanceLightNavigationBars = isLight
+                        }
+                    } catch (_: Exception) {}
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun testDesktopConnection(rawHost: String): String {
             var host = rawHost.trim().trimEnd('/')
             if (host.isEmpty()) host = "http://127.0.0.1:5000"
@@ -2468,7 +2853,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun invalidateProjectsCache() {
+            cachedProjectsJson = null
+            cachedProjectsMs = 0L
+        }
+
+        @JavascriptInterface
         fun getRecentProjectsJson(): String {
+            val now = System.currentTimeMillis()
+            val cached = cachedProjectsJson
+            if (cached != null && (now - cachedProjectsMs) < 15_000L) {
+                return cached
+            }
             return try {
                 val clips = mediaProcessor.getRecentClips()
                 val nativeMetaFile = File(filesDir, "clipify_clip_meta.json")
@@ -2504,7 +2900,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     arr.put(obj)
                 }
-                arr.toString()
+                val outJson = arr.toString()
+                cachedProjectsJson = outJson
+                cachedProjectsMs = now
+                outJson
             } catch (e: Exception) {
                 "[]"
             }

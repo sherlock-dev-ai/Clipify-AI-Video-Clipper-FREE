@@ -1375,7 +1375,7 @@
               <h2 style="margin:3px 0 0;font-size:1.05rem;">Example Sludge Clip</h2>
             </div>
             <div class="sludge-example-card">
-              <video src="{{ url_for('static', filename='sludge_examples/example_clip.mp4') }}" poster="{{ url_for('static', filename='sludge_examples/example_clip_poster.jpg') }}" controls muted loop playsinline preload="auto"></video>
+              <video src="{{ url_for('static', filename='sludge_examples/example_clip.mp4') }}" poster="{{ url_for('static', filename='sludge_examples/example_clip_poster.jpg') }}" controls muted loop playsinline preload="none"></video>
               <div style="padding:11px 13px;font-size:0.78rem;color:#a1a1aa;">
                 <b style="color:#fafafa;">9:16 Split-Screen + Captions &amp; Banner</b><br>
                 Main clip paired with gameplay background
@@ -2580,7 +2580,7 @@
             <p style="margin:0;font-size:0.82rem;color:#a1a1aa;">Click play to preview AI scene generation, Kokoro voice narration, and live word-highlighted captions.</p>
           </div>
           <div style="width:180px;height:320px;border-radius:12px;overflow:hidden;border:1px solid #27272a;background:#000;flex-shrink:0;position:relative;">
-            <video id="storyExampleVideo" src="/static/story_example.mp4" poster="/static/story_example_poster.jpg" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"></video>
+            <video id="storyExampleVideo" src="/static/story_example.mp4" poster="/static/story_example_poster.jpg" controls playsinline preload="none" style="width:100%;height:100%;object-fit:cover;display:block;"></video>
           </div>
         </div>
 
@@ -2779,7 +2779,7 @@
                 <span style="display:inline-flex;align-items:center;gap:5px;color:#fafafa;"><span class="promote-live-dot"></span> LIVE COMMUNITY SHOWCASE</span>
               </span>
               <h2>Promote Clips</h2>
-              <p id="promoteLastUpdated" style="color:#a1a1aa;font-size:0.84rem;margin-top:4px;">Syncing live beta feed…</p>
+              <p id="promoteLastUpdated" style="color:#a1a1aa;font-size:0.84rem;margin-top:4px;">Syncing live community feed…</p>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               <span id="promoteSyncCountdown" style="font-size:0.75rem;color:#a1a1aa;background:#121215;border:1px solid #27272a;padding:6px 10px;border-radius:8px;font-variant-numeric:tabular-nums;">Next sync 60s</span>

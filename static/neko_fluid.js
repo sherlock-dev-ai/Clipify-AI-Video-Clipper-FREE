@@ -12,12 +12,12 @@
   const BEST_KEY = 'clipify.runner.best';
   const CODE_KEY = 'clipify_fx_code_unlocked';
   const MASTER_CODE = 'WILDWATERMELON2027';
-  const DISCORD_URL = 'https://discord.gg/5ZBsasgryX';
+  const DISCORD_URL = 'https://discord.gg/rtzXTuC42R';
 
   const DEFAULT_PREFS = {
-    companionEnabled: true,
+    companionEnabled: false,
     companionType: 'cat',
-    pointerEnabled: true,
+    pointerEnabled: false,
     pointerStyle: 'liquid'
   };
 
@@ -45,7 +45,10 @@
     try { return Math.max(0, Number(localStorage.getItem(BEST_KEY)) || 0); } catch (_) { return 0; }
   }
   function hasCodeUnlock() {
-    try { return localStorage.getItem(CODE_KEY) === '1'; } catch (_) { return false; }
+    if (typeof window.ClipifyIsVipActive === 'function') {
+      return !!window.ClipifyIsVipActive();
+    }
+    return false;
   }
   function isTierUnlocked(req, best) {
     return hasCodeUnlock() || best >= req;
@@ -57,8 +60,22 @@
     } catch (_) {}
     return Object.assign({}, DEFAULT_PREFS);
   }
-  function savePrefs(p) {
+  function pushServerProgress(extra) {
+    if (typeof fetch !== 'function') return;
+    const body = Object.assign({
+      best_score: getBestScore(),
+      code_unlocked: hasCodeUnlock(),
+      prefs: prefs,
+    }, extra || {});
+    fetch('/api/game/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => {});
+  }
+  function savePrefs(p, skipRemote) {
     try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch (_) {}
+    if (!skipRemote) pushServerProgress({ prefs: p });
   }
 
   let prefs = loadPrefs();
@@ -68,9 +85,8 @@
   const shockwaves = [];
 
   function sanitizeUnlockedPrefs() {
-    const best = getBestScore();
-    if (!isTierUnlocked(COMPANION_TIERS[prefs.companionType] ?? 99999, best)) prefs.companionType = 'cat';
-    if (!isTierUnlocked(POINTER_TIERS[prefs.pointerStyle] ?? 99999, best)) prefs.pointerStyle = 'liquid';
+    if (!(prefs.companionType in COMPANION_TIERS)) prefs.companionType = 'cat';
+    if (!(prefs.pointerStyle in POINTER_TIERS)) prefs.pointerStyle = 'liquid';
   }
   sanitizeUnlockedPrefs();
 
@@ -368,34 +384,7 @@
     }
     syncCompanionVisibility();
 
-    function ensureCodeBarPresent() {
-      const bar = document.querySelector('.mini-game-companion-bar');
-      if (!bar || document.getElementById('fxUnlockCodeInput')) return;
-      const codeBar = document.createElement('div');
-      codeBar.className = 'clipify-fx-code-bar';
-      codeBar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:#07080a;border:1px solid rgba(255,255,255,0.08);';
-      codeBar.innerHTML = `<div class="clipify-fx-code-group" style="display:flex;align-items:center;gap:6px;flex:1 1 240px;"><input type="text" id="fxUnlockCodeInput" class="clipify-fx-code-input" placeholder="Enter unlock code..." autocomplete="off" spellcheck="false" style="flex:1;min-width:140px;background:#0e1014;color:#f4f4f5;border:1px solid rgba(255,255,255,0.12);border-radius:7px;padding:6px 10px;font-size:0.74rem;outline:none;"><button type="button" id="btnFxUnlockCode" class="clipify-fx-enter-btn" style="background:#ffffff;color:#09090b;border:1px solid #ffffff;border-radius:7px;padding:6px 13px;font-size:0.73rem;font-weight:700;cursor:pointer;">Enter</button></div><button type="button" id="btnFxDiscordJoin" class="clipify-fx-discord-btn" style="display:inline-flex;align-items:center;gap:6px;background:#121318;color:#f4f4f5;border:1px solid rgba(255,255,255,0.16);border-radius:7px;padding:6px 12px;font-size:0.73rem;font-weight:600;cursor:pointer;">${DISCORD_SVG}<span>Join Discord</span></button>`;
-      bar.appendChild(codeBar);
-      const discBtn = document.getElementById('btnFxDiscordJoin');
-      discBtn?.addEventListener('click', async () => {
-        const lbl = discBtn.querySelector('span');
-        if (lbl) lbl.textContent = 'Opening Discord...';
-        try {
-          const r = await fetch('/api/discord/open', { method: 'POST' });
-          const d = await r.json();
-          if (d.launched === 'app') {
-            if (lbl) lbl.textContent = 'Opened Discord ✓';
-            setTimeout(() => { if (lbl) lbl.textContent = 'Join Discord'; }, 3000);
-          } else if (d.invite_url) {
-            if (lbl) lbl.textContent = 'Join Discord';
-            window.open(d.invite_url, '_blank', 'noopener,noreferrer');
-          }
-        } catch (_) {
-          if (lbl) lbl.textContent = 'Join Discord';
-          window.open(DISCORD_URL, '_blank', 'noopener,noreferrer');
-        }
-      });
-    }
+    function ensureCodeBarPresent() {}
 
     function buildCustomMenu(selId, dropId, btnId, menuId, tierMap, currentVal, onSelect) {
       const sel = document.getElementById(selId), drop = document.getElementById(dropId), btn = document.getElementById(btnId), menu = document.getElementById(menuId);
@@ -481,11 +470,37 @@
     window.ClipifyCompanionPrefs = {
       get: () => Object.assign({}, prefs),
       set: (patch) => {
+        if (!hasCodeUnlock()) {
+          if (patch && (patch.companionEnabled || patch.pointerEnabled)) {
+            if (typeof window.showToast === 'function') {
+              window.showToast('VIP required to enable Following Animal & Cursor FX.');
+            }
+          }
+          patch = Object.assign({}, patch || {}, { companionEnabled: false, pointerEnabled: false });
+        }
         prefs = Object.assign({}, prefs, patch || {});
         sanitizeUnlockedPrefs(); savePrefs(prefs); syncCompanionVisibility(); refreshUnlockUI();
+        window.dispatchEvent(new CustomEvent('clipify:vipFxChanged', { detail: { vip: hasCodeUnlock(), prefs: Object.assign({}, prefs) } }));
         if (prefs.pointerEnabled) wakePointer();
         else if (ctx) ctx.clearRect(0, 0, W, H);
-      }
+      },
+      unlockVip: (enableDefaults = true) => {
+        if (enableDefaults) {
+          prefs.companionEnabled = true;
+          prefs.pointerEnabled = true;
+        }
+        sanitizeUnlockedPrefs(); savePrefs(prefs); syncCompanionVisibility(); refreshUnlockUI();
+        if (prefs.pointerEnabled) wakePointer();
+        window.dispatchEvent(new CustomEvent('clipify:vipFxChanged', { detail: { vip: true, prefs: Object.assign({}, prefs) } }));
+      },
+      lockVip: () => {
+        prefs.companionEnabled = false;
+        prefs.pointerEnabled = false;
+        savePrefs(prefs, true); syncCompanionVisibility(); refreshUnlockUI();
+        if (ctx) ctx.clearRect(0, 0, W, H);
+        window.dispatchEvent(new CustomEvent('clipify:vipFxChanged', { detail: { vip: false, prefs: Object.assign({}, prefs) } }));
+      },
+      isVip: () => hasCodeUnlock(),
     };
 
     function handleCodeRedeem() {
@@ -494,6 +509,7 @@
       const val = (inp.value || '').trim().toUpperCase();
       if (val === MASTER_CODE) {
         try { localStorage.setItem(CODE_KEY, '1'); } catch (_) {}
+        pushServerProgress({ code_unlocked: true });
         refreshUnlockUI();
         if (typeof window.showToast === 'function') window.showToast('🍉 Code accepted! All 21 Companions & 22 Pointer FX unlocked!');
       } else {
@@ -502,7 +518,34 @@
       }
     }
 
+    function syncServerRewards() {
+      if (typeof fetch !== 'function') return;
+      fetch('/api/game/progress').then((r) => r.json()).then((d) => {
+        if (!d || !d.ok) return;
+        const localBest = getBestScore();
+        const srvBest = Math.max(0, Number(d.best_score) || 0);
+        if (srvBest > localBest) {
+          try { localStorage.setItem(BEST_KEY, String(srvBest)); } catch (_) {}
+        } else if (localBest > srvBest) {
+          pushServerProgress({ best_score: localBest });
+        }
+        if (d.code_unlocked && !hasCodeUnlock()) {
+          try { localStorage.setItem(CODE_KEY, '1'); } catch (_) {}
+        }
+        if (d.prefs && typeof d.prefs === 'object') {
+          prefs = Object.assign({}, prefs, d.prefs);
+          sanitizeUnlockedPrefs();
+          savePrefs(prefs, true);
+        } else {
+          sanitizeUnlockedPrefs();
+        }
+        syncCompanionVisibility();
+        refreshUnlockUI();
+      }).catch(() => {});
+    }
+
     function bindControls() {
+      syncServerRewards();
       ensureCodeBarPresent();
       const fChk = document.getElementById('toggleCompanionFollow'), fSel = document.getElementById('selectCompanionPet');
       const pChk = document.getElementById('togglePointerDesign'), pSel = document.getElementById('selectPointerDesign');
@@ -590,19 +633,23 @@
     }
 
     setSprite('idle', 0);
-    let lastFrameTime = 0;
-    function onAnimationFrame(timestamp) {
+    let nekoTimer = null;
+    function scheduleNekoTick() {
       if (!nekoEl.isConnected) return;
-      if (!lastFrameTime) lastFrameTime = timestamp;
-      if (timestamp - lastFrameTime > 100) {
-        lastFrameTime = timestamp;
-        frame();
-      }
-      window.requestAnimationFrame(onAnimationFrame);
+      if (nekoTimer) clearTimeout(nekoTimer);
+      const delay = document.hidden || !prefs.companionEnabled ? 1000 : 120;
+      nekoTimer = setTimeout(() => {
+        if (!nekoEl.isConnected) return;
+        if (!document.hidden && prefs.companionEnabled) {
+          frame();
+        }
+        scheduleNekoTick();
+      }, delay);
     }
-    window.requestAnimationFrame(onAnimationFrame);
+    scheduleNekoTick();
   }
 
+  if (window.isAndroidApp || window.AndroidBridge) return;
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {

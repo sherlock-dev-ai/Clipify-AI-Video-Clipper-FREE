@@ -65,7 +65,7 @@ $('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
           ${items.length ? items.map((f, idx) => `
             <div class="dl-video-card" data-idx="${idx}" style="position:relative;border-radius:12px;overflow:hidden;background:#050608;border:1px solid rgba(255,255,255,0.1);cursor:pointer;transition:transform 0.16s ease,border-color 0.16s ease;">
               <div style="position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;">
-                <video class="dl-preview-vid" muted loop playsinline preload="auto"
+                <video class="dl-preview-vid" muted loop playsinline preload="none"
                   src="/api/downloads-media/${encodeURIComponent(f.display_name)}"
                   style="width:100%;height:100%;object-fit:cover;display:block;"></video>
                 <div class="dl-play-badge" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.22);pointer-events:none;transition:opacity 0.15s ease;">
@@ -3397,17 +3397,30 @@ $('#resetFramingBtn')?.addEventListener('click', () => {
   updateEditorFramingPreview();
 });
 
-async function loadProjects() {
+let _projectsCacheData = null;
+let _projectsCacheMs = 0;
+let _projectsLimit = 18;
+window.invalidateClipifyProjectsCache = function () {
+  _projectsCacheData = null;
+  _projectsCacheMs = 0;
+  try { window.AndroidBridge?.invalidateProjectsCache?.(); } catch (_) {}
+};
 
-  const r =
-    await fetch('/api/projects', { cache: 'no-store' });
-
-  const d =
-    await r.json();
+async function loadProjects(force = false) {
+  const now = Date.now();
+  let d = (!force && _projectsCacheData && (now - _projectsCacheMs) < 15000) ? _projectsCacheData : null;
+  if (!d) {
+    const r = await fetch('/api/projects', { cache: 'no-store' });
+    d = await r.json();
+    _projectsCacheData = d;
+    _projectsCacheMs = Date.now();
+    window.__clipifyProjectsCache = d;
+  }
 
   const list =
     $('#projectList');
 
+  if (!list) return;
   list.innerHTML = '';
 
   const sel =
@@ -3418,18 +3431,20 @@ async function loadProjects() {
       '<option value="">Choose a project</option>';
 
   const visibleProjects = (d.projects || []).filter(x => x.outputs?.length || ['running', 'uploaded'].includes(x.status));
+  const sliceToRender = visibleProjects.slice(0, _projectsLimit);
 
-  visibleProjects.forEach(x => {
-
-    if (sel) {
-
+  if (sel) {
+    visibleProjects.forEach(x => {
       sel.add(
         new Option(
           `${x.source || x.id} · ${x.outputs.length} Short(s)`,
           x.id
         )
       );
-    }
+    });
+  }
+
+  sliceToRender.forEach(x => {
 
     const el =
       document.createElement('article');
@@ -3438,75 +3453,87 @@ async function loadProjects() {
       'project-card panel';
     const firstOutput = x.outputs?.[0];
     const firstMetadata = x.output_metadata?.[firstOutput] || {};
-    const projectTitle = firstMetadata.title || x.name || x.source || x.id;
-    const projectDescription = firstMetadata.description || 'No description generated yet.';
-    const outputTitles = (x.outputs || []).map((output, index) => {
-      const metadata = x.output_metadata?.[output] || {};
-      return `<button class="project-output" type="button" data-output="${escapeHtml(output)}">${escapeHtml(metadata.title || `Short ${index + 1}`)}</button>`;
-    }).join('');
+    const isStoryFolder = x.id === '_stories';
+    const projectTitle = isStoryFolder ? 'Animated Stories' : (firstMetadata.title || x.name || x.source || x.id);
+    const projectDescription = isStoryFolder
+      ? `${x.outputs.length} saved animated story video(s) rendered locally.`
+      : (firstMetadata.description || 'No description generated yet.');
+    const rawTs = x.dateModified || (x.created_at ? x.created_at * 1000 : 0);
+    const dateLabel = rawTs
+      ? new Date(rawTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+      : (isStoryFolder ? 'Saved Stories' : (x.outputs?.length ? `${x.outputs.length} Short(s)` : 'Project'));
     const thumbUrl = firstOutput
       ? (typeof resolveClipMediaUrl === 'function'
           ? resolveClipMediaUrl(x.id, firstOutput)
           : `/media/${encodeURIComponent(x.id)}/${encodeURIComponent(firstOutput)}`)
       : '';
     const thumbWithFrame = thumbUrl && !thumbUrl.includes('#') ? `${thumbUrl}#t=0.5` : thumbUrl;
-    const thumbnail = firstOutput ? `<video class="project-thumb" muted playsinline preload="none" src="${escapeHtml(thumbWithFrame)}" onmouseenter="if(this.preload==='none'){this.preload='metadata';this.load();}"></video>` : '<div class="project-thumb project-thumb-empty">✦</div>';
+    const mediaHtml = firstOutput
+      ? (x.thumbUrl
+          ? `<div class="proj-row-media" role="button" tabindex="0" aria-label="Preview video"><img class="project-thumb" loading="lazy" decoding="async" alt="" src="${escapeHtml(x.thumbUrl)}" onerror="this.style.opacity='0.2';"><div class="proj-row-play"><span>▶</span></div></div>`
+          : `<div class="proj-row-media" role="button" tabindex="0" aria-label="Preview video"><video class="project-thumb" muted playsinline preload="none" src="${escapeHtml(thumbWithFrame)}"></video><div class="proj-row-play"><span>▶</span></div></div>`)
+      : `<div class="proj-row-media"><div class="project-thumb project-thumb-empty" style="display:flex;align-items:center;justify-content:center;color:#52525b;">✦</div></div>`;
 
+    el.className = 'proj-row';
     el.innerHTML = `
-      <div class="project-thumb-col" style="display:flex;flex-direction:column;gap:8px;align-items:stretch;">
-        ${thumbnail}
-        ${firstOutput ? '<button class="ghost project-edit-btn" type="button" style="width:100%;justify-content:center;">✏️ Edit</button>' : ''}
+      <div class="proj-row-date">
+        <span>${escapeHtml(dateLabel)}</span>
+        <span>${x.outputs.length} ${x.outputs.length === 1 ? 'Short' : 'Shorts'}</span>
       </div>
-
-      <div class="project-main">
-
-        <b>
-          ${escapeHtml(
-      projectTitle
-    )}
-        </b>
-
-        <small>
-          ${x.outputs.length} Short(s) · ${x.status}
-        </small>
-
-        <span>
-          ${escapeHtml(projectDescription)}
-        </span>
-
-        <div class="project-outputs">${outputTitles}</div>
-        ${Array.isArray(x.published_platforms) && x.published_platforms.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${x.published_platforms.map(p => `<span style="font-size:0.7rem;padding:2px 8px;border-radius:999px;background:rgba(74,222,128,0.14);border:1px solid rgba(74,222,128,0.35);color:#4ade80;">Published: ${escapeHtml(String(p).toUpperCase())}</span>`).join('')}</div>` : ''}
-
+      <div class="proj-row-main">
+        ${mediaHtml}
+        <div class="proj-row-info">
+          <div class="proj-copy-block">
+            <div class="proj-row-title">${escapeHtml(projectTitle)}</div>
+            <button type="button" class="proj-copy-btn proj-copy-title" aria-label="Copy title">Copy</button>
+          </div>
+          <div class="proj-copy-block">
+            <div class="proj-row-desc">${escapeHtml(projectDescription)}</div>
+            <button type="button" class="proj-copy-btn proj-copy-desc" aria-label="Copy description">Copy</button>
+          </div>
+          ${Array.isArray(x.published_platforms) && x.published_platforms.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${x.published_platforms.map(p => `<span style="font-size:0.66rem;padding:2px 7px;border-radius:999px;background:rgba(74,222,128,0.14);border:1px solid rgba(74,222,128,0.35);color:#4ade80;">${escapeHtml(String(p).toUpperCase())}</span>`).join('')}</div>` : ''}
+        </div>
       </div>
-
-      <div class="project-actions">
-        <button class="ghost project-open">Open</button>
-        <button class="ghost project-share" title="Share & Publish this project's Short" style="color:var(--warm,#d6b388);font-weight:600;">🚀 Share</button>
-        <button class="ghost project-rename" title="Rename project">Rename</button>
-        <button class="ghost project-delete" title="Move project to Recently deleted">Delete</button>
+      <div class="proj-row-actions">
+        <button type="button" class="proj-act-btn primary project-edit-btn">Edit</button>
+        ${thumbUrl ? `<a class="proj-act-btn project-save-btn" href="${escapeHtml(thumbUrl)}${thumbUrl.includes('?') ? '&' : '?'}download=1" download>Save</a>` : `<button type="button" class="proj-act-btn" disabled>Save</button>`}
+        <button type="button" class="proj-act-btn project-share">Publish</button>
+        <button type="button" class="proj-act-btn danger project-delete">Delete</button>
       </div>
     `;
+
+    const doCopy = (txt, btn) => {
+      try { navigator.clipboard?.writeText(String(txt || '')); } catch (_) {}
+      const orig = btn.textContent;
+      btn.textContent = '✓';
+      if (window.AndroidBridge && window.AndroidBridge.showToast) window.AndroidBridge.showToast('Copied to clipboard');
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+    };
+    el.querySelector('.proj-copy-title')?.addEventListener('click', (e) => { e.stopPropagation(); doCopy(projectTitle, e.currentTarget); });
+    el.querySelector('.proj-copy-desc')?.addEventListener('click', (e) => { e.stopPropagation(); doCopy(projectDescription, e.currentTarget); });
+
+    el.querySelector('.proj-row-media')?.addEventListener('click', async () => {
+      if (!firstOutput) return;
+      if (typeof window.openClipifyProjectPreviewModal === 'function') {
+        window.openClipifyProjectPreviewModal({
+          projectId: x.id,
+          output: firstOutput,
+          title: projectTitle,
+          description: projectDescription,
+          url: thumbUrl,
+          duration: x.duration || 30
+        });
+      } else {
+        await selectReview(x.id, firstOutput);
+      }
+    });
 
     el.querySelector('.project-edit-btn')?.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (firstOutput) await selectReview(x.id, firstOutput);
+      else navigateTo('create');
     });
-
-    el
-      .querySelector('.project-open')
-      .onclick = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const output = (x.outputs && x.outputs.length) ? x.outputs[0] : null;
-        if (output)
-          await selectReview(
-            x.id,
-            output
-          );
-        else
-          navigateTo('create');
-      };
 
     el.querySelector('.project-share')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3516,37 +3543,35 @@ async function loadProjects() {
       }
     });
 
-    el.querySelectorAll('.project-output').forEach(button => {
-      button.onclick = () => selectReview(x.id, button.dataset.output);
-    });
-
-    el.querySelector('.project-rename').onclick = async () => {
-      const next = prompt('Project name', x.name || x.source || x.id);
-      if (next === null) return;
-      const response = await fetch(`/api/projects/${x.id}/rename`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: next }) });
-      const data = await response.json();
-      if (!response.ok) { alert(data.error || 'Could not rename project.'); return; }
-      loadProjects();
-    };
-
     el.querySelector('.project-delete').onclick = async () => {
       if (!confirm('Move this project to Recently deleted?')) return;
       const response = await fetch(`/api/projects/${x.id}`, { method: 'DELETE' });
       const data = await response.json();
       if (!response.ok) { alert(data.error || 'Could not delete project.'); return; }
-      await loadProjects();
+      if (window.invalidateClipifyProjectsCache) window.invalidateClipifyProjectsCache();
+      await loadProjects(true);
       loadTrash();
     };
 
     list.appendChild(el);
-
-    const thumb = el.querySelector('.project-thumb');
-    if (thumb?.tagName === 'VIDEO') {
-      thumb.addEventListener('loadedmetadata', () => {
-        thumb.currentTime = Math.min(1, thumb.duration || 1);
-      });
-    }
+    const divider = document.createElement('hr');
+    divider.className = 'proj-row-divider';
+    list.appendChild(divider);
   });
+
+  if (visibleProjects.length > sliceToRender.length) {
+    const remaining = visibleProjects.length - sliceToRender.length;
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'proj-act-btn';
+    moreBtn.style.cssText = 'width:100%;height:40px;margin:10px 0 6px;border-radius:10px;';
+    moreBtn.textContent = `Show more (${remaining} remaining)`;
+    moreBtn.onclick = () => {
+      _projectsLimit += 24;
+      loadProjects(false);
+    };
+    list.appendChild(moreBtn);
+  }
 
   if (!visibleProjects.length) {
 
@@ -3683,7 +3708,7 @@ if (create) {
 }
 
 function navigateTo(id) {
-  const target = id || 'create';
+  let target = id || 'create';
   const isMobileWebView = Boolean(window.AndroidBridge || window.location.protocol === 'file:');
   if (target === 'live') {
     if (!window.location.pathname.includes('live')) {
@@ -3735,18 +3760,30 @@ function navigateTo(id) {
   $$('[data-nav]').forEach(a =>
     a.classList.toggle('active', a.dataset.nav === activeSectionId)
   );
+  if (window._edScrollTimer) { clearTimeout(window._edScrollTimer); window._edScrollTimer = null; }
   if (scrollToEditor) {
-    setTimeout(() => {
+    window._edScrollTimer = setTimeout(() => {
+      const projSec = document.getElementById('projects');
+      if (!projSec || !projSec.classList.contains('visible')) return;
       const ed = document.getElementById('editor');
-      if (ed) ed.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (ed) ed.scrollIntoView({ behavior: 'auto', block: 'start' });
     }, 120);
   }
+  // Pause any currently playing video immediately so at most 0–1 decoder runs across sections
+  try {
+    document.querySelectorAll('video').forEach(v => {
+      if (!v.paused) v.pause();
+    });
+  } catch (_) {}
   if (target === 'projects') {
-    loadProjects();
-    if (typeof window.refreshProjectsHub === 'function') window.refreshProjectsHub();
-    if (typeof renderEditorShortsTray === 'function') {
-      requestAnimationFrame(() => renderEditorShortsTray());
-    }
+    setTimeout(() => {
+      loadProjects(false);
+      if (typeof window.refreshProjectsHub === 'function') window.refreshProjectsHub();
+      if (typeof renderEditorShortsTray === 'function') renderEditorShortsTray(false);
+    }, 0);
+  }
+  if (target === 'sludge' && typeof window.initSludgeLazy === 'function') {
+    setTimeout(() => window.initSludgeLazy(), 0);
   }
   if (target === 'storage') loadStorageConfig();
   if (target === 'stories' && typeof window.initAnimatedStoriesView === 'function') window.initAnimatedStoriesView();
@@ -3967,7 +4004,9 @@ if (initialHash === 'live') {
   try { navigateTo('create'); } catch (e) { console.warn(e); }
 }
 try { loadOptions(); } catch (e) { console.warn(e); }
-try { loadProjects(); } catch (e) { console.warn(e); }
+if (initialHash === 'projects' || initialHash === 'assets' || initialHash === 'editor') {
+  try { loadProjects(false); } catch (e) { console.warn(e); }
+}
 try { loadTrash(); } catch (e) { console.warn(e); }
 try { updatePreview(); } catch (e) { console.warn(e); }
 try { editorPreviewUpdate(); } catch (e) { console.warn(e); }
@@ -6360,21 +6399,28 @@ function initEditorCaptionStudio() {
   }
 }
 
-async function renderEditorShortsTray() {
+async function renderEditorShortsTray(force = false) {
   const filmstrip = $('#editorShortsFilmstrip');
   const badge = $('#editorShortsCountBadge');
   const emptyMsg = $('#emptyEditorShortsMsg');
   const refreshBtn = $('#btnRefreshEditorShorts');
   if (!filmstrip) return;
 
-  if (refreshBtn) {
-    refreshBtn.onclick = () => renderEditorShortsTray();
+  if (refreshBtn && !refreshBtn.dataset.bound) {
+    refreshBtn.dataset.bound = '1';
+    refreshBtn.onclick = () => renderEditorShortsTray(true);
   }
 
   try {
-    const res = await fetch('/api/projects');
-    if (!res.ok) return;
-    const data = await res.json();
+    let data = (!force && _projectsCacheData && (Date.now() - _projectsCacheMs) < 15000) ? _projectsCacheData : null;
+    if (!data) {
+      const res = await fetch('/api/projects');
+      if (!res.ok) return;
+      data = await res.json();
+      _projectsCacheData = data;
+      _projectsCacheMs = Date.now();
+      window.__clipifyProjectsCache = data;
+    }
     const projects = data.projects || [];
 
     const clips = [];
@@ -6383,6 +6429,7 @@ async function renderEditorShortsTray() {
         clips.push({
           jobId: p.id,
           filename: out,
+          thumbUrl: p.thumbUrl || '',
           source: p.source || 'Uploaded footage',
           updated: p.updated || 0,
           meta: (p.output_metadata && p.output_metadata[out]) || {}
@@ -6402,7 +6449,8 @@ async function renderEditorShortsTray() {
     if (emptyMsg) emptyMsg.style.display = 'none';
     filmstrip.innerHTML = '';
 
-    clips.forEach(clip => {
+    const trayLimit = window._editorTrayLimit || 18;
+    clips.slice(0, trayLimit).forEach(clip => {
       const card = document.createElement('div');
       const isSelected = (state.jobId === clip.jobId && state.reviewFile === clip.filename);
       card.className = `editor-short-card ${isSelected ? 'active' : ''}`;
@@ -6410,12 +6458,17 @@ async function renderEditorShortsTray() {
       card.dataset.filename = clip.filename;
 
       const dur = clip.meta.duration ? `${Math.round(clip.meta.duration)}s` : '9:16 Short';
-      const videoSrc = `/media/${clip.jobId}/${encodeURIComponent(clip.filename)}`;
+      const videoSrc = (typeof resolveClipMediaUrl === 'function')
+        ? resolveClipMediaUrl(clip.jobId, clip.filename)
+        : `/media/${clip.jobId}/${encodeURIComponent(clip.filename)}`;
 
       const cardTitle = (clip.meta && clip.meta.title) ? clip.meta.title : clip.filename;
       const cardSub = (clip.meta && clip.meta.description) ? clip.meta.description : clip.source;
+      const mediaThumbHtml = clip.thumbUrl
+        ? `<img class="card-video-thumb" src="${escapeHtml(clip.thumbUrl)}" loading="lazy" decoding="async" alt="" style="width:100%;height:100%;object-fit:cover;display:block;">`
+        : `<video class="card-video-thumb" src="${videoSrc}#t=0.5" preload="none" muted playsinline onmouseenter="if(this.preload==='none'){this.preload='metadata';this.load();}"></video>`;
       card.innerHTML = `
-        <video class="card-video-thumb" src="${videoSrc}#t=0.5" preload="none" muted playsinline onmouseenter="if(this.preload==='none'){this.preload='metadata';this.load();}"></video>
+        ${mediaThumbHtml}
         <span class="card-overlay-badge">${dur}</span>
         <div class="card-play-icon">▶</div>
         <div class="card-meta-bottom">
@@ -6424,18 +6477,20 @@ async function renderEditorShortsTray() {
         </div>
       `;
 
-      card.addEventListener('mouseenter', () => {
-        const v = card.querySelector('video');
-        if (v && v.paused) {
-          try { v.currentTime = 0.5; v.play().catch(() => {}); } catch {}
-        }
-      });
-      card.addEventListener('mouseleave', () => {
-        const v = card.querySelector('video');
-        if (v && !v.paused) {
-          try { v.pause(); v.currentTime = 0.5; } catch {}
-        }
-      });
+      if (!clip.thumbUrl) {
+        card.addEventListener('mouseenter', () => {
+          const v = card.querySelector('video');
+          if (v && v.paused) {
+            try { v.currentTime = 0.5; v.play().catch(() => {}); } catch {}
+          }
+        });
+        card.addEventListener('mouseleave', () => {
+          const v = card.querySelector('video');
+          if (v && !v.paused) {
+            try { v.pause(); v.currentTime = 0.5; } catch {}
+          }
+        });
+      }
 
       card.addEventListener('click', () => {
         $$('.editor-short-card').forEach(c => c.classList.remove('active'));
@@ -6445,12 +6500,25 @@ async function renderEditorShortsTray() {
         }
         const editorTop = $('#editor');
         if (editorTop) {
-          editorTop.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          editorTop.scrollIntoView({ behavior: 'auto', block: 'start' });
         }
       });
 
       filmstrip.appendChild(card);
     });
+
+    if (clips.length > trayLimit) {
+      const moreCard = document.createElement('button');
+      moreCard.type = 'button';
+      moreCard.className = 'editor-short-card';
+      moreCard.style.cssText = 'display:flex;align-items:center;justify-content:center;background:#121215;color:#fafafa;font-weight:700;font-size:0.78rem;padding:12px;text-align:center;';
+      moreCard.textContent = `+ ${clips.length - trayLimit} more`;
+      moreCard.onclick = () => {
+        window._editorTrayLimit = trayLimit + 24;
+        renderEditorShortsTray(false);
+      };
+      filmstrip.appendChild(moreCard);
+    }
   } catch (err) {
     console.warn('[EditorTray] Could not load clips:', err);
   }
@@ -6576,16 +6644,14 @@ async function initGpuSelector() {
   loadGpus();
 }
 
-// Auto-initialize enhancements
+// Auto-initialize enhancements (lazy-load Projects tray on first visit instead of blocking startup)
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
     initEditorCaptionStudio();
-    renderEditorShortsTray();
     initGpuSelector();
   });
 } else {
   initEditorCaptionStudio();
-  renderEditorShortsTray();
   initGpuSelector();
 }
 

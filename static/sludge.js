@@ -359,7 +359,14 @@
         card.className = 'panel';
         card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:10px;background:#121215;border:1px solid #27272a;border-radius:14px;';
         card.innerHTML = `
-          <video src="${o.url}" controls playsinline style="width:100%;aspect-ratio:9/16;height:auto;object-fit:contain;border-radius:10px;background:#000;display:block;"></video>
+          <div class="sludge-lazy-media" style="position:relative;width:100%;aspect-ratio:9/16;border-radius:10px;background:#000;overflow:hidden;cursor:pointer;">
+            ${o.thumb
+              ? `<img src="${o.thumb}" loading="lazy" decoding="async" alt="" style="width:100%;height:100%;object-fit:cover;display:block;">`
+              : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#52525b;font-size:1.5rem;">▶</div>`}
+            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.22);">
+              <span style="width:42px;height:42px;border-radius:999px;background:rgba(255,255,255,0.9);color:#09090b;display:grid;place-items:center;font-weight:900;padding-left:2px;">▶</span>
+            </div>
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
             <div>
               <div style="font-weight:800;font-size:0.88rem;">${p.title || p.id} #${idx + 1}</div>
@@ -373,6 +380,11 @@
             <button type="button" class="sludge-btn" data-rerender="${p.id}">Edit BG / Trim</button>
           </div>
         `;
+        card.querySelector('.sludge-lazy-media')?.addEventListener('click', (e) => {
+          const wrap = e.currentTarget;
+          document.querySelectorAll('video').forEach((v) => { if (!v.paused) v.pause(); });
+          wrap.innerHTML = `<video src="${o.url}" controls autoplay playsinline style="width:100%;height:100%;object-fit:contain;display:block;background:#000;"></video>`;
+        });
         card.querySelector('[data-rerender]')?.addEventListener('click', () => openRerenderModal(p));
         grid.appendChild(card);
       });
@@ -818,6 +830,9 @@
       let ci = phrases[0].length;
       let deleting = true;
       setInterval(() => {
+        if (document.hidden) return;
+        const sec = document.getElementById('sludge');
+        if (!sec || !sec.classList.contains('visible')) return;
         const word = phrases[pi];
         if (deleting) {
           ci = Math.max(0, ci - 1);
@@ -828,16 +843,26 @@
           el.textContent = word.slice(0, ci);
           if (ci === word.length) { deleting = true; }
         }
-      }, 95);
+      }, 120);
     }
 
     $('sludgeRefreshGeneratedBtn')?.addEventListener('click', loadSludgeProjects);
 
+    let sludgeHydrated = false;
+    window.initSludgeLazy = () => {
+      if (sludgeHydrated) return;
+      sludgeHydrated = true;
+      loadSludgeState();
+      loadImportedVideos();
+      loadSludgeProjects();
+    };
+
     initDragInteractions();
     initSludgeTypewriter();
     renderPreviewLayout();
-    loadSludgeState();
-    loadImportedVideos();
-    loadSludgeProjects();
+    const initH = (window.location.hash || '').slice(1).toLowerCase();
+    if (initH === 'sludge') {
+      window.initSludgeLazy();
+    }
   });
 })();

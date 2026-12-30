@@ -96,6 +96,198 @@ def _dedupe_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+REGION_META: Dict[str, Dict[str, str]] = {
+    "US": {"gl": "US", "hl": "en", "geo": "US", "label": "USA", "lang": "en", "live_q": "live stream USA gaming", "vid_q": "trending today USA"},
+    "GB": {"gl": "GB", "hl": "en", "geo": "GB", "label": "UK", "lang": "en", "live_q": "UK live stream BBC Sky gaming", "vid_q": "trending UK today"},
+    "IN": {"gl": "IN", "hl": "en", "geo": "IN", "label": "India", "lang": "en", "live_q": "India live stream gaming", "vid_q": "trending India today"},
+    "CA": {"gl": "CA", "hl": "en", "geo": "CA", "label": "Canada", "lang": "en", "live_q": "Canada live stream gaming", "vid_q": "trending Canada today"},
+    "DE": {"gl": "DE", "hl": "de", "geo": "DE", "label": "Germany", "lang": "de", "live_q": "Deutschland livestream tagesschau", "vid_q": "Deutschland trends heute"},
+    "JP": {"gl": "JP", "hl": "ja", "geo": "JP", "label": "Japan", "lang": "ja", "live_q": "日本 ライブ配信 ゲーム", "vid_q": "日本 トレンド 今日"},
+    "BR": {"gl": "BR", "hl": "pt", "geo": "BR", "label": "Brazil", "lang": "pt", "live_q": "Brasil ao vivo noticias", "vid_q": "em alta Brasil hoje"},
+    "ALL": {"gl": "US", "hl": "en", "geo": "", "label": "Global", "lang": "en", "live_q": "worldwide live stream gaming", "vid_q": "top viral videos 2026"},
+}
+
+_TRENDS_RSS_CACHE: Dict[str, Dict[str, Any]] = {}
+_TRENDS_RSS_TTL = 600
+
+
+def _normalize_region(region: str) -> str:
+    r = (region or "US").upper().strip()
+    if r == "UK":
+        return "GB"
+    if r in REGION_META:
+        return r
+    return r if len(r) == 2 and r.isalpha() else "US"
+
+
+def _fetch_google_trends_topics(geo: str, limit: int = 6) -> List[str]:
+    """Fetch real-time country-specific trending topics from Google Trends RSS."""
+    if not geo or len(geo) != 2:
+        return []
+    now = time.time()
+    cached = _TRENDS_RSS_CACHE.get(geo)
+    if cached and (now - cached["ts"]) < _TRENDS_RSS_TTL:
+        return list(cached["topics"][:limit])
+    topics: List[str] = []
+    try:
+        import xml.etree.ElementTree as ET
+        req = urllib.request.Request(
+            f"https://trends.google.com/trending/rss?geo={urllib.parse.quote(geo)}",
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            xml_txt = resp.read().decode("utf-8", errors="replace")
+        root = ET.fromstring(xml_txt)
+        for item in root.findall(".//item"):
+            t = (item.findtext("title") or "").strip()
+            if t and t not in topics:
+                topics.append(t)
+            if len(topics) >= 12:
+                break
+        if topics:
+            _TRENDS_RSS_CACHE[geo] = {"topics": topics, "ts": now}
+    except Exception as ex:
+        logger.debug("Google Trends RSS unavailable for %s: %s", geo, ex)
+    return topics[:limit]
+
+
+def _parse_view_count_text(txt: str) -> Optional[int]:
+    if not txt:
+        return None
+    import re
+    clean = txt.lower().replace(",", "").replace(" ", "").replace("\u00a0", "")
+    m = re.search(r"(\d+(?:\.\d+)?)(k|m|b|万|億)?", clean)
+    if not m:
+        return None
+    val = float(m.group(1))
+    suf = m.group(2) or ""
+    if suf == "k":
+        val *= 1_000
+    elif suf == "m":
+        val *= 1_000_000
+    elif suf == "b":
+        val *= 1_000_000_000
+    elif suf == "万":
+        val *= 10_000
+    elif suf == "億":
+        val *= 100_000_000
+    return int(val)
+
+
+def _parse_duration_seconds(dur: str) -> Optional[int]:
+    if not dur or ":" not in dur:
+        return None
+    parts = [p for p in dur.strip().split(":") if p.isdigit()]
+    if not parts:
+        return None
+    total = 0
+    for p in parts:
+        total = total * 60 + int(p)
+    return total
+
+
+def _yt_innertube_search(
+    query: str,
+    gl: str,
+    hl: str,
+    live_only: bool = False,
+    limit: int = 12,
+    min_views: int = 0,
+    category_label: str = "Trending",
+) -> List[Dict[str, Any]]:
+    """Query YouTube Innertube search API with explicit regional gl/hl context (no IP lock!)."""
+    body: Dict[str, Any] = {
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250101.00.00",
+                "gl": gl or "US",
+                "hl": hl or "en",
+            }
+        },
+        "query": query,
+    }
+    if live_only:
+        # YouTube filter param: live streams only
+        body["params"] = "EgJAAQ%3D%3D"
+    req = urllib.request.Request(
+        "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": f"{hl}-{gl},{hl};q=0.9,en;q=0.5",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    items: List[Dict[str, Any]] = []
+
+    def _read_txt(node: Any) -> str:
+        if not isinstance(node, dict):
+            return ""
+        if node.get("simpleText"):
+            return str(node["simpleText"])
+        runs = node.get("runs")
+        if isinstance(runs, list):
+            return "".join(str(r.get("text", "")) for r in runs if isinstance(r, dict))
+        return ""
+
+    def _walk(obj: Any) -> None:
+        if len(items) >= limit:
+            return
+        if isinstance(obj, dict):
+            vr = obj.get("videoRenderer")
+            if isinstance(vr, dict) and vr.get("videoId"):
+                vid_id = str(vr["videoId"]).strip()
+                title = _read_txt(vr.get("title")).strip()
+                channel = _read_txt(vr.get("ownerText") or vr.get("longBylineText")).strip()
+                dur_txt = _read_txt(vr.get("lengthText")).strip()
+                vc_txt = _read_txt(vr.get("shortViewCountText") or vr.get("viewCountText")).strip()
+                badges_raw = json.dumps(vr.get("badges") or [])
+                is_live = ("LIVE" in badges_raw.upper() and "BADGE_STYLE_TYPE_LIVE_NOW" in badges_raw.upper()) or (not dur_txt and "watching" in vc_txt.lower())
+                if live_only and not is_live:
+                    return
+                if not live_only and is_live:
+                    return
+                vc = _parse_view_count_text(vc_txt)
+                if min_views and isinstance(vc, int) and vc < min_views:
+                    return
+                thumbs = (vr.get("thumbnail") or {}).get("thumbnails") or []
+                thumb = str(thumbs[-1].get("url")) if thumbs and isinstance(thumbs[-1], dict) and thumbs[-1].get("url") else f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
+                pub = _read_txt(vr.get("publishedTimeText")).strip() or None
+                entry: Dict[str, Any] = {
+                    "id": vid_id,
+                    "title": title,
+                    "channel": channel,
+                    "view_count": vc,
+                    "thumbnail": thumb,
+                    "url": f"https://www.youtube.com/watch?v={vid_id}",
+                    "is_live": is_live,
+                    "published_at": pub,
+                    "category": category_label,
+                    "license": None,
+                    "platform": "youtube",
+                }
+                if is_live:
+                    entry["viewers"] = format_count(vc)
+                else:
+                    entry["duration"] = dur_txt or None
+                    entry["duration_seconds"] = _parse_duration_seconds(dur_txt)
+                    entry["views"] = format_count(vc)
+                items.append(entry)
+                return
+            for v in obj.values():
+                _walk(v)
+        elif isinstance(obj, list):
+            for v in obj:
+                _walk(v)
+
+    _walk(data)
+    return _dedupe_items(items)
+
+
 def get_youtube_trending(
     query: str = "",
     force_refresh: bool = False,
@@ -106,12 +298,16 @@ def get_youtube_trending(
     page: int = 1,
 ) -> Dict[str, Any]:
     cats = categories or []
-    region = (region or "US").upper().strip()
+    region = _normalize_region(region)
+    meta = REGION_META.get(region, REGION_META["US"])
+    gl = meta["gl"]
+    hl = (language or meta["hl"] or "en").strip().lower()[:2]
+    geo = meta["geo"]
     page = max(1, int(page or 1))
     min_views = max(0, int(min_views or 0))
     search_term = _build_search_terms(query, cats)
 
-    cache_key = f"yt|{search_term.lower()}|{region}|{language.lower()}|{min_views}|{page}"
+    cache_key = f"yt|{search_term.lower()}|{region}|{hl}|{min_views}|{page}"
     now = time.time()
     if not force_refresh and cache_key in _CACHE and (now - _CACHE[cache_key]["ts"]) < CACHE_TTL:
         cached_res = dict(_CACHE[cache_key]["data"])
@@ -120,116 +316,70 @@ def get_youtube_trending(
 
     live_streams: List[Dict[str, Any]] = []
     gameplay_videos: List[Dict[str, Any]] = []
+    trending_topics: List[str] = []
     errors: List[str] = []
 
     try:
-        import yt_dlp
         from concurrent.futures import ThreadPoolExecutor
 
-        ydl_opts: Dict[str, Any] = {
-            "quiet": True,
-            "extract_flat": True,
-            "skip_download": True,
-            "no_warnings": True,
-            "socket_timeout": 8,
-            "ignoreerrors": True,
-        }
-        if region and region != "ALL" and len(region) == 2:
-            ydl_opts["geo_bypass_country"] = region
-
-        page_count = 12 * page
-        start_idx = 12 * (page - 1)
-
-        def _fetch_live() -> List[Dict[str, Any]]:
-            items: List[Dict[str, Any]] = []
-            try:
-                q_str = f"{search_term} live stream" if search_term else "live stream gaming"
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    res = ydl.extract_info(f"ytsearch{page_count}:{q_str}", download=False)
-                entries = (res or {}).get("entries") or []
-                for e in entries[start_idx:]:
-                    if not e:
-                        continue
-                    live_status = str(e.get("live_status") or "").lower()
-                    if live_status in ("was_live", "is_upcoming", "not_live", "post_live"):
-                        continue
-                    if e.get("duration") is not None and live_status != "is_live":
-                        continue
-                    vid_id = str(e.get("id") or "").strip()
-                    if not vid_id:
-                        continue
-                    vc = e.get("view_count")
-                    if min_views and isinstance(vc, (int, float)) and vc < min_views:
-                        continue
-                    raw_url = str(e.get("url") or "")
-                    url = raw_url if "youtube.com" in raw_url else f"https://www.youtube.com/watch?v={vid_id}"
-                    thumb = str(e.get("thumbnail") or f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg")
-                    items.append({
-                        "id": vid_id,
-                        "title": str(e.get("title") or ""),
-                        "channel": str(e.get("uploader") or e.get("channel") or ""),
-                        "viewers": format_count(vc),
-                        "view_count": vc if isinstance(vc, (int, float)) else None,
-                        "thumbnail": thumb,
-                        "url": url,
-                        "is_live": True,
-                        "published_at": _iso_from_yt_entry(e),
-                        "category": cats[0] if cats else "Live Stream",
-                        "license": e.get("license"),
-                        "platform": "youtube",
-                    })
-            except Exception as ex:
-                errors.append(f"YouTube live fetch failed: {ex}")
-            return _dedupe_items(items)
+        # When no manual search query is entered, drive regional videos directly from
+        # that country's live Google Trends RSS so UK/US/DE/JP/BR/CA NEVER fall back to user's IP region!
+        if not search_term and geo:
+            trending_topics = _fetch_google_trends_topics(geo, limit=6)
 
         def _fetch_videos() -> List[Dict[str, Any]]:
-            items: List[Dict[str, Any]] = []
+            collected: List[Dict[str, Any]] = []
             try:
-                q_str = search_term if search_term else "trending today"
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    res = ydl.extract_info(f"ytsearch{page_count}:{q_str}", download=False)
-                entries = (res or {}).get("entries") or []
-                for e in entries[start_idx:]:
-                    if not e:
-                        continue
-                    if str(e.get("live_status") or "").lower() == "is_live":
-                        continue
-                    vid_id = str(e.get("id") or "").strip()
-                    if not vid_id:
-                        continue
-                    vc = e.get("view_count")
-                    if min_views and isinstance(vc, (int, float)) and vc < min_views:
-                        continue
-                    dur_sec = e.get("duration")
-                    duration_str = f"{int(dur_sec)//60}:{int(dur_sec)%60:02d}" if isinstance(dur_sec, (int, float)) and dur_sec > 0 else None
-                    raw_url = str(e.get("url") or "")
-                    url = raw_url if "youtube.com" in raw_url else f"https://www.youtube.com/watch?v={vid_id}"
-                    thumb = str(e.get("thumbnail") or f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg")
-                    items.append({
-                        "id": vid_id,
-                        "title": str(e.get("title") or ""),
-                        "channel": str(e.get("uploader") or e.get("channel") or ""),
-                        "duration": duration_str,
-                        "duration_seconds": int(dur_sec) if isinstance(dur_sec, (int, float)) else None,
-                        "views": format_count(vc),
-                        "view_count": vc if isinstance(vc, (int, float)) else None,
-                        "thumbnail": thumb,
-                        "url": url,
-                        "is_live": False,
-                        "published_at": _iso_from_yt_entry(e),
-                        "category": cats[0] if cats else (search_term or "Trending"),
-                        "license": e.get("license"),
-                        "platform": "youtube",
-                    })
+                if search_term:
+                    q_use = search_term
+                    collected = _yt_innertube_search(
+                        q_use, gl=gl, hl=hl, live_only=False, limit=12 * page,
+                        min_views=min_views, category_label=cats[0] if cats else search_term,
+                    )[12 * (page - 1):]
+                elif trending_topics:
+                    offset = (page - 1) * 3
+                    topics_slice = trending_topics[offset:offset + 4] or trending_topics[:4]
+                    for topic in topics_slice:
+                        try:
+                            found = _yt_innertube_search(
+                                topic, gl=gl, hl=hl, live_only=False, limit=4,
+                                min_views=min_views, category_label=f"Trending {meta['label']}",
+                            )
+                            collected.extend(found)
+                        except Exception:
+                            continue
+                    collected = _dedupe_items(collected)[:12]
+                if not collected:
+                    collected = _yt_innertube_search(
+                        meta["vid_q"], gl=gl, hl=hl, live_only=False, limit=12 * page,
+                        min_views=min_views, category_label=f"Trending {meta['label']}",
+                    )[12 * (page - 1):]
+                if not collected:
+                    # Secondary safe fallback query if regional phrase yielded zero videoRenderers
+                    collected = _yt_innertube_search(
+                        f"{meta['label']} highlights", gl=gl, hl=hl, live_only=False, limit=12 * page,
+                        min_views=min_views, category_label=f"Trending {meta['label']}",
+                    )[12 * (page - 1):]
             except Exception as ex:
                 errors.append(f"YouTube video fetch failed: {ex}")
-            return _dedupe_items(items)
+            return _dedupe_items(collected)
+
+        def _fetch_live() -> List[Dict[str, Any]]:
+            try:
+                q_live = search_term if search_term else meta["live_q"]
+                return _yt_innertube_search(
+                    q_live, gl=gl, hl=hl, live_only=True, limit=12 * page,
+                    min_views=min_views, category_label=cats[0] if cats else f"Live {meta['label']}",
+                )[12 * (page - 1):]
+            except Exception as ex:
+                errors.append(f"YouTube live fetch failed: {ex}")
+                return []
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             f_live = executor.submit(_fetch_live)
             f_videos = executor.submit(_fetch_videos)
-            live_streams = f_live.result(timeout=12)
-            gameplay_videos = f_videos.result(timeout=12)
+            live_streams = f_live.result(timeout=14)
+            gameplay_videos = f_videos.result(timeout=14)
     except Exception as ex:
         errors.append(f"YouTube discovery error: {ex}")
         logger.warning("YouTube discovery error: %s", ex)
@@ -240,6 +390,8 @@ def get_youtube_trending(
         "platform": "youtube",
         "query": search_term,
         "region": region,
+        "region_label": meta["label"],
+        "trending_topics": trending_topics,
         "page": page,
         "next_page": page + 1 if (len(live_streams) >= 6 or len(gameplay_videos) >= 6) else None,
         "cached": False,
@@ -263,11 +415,14 @@ def get_twitch_trending(
     page: int = 1,
 ) -> Dict[str, Any]:
     cats = categories or []
+    reg_norm = _normalize_region(region)
+    if not language and reg_norm in REGION_META:
+        language = REGION_META[reg_norm]["lang"] if reg_norm != "ALL" else ""
     page = max(1, int(page or 1))
     min_views = max(0, int(min_views or 0))
     search_term = _build_search_terms(query, cats)
 
-    cache_key = f"twitch|{search_term.lower()}|{language.lower()}|{min_views}|{page}"
+    cache_key = f"twitch|{search_term.lower()}|{reg_norm}|{language.lower()}|{min_views}|{page}"
     now = time.time()
     if not force_refresh and cache_key in _CACHE and (now - _CACHE[cache_key]["ts"]) < CACHE_TTL:
         cached_res = dict(_CACHE[cache_key]["data"])
@@ -389,11 +544,14 @@ def get_kick_trending(
     page: int = 1,
 ) -> Dict[str, Any]:
     cats = categories or []
+    reg_norm = _normalize_region(region)
+    if not language and reg_norm in REGION_META:
+        language = REGION_META[reg_norm]["lang"] if reg_norm != "ALL" else "en"
     page = max(1, int(page or 1))
     min_views = max(0, int(min_views or 0))
     search_term = _build_search_terms(query, cats)
 
-    cache_key = f"kick|{search_term.lower()}|{language.lower()}|{min_views}|{page}"
+    cache_key = f"kick|{search_term.lower()}|{reg_norm}|{language.lower()}|{min_views}|{page}"
     now = time.time()
     if not force_refresh and cache_key in _CACHE and (now - _CACHE[cache_key]["ts"]) < CACHE_TTL:
         cached_res = dict(_CACHE[cache_key]["data"])

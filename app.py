@@ -11741,6 +11741,68 @@ def api_account_change_username():
     return jsonify(res), code
 
 
+@app.route("/api/cloud/messages", methods=["POST", "OPTIONS"])
+def api_cloud_messages_relay():
+    """CORS-free relay strictly to https://db.projectclipzy.workers.dev/api/messages.
+
+    If the Cloudflare Worker omits Access-Control-Allow-Origin on an authenticated
+    POST response (or returns HTTP 500/1101 HTML), the browser throws 'Failed to fetch'.
+    Forwarding server-side either delivers the 200 response cleanly or surfaces the
+    exact HTTP status and error body.
+    """
+    if request.method == "OPTIONS":
+        return ("", 204)
+    target = "https://db.projectclipzy.workers.dev/api/messages"
+    auth_hdr = (request.headers.get("Authorization") or "").strip()
+    if not auth_hdr.lower().startswith("bearer "):
+        return jsonify({"ok": False, "status": 401, "error": "Please sign in with Google or Discord to chat."}), 401
+    clean_jwt = re.sub(r"[^\x21-\x7E]", "", auth_hdr[7:].strip().strip("\"'"))
+    if not clean_jwt:
+        return jsonify({"ok": False, "status": 401, "error": "Missing sign-in token."}), 401
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content") or "").strip()[:500]
+    if not content:
+        return jsonify({"ok": False, "status": 400, "error": "Message cannot be empty."}), 400
+
+    body_bytes = json.dumps({"content": content}).encode("utf-8")
+    req = urllib.request.Request(
+        target,
+        data=body_bytes,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {clean_jwt}",
+            "User-Agent": "ClipifyAI-Desktop/7.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(raw) if raw else {"ok": True}
+            except Exception:
+                parsed = {"ok": True, "raw": raw[:300]}
+            return jsonify({"ok": True, "status": resp.status, "data": parsed}), 200
+    except urllib.error.HTTPError as exc:
+        raw = ""
+        try:
+            raw = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        snippet = re.sub(r"\s+", " ", raw).strip()[:280]
+        err_msg = snippet or f"Cloud HTTP {exc.code}"
+        try:
+            j = json.loads(raw)
+            if isinstance(j, dict) and j.get("error"):
+                err_msg = str(j["error"])
+        except Exception:
+            pass
+        return jsonify({"ok": False, "status": exc.code, "error": err_msg, "raw": snippet}), 200
+    except Exception as exc:
+        return jsonify({"ok": False, "status": 0, "error": str(exc)[:220]}), 200
+
+
 @app.route("/api/chat/messages", methods=["GET", "POST", "OPTIONS"])
 def api_global_chat_messages():
     if request.method == "OPTIONS":

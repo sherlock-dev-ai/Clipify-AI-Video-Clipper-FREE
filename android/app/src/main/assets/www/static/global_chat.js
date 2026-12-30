@@ -307,13 +307,87 @@
     return { ok: false, status: 0, error: 'Network error' };
   }
 
+  // Native CORS-free relay helper for Android (OkHttp via MainActivity.postCloudMessageAsync)
+  window.__clipifyGcNativeCallbacks = window.__clipifyGcNativeCallbacks || {};
+  window.__clipifyGcNativeSeq = 0;
+  window.__onGlobalChatNativePost = function (reqId, rawJson) {
+    const cb = window.__clipifyGcNativeCallbacks[reqId];
+    if (cb) {
+      delete window.__clipifyGcNativeCallbacks[reqId];
+      cb(rawJson);
+    }
+  };
+
+  function postCloudMessageViaRelay(jwt, content) {
+    return new Promise((resolve) => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.postCloudMessageAsync === 'function') {
+        const reqId = 'gc_' + (++window.__clipifyGcNativeSeq) + '_' + Date.now();
+        const timer = setTimeout(() => {
+          if (window.__clipifyGcNativeCallbacks[reqId]) {
+            delete window.__clipifyGcNativeCallbacks[reqId];
+            resolve({ ok: false, status: 0, error: 'Relay timed out.' });
+          }
+        }, 18000);
+        window.__clipifyGcNativeCallbacks[reqId] = (rawJson) => {
+          clearTimeout(timer);
+          try { resolve(JSON.parse(rawJson || '{}')); } catch (_) { resolve({ ok: false, status: 0, error: 'Invalid relay response.' }); }
+        };
+        try {
+          window.AndroidBridge.postCloudMessageAsync(reqId, jwt, content);
+        } catch (e) {
+          clearTimeout(timer);
+          delete window.__clipifyGcNativeCallbacks[reqId];
+          resolve({ ok: false, status: 0, error: String((e && e.message) || e) });
+        }
+        return;
+      }
+      // Windows Desktop Flask relay (bypasses browser CORS if Worker omitted ACAO on POST 200 or threw 500/1101)
+      if (!isMobileApp && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(window.location.origin || '')) {
+        fetch('/api/cloud/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${jwt}`,
+          },
+          body: JSON.stringify({ content }),
+        })
+          .then((r) => r.json().catch(() => ({ ok: false, status: r.status, error: `Relay HTTP ${r.status}` })))
+          .then((d) => resolve(d))
+          .catch((e) => resolve({ ok: false, status: 0, error: String((e && e.message) || e) }));
+        return;
+      }
+      resolve(null);
+    });
+  }
+
+  function normalizeInsertedRow(parsed, msgObj) {
+    const row = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (row && typeof row === 'object') {
+      return {
+        id: row.id || Date.now(),
+        user_id: row.user_id || msgObj.user_id || '',
+        username: row.username || msgObj.username || 'Creator',
+        pfp_url: row.avatar || msgObj.pfp_url || '',
+        platform: msgObj.platform || 'PC',
+        tags: Array.isArray(row.tags) ? row.tags : [],
+        content: row.content || msgObj.content || '',
+        image_url: '',
+        reply_to_id: null,
+        is_ai: false,
+        created_at: row.created_at || new Date().toISOString(),
+      };
+    }
+    return null;
+  }
+
   async function cloudInsertMessage(msgObj) {
     const jwt = getAuthBearer();
     if (!jwt) {
       return { ok: false, status: 401, error: 'Please sign in with Google or Discord to chat.' };
     }
     const url = `${API_BASE}/api/messages`;
-    const payload = JSON.stringify({ content: String(msgObj && msgObj.content || '').slice(0, MAX_LEN) });
+    const cleanContent = String(msgObj && msgObj.content || '').slice(0, MAX_LEN);
+    const payload = JSON.stringify({ content: cleanContent });
     for (let attempt = 1; attempt <= 2; attempt++) {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const tid = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
@@ -331,28 +405,9 @@
         let parsed = null;
         try { parsed = txt ? JSON.parse(txt) : null; } catch (_) {}
         if (r.ok) {
-          const row = Array.isArray(parsed) ? parsed[0] : parsed;
-          if (row && typeof row === 'object') {
-            return {
-              ok: true,
-              message: {
-                id: row.id || Date.now(),
-                user_id: row.user_id || msgObj.user_id || '',
-                username: row.username || msgObj.username || 'Creator',
-                pfp_url: row.avatar || msgObj.pfp_url || '',
-                platform: msgObj.platform || 'PC',
-                tags: Array.isArray(row.tags) ? row.tags : [],
-                content: row.content || msgObj.content || '',
-                image_url: '',
-                reply_to_id: null,
-                is_ai: false,
-                created_at: row.created_at || new Date().toISOString(),
-              },
-            };
-          }
-          return { ok: true, message: null };
+          return { ok: true, message: normalizeInsertedRow(parsed, msgObj) };
         }
-        console.error('[GlobalChat] POST failed', { url, status: r.status, attempt, body: txt.slice(0, 180) });
+        console.error('[GlobalChat] POST failed ' + JSON.stringify({ url, status: r.status, attempt, body: txt.slice(0, 180) }));
         if (r.status === 401 || r.status === 403) {
           return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
         }
@@ -367,7 +422,26 @@
       } catch (err) {
         const isAbort = err && err.name === 'AbortError';
         const reason = isAbort ? 'Request timed out' : ((err && err.message) || 'Network error');
-        console.error('[GlobalChat] POST error', { url, attempt, error: reason });
+        console.error('[GlobalChat] POST error ' + JSON.stringify({ url, attempt, error: reason }));
+        // If browser blocked POST due to missing CORS header (e.g. Worker POST 200 missing ACAO or Worker 500/1101),
+        // retry via native CORS-free relay (OkHttp on Android, Flask on Desktop) to succeed or reveal exact error!
+        const relay = await postCloudMessageViaRelay(jwt, cleanContent);
+        if (relay) {
+          console.log('[GlobalChat] Relay response ' + JSON.stringify({ ok: !!relay.ok, status: relay.status, error: relay.error || '' }));
+          if (relay.ok && relay.status >= 200 && relay.status < 300) {
+            return { ok: true, message: normalizeInsertedRow(relay.data || relay, msgObj) };
+          }
+          if (relay.status === 401 || relay.status === 403) {
+            return { ok: false, status: relay.status, error: 'Session expired. Please sign in again.' };
+          }
+          if (relay.status === 429) {
+            return { ok: false, status: 429, retryAfter: 5, error: 'Please wait 5s before sending another message.' };
+          }
+          if (relay.status >= 400) {
+            const detail = String(relay.error || relay.raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+            return { ok: false, status: relay.status, error: `Cloud HTTP ${relay.status}: ${detail || 'Worker error'}` };
+          }
+        }
         if (attempt < 2) {
           await new Promise((res) => setTimeout(res, 700));
           continue;
@@ -376,7 +450,7 @@
         return {
           ok: false,
           status: 0,
-          error: online ? `Could not send (${reason}). Please retry.` : 'Offline — reconnect to send messages to Global Chat.',
+          error: online ? `Could not send (${(relay && relay.error) || reason}). Please retry.` : 'Offline — reconnect to send messages to Global Chat.',
         };
       } finally {
         if (tid) clearTimeout(tid);

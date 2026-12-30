@@ -1,6 +1,6 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798630613,
+  "generated_at": 1798642784,
   "file_count": 93,
   "files": {
     "ai_video_service.py": {
@@ -8,8 +8,8 @@
       "size": 68951
     },
     "app.py": {
-      "sha256": "f7d1503514ca2a4da4e44a6557ef678e372a372978b554c5eb27f262f39e3eed",
-      "size": 568170
+      "sha256": "574f87329ba80831bf11ec485522ba76096b0d6e9011a0c01dfbb68b0c10dcd5",
+      "size": 570964
     },
     "auto_clipping/__init__.py": {
       "sha256": "74cfc8c847aae19fc36eb0aded29642a26405f9ad9813ab61a1ad8b19aa1cd95",
@@ -172,8 +172,8 @@
       "size": 52568
     },
     "static/global_chat.js": {
-      "sha256": "fb506bea69c0149585267196730e85c99790dd3598461a7c2bd4b29c62d035a5",
-      "size": 97860
+      "sha256": "a1194a60a1dfda6f0e6ab307ff84cb66f6a54204eb33618d758c3544a780bea2",
+      "size": 101499
     },
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
@@ -304,8 +304,8 @@
       "size": 10857
     },
     "static/trending.js": {
-      "sha256": "ab880f9fb3abebb040457496fdc99d9886365d840532303721b311ada152a26e",
-      "size": 23307
+      "sha256": "4a5eba96827e5247f8909ef210b6bfb6270230be3e7f77d5c4bffce42840c5a9",
+      "size": 23566
     },
     "static/updater.js": {
       "sha256": "3479daa2cb8e96110a08332d44476bd141987aeeb39341d6d53b38d7c05e2a6e",
@@ -336,15 +336,15 @@
       "size": 9954
     },
     "templates/index.html": {
-      "sha256": "20cb66b19ba571a10f9ef4040d17793db1780051c236838ce8a91227cf63a8c0",
+      "sha256": "82964a687e5290d21192b16fed8fe00b7dc7b79a7c2b84eca4b39dbc6907ec1f",
       "size": 311139
     },
     "templates/live.html": {
-      "sha256": "509c47555543a74c8dc5bd625d28e6699b61f3576d5ac35eb35b4978f09b097e",
+      "sha256": "7852b97fba3895179f32af9f8e80b0b3a9517ef9b4f6de738a4609b0b1cbf04d",
       "size": 63407
     },
     "templates/narrate.html": {
-      "sha256": "31e2d9dd5b68315a70f39a03303eb52aa278817d78706a49f33a839d0841298d",
+      "sha256": "b7339473a776c9af7239cb238b76fbe91dbb88fd8c1b5c07262145921f384984",
       "size": 32219
     },
     "templates/uninstall.html": {
@@ -356,8 +356,8 @@
       "size": 79729
     },
     "trending_service.py": {
-      "sha256": "b0cdb6ed592c108074cea2bd515bc1293439ba9b9b0bd616da307b447d7d6e78",
-      "size": 18502
+      "sha256": "6a113ade5a7a38b81b5e45dea4e0262fcfc1dcd51894bce93572534b1319a35e",
+      "size": 24801
     },
     "uninstall_app.py": {
       "sha256": "4bac0cf03d97dc52ebe873f80757f93b334cebd1a8dc0b3490919ee595f5f995",
@@ -372,7 +372,7 @@
       "size": 777
     },
     "version.json": {
-      "sha256": "5ce6db537499d0feb49ed5e3cca9ea245fd10227e1a3dfbe824e9b0680e67aa1",
+      "sha256": "860861b886e6ccffc113b798a052d09008cc4af54b77e08bc40b498583e92672",
       "size": 140
     }
   }

@@ -1562,6 +1562,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (rewardedAd == null && !isLoadingRewardedAd && mobileAdsInitialized) {
+            preloadRewardedAd()
+        }
+    }
+
     override fun onDestroy() {
         try { adRetryHandler.removeCallbacksAndMessages(null) } catch (_: Exception) {}
         pendingAdShowPurpose = null
@@ -1642,7 +1649,10 @@ class MainActivity : AppCompatActivity() {
                             val queryParam = if (endpoint.contains("q=")) {
                                 java.net.URLDecoder.decode(endpoint.substringAfter("q=").substringBefore("&"), "UTF-8")
                             } else ""
-                            val trendingBody = MobileTrendingFetcher.fetchTrending(pathPart, queryParam)
+                            val regionParam = if (endpoint.contains("region=")) {
+                                java.net.URLDecoder.decode(endpoint.substringAfter("region=").substringBefore("&"), "UTF-8")
+                            } else "US"
+                            val trendingBody = MobileTrendingFetcher.fetchTrending(pathPart, queryParam, regionParam)
                             resJson = JSONObject().apply {
                                 put("ok", true)
                                 put("status", 200)
@@ -2959,6 +2969,72 @@ class MainActivity : AppCompatActivity() {
         fun openExternalUrl(url: String) {
             runOnUiThread {
                 this@MainActivity.openExternalUrl(url)
+            }
+        }
+
+        @JavascriptInterface
+        fun postCloudMessageAsync(reqId: String, jwt: String, content: String) {
+            val cleanReqId = reqId.take(64)
+            val cleanJwt = jwt.trim().removeSurrounding("\"").removePrefix("Bearer ").removePrefix("bearer ")
+                .replace(Regex("[^\\x21-\\x7E]"), "")
+            val cleanText = content.trim().take(500)
+            apiExecutor.execute {
+                val out = JSONObject()
+                try {
+                    if (cleanJwt.isEmpty()) {
+                        out.put("ok", false).put("status", 401).put("error", "Please sign in with Google or Discord to chat.")
+                    } else if (cleanText.isEmpty()) {
+                        out.put("ok", false).put("status", 400).put("error", "Message cannot be empty.")
+                    } else {
+                        val payload = JSONObject().put("content", cleanText).toString()
+                        val media = "application/json; charset=utf-8".toMediaType()
+                        val client = okhttp3.OkHttpClient.Builder()
+                            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                            .build()
+                        val req = okhttp3.Request.Builder()
+                            .url("https://db.projectclipzy.workers.dev/api/messages")
+                            .header("Authorization", "Bearer $cleanJwt")
+                            .header("Accept", "application/json")
+                            .header("Content-Type", "application/json")
+                            .post(payload.toRequestBody(media))
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            val raw = resp.body?.string().orEmpty()
+                            val snippet = raw.replace(Regex("\\s+"), " ").trim().take(280)
+                            Log.d(TAG, "postCloudMessageAsync status=${resp.code} acao=${resp.header("Access-Control-Allow-Origin")} body=$snippet")
+                            out.put("status", resp.code)
+                            if (resp.isSuccessful) {
+                                out.put("ok", true)
+                                try {
+                                    out.put("data", JSONObject(raw))
+                                } catch (_: Exception) {
+                                    out.put("data", JSONObject().put("ok", true))
+                                }
+                            } else {
+                                out.put("ok", false)
+                                val errMsg = try {
+                                    val j = JSONObject(raw)
+                                    j.optString("error").ifBlank { snippet }
+                                } catch (_: Exception) {
+                                    snippet.ifBlank { "Cloud HTTP ${resp.code}" }
+                                }
+                                out.put("error", errMsg).put("raw", snippet)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "postCloudMessageAsync err: ${e.message}")
+                    out.put("ok", false).put("status", 0).put("error", e.message ?: "Network error")
+                }
+                val idQ = JSONObject.quote(cleanReqId)
+                val resQ = JSONObject.quote(out.toString())
+                runOnUiThread {
+                    binding.webView.evaluateJavascript(
+                        "if (typeof window.__onGlobalChatNativePost === 'function') window.__onGlobalChatNativePost($idQ, $resQ);",
+                        null
+                    )
+                }
             }
         }
 

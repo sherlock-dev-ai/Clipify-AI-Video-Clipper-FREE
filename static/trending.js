@@ -176,8 +176,11 @@
         }
       }
       const modeLabel = data && data.cached ? 'Cached' : 'Live';
-      const regionLabel = (data && data.region) ? ` • ${data.region}` : '';
-      lastUpdatedEl.textContent = `Last updated: ${timeStr} (${modeLabel}${regionLabel})`;
+      const regionLabel = (data && (data.region_label || data.region)) ? ` • ${data.region_label || data.region}` : '';
+      const topicsNote = (data && Array.isArray(data.trending_topics) && data.trending_topics.length && !currentQuery)
+        ? ` • Hot: ${data.trending_topics.slice(0, 3).join(', ')}`
+        : '';
+      lastUpdatedEl.textContent = `Last updated: ${timeStr} (${modeLabel}${regionLabel})${topicsNote}`;
     }
     if (errorBannerEl) {
       if (data && data.error) {

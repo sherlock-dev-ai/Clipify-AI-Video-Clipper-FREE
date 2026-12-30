@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="cb9be5af93d9a262010e2637bdee53bcfc182488" content="cb9be5af93d9a262010e2637bdee53bcfc182488">
+  <meta name="description"
+    content="CLIPIFY AI 7 (v7.0.0) — Free, local-first AI creator studio for Windows & Android. Clip up to 180s shorts, Animated Stories, AI Video, Sludge Clips, Auto Clipping, Narrate & Live Studio.">
+  <title>CLIPIFY AI 7 — Free Local AI Creator Studio (v7.0.0)</title>
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="assets/site_v7.css">
+  <link rel="stylesheet" href="assets/light.css">
+</head>
+
+<body>
+  <div class="ambient-grain" aria-hidden="true"></div>
+  <div class="pointer-glow" id="pointerGlow" aria-hidden="true"></div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Minimal floating navigation -->
+  <header class="site-header" id="siteHeader">
+    <div class="wrap nav-row">
+      <a class="brand-link" href="#top" aria-label="Clipify AI 7 Home">
+        <img class="brand-avatar" src="assets/icon.png" alt="" width="32" height="32">
+        <span class="brand-word">CLIPIFY<span class="brand-seven">7</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#studio">Studio</a>
+        <a href="#showcase">Showcase</a>
+        <a href="#download">Download</a>
+        <a href="https://discord.gg/rtzXTuC42R" target="_blank" rel="noopener noreferrer">Discord</a>
+      </nav>
+      <button type="button" class="nav-menu-btn" id="navMenuBtn" aria-label="Open navigation menu" aria-expanded="false"
+        aria-controls="mobileSheet">
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile drawer navigation -->
+  <nav class="mobile-sheet" id="mobileSheet" aria-label="Mobile navigation">
+    <a href="#features"><small>01</small>Features</a>
+    <a href="#studio"><small>02</small>Studio Preview</a>
+    <a href="#showcase"><small>03</small>Real 9:16 Reels</a>
+    <a href="#download"><small>04</small>Download v7.0.0</a>
+    <a href="#changelog"><small>05</small>What&rsquo;s New</a>
+    <a href="https://discord.gg/rtzXTuC42R" target="_blank" rel="noopener noreferrer"><small>06</small>Discord ↗</a>
+  </nav>
+
+  <main id="top">
+    <!-- ================================================================
+         HERO — Monumental Humaan-inspired masked wordmark
+         ================================================================ -->
+    <section class="h3" aria-label="Clipify AI 7">
+      <div class="h3-copy">
+        <h1>Long-form chaos, cut into <em>clips.</em></h1>
+        <p>Free, local-first AI clipping, animated stories, narration and live studio for Windows and Android creators who ship daily.</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="#download">Download v7.0.0</a>
+          <a class="btn-line" href="#studio">Explore the studio</a>
+        </div>
+        <dl class="h3-specs">
+          <div><dt>Windows</dt><dd>10 and 11</dd></div>
+          <div><dt>Android</dt><dd>8 and newer</dd></div>
+          <div><dt>macOS, iOS</dt><dd>Beta</dd></div>
+        </dl>
+      </div>
+      <div class="h3-stage" id="stage">
+        <div class="h3-rig">
+          <img class="s-desk" src="assets/v7/desk_create.webp" alt="Clipify desktop: create a short">
+          <img class="s-phone p1" src="assets/v7/mob_instant_180s.webp" alt="Clipify on Android: instant clipping">
+          <img class="s-phone p2" src="assets/v7/mob_stories.webp" alt="Clipify on Android: animated stories">
+        </div>
+      </div>
+    </section>
+    <div class="strip" aria-hidden="true"><div></div></div>
+
+    <!-- ================================================================
+         METRICS STRIP — Calm hairline band
+         ================================================================ -->
+    <section class="metrics-band" aria-label="Clipify AI 7 highlights">
+      <div class="wrap metrics-grid">
+        <div class="metric-item reveal">
+          <div class="metric-val">v7.0.0</div>
+          <div class="metric-lbl">Elite 7 Release</div>
+        </div>
+        <div class="metric-item reveal">
+          <div class="metric-val">180s</div>
+          <div class="metric-lbl">Max Clip Length</div>
+        </div>
+        <div class="metric-item reveal">
+          <div class="metric-val">30+</div>
+          <div class="metric-lbl">Local AI Voices</div>
+        </div>
+        <div class="metric-item reveal">
+          <div class="metric-val">11</div>
+          <div class="metric-lbl">OFL Caption Fonts</div>
+        </div>
+        <div class="metric-item reveal">
+          <div class="metric-val">$0</div>
+          <div class="metric-lbl">No Watermarks</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         CAPABILITY INDEX — Editorial hairline list + floating visual
+         ================================================================ -->
+    <section class="section-band" id="features">
+      <div class="wrap">
+        <div class="section-top reveal">
+          <div>
+            <span class="kicker">01 / Capabilities</span>
+            <h2 class="section-title">Everything a creator needs.<br>Nothing in the way.</h2>
+          </div>
+          <p class="section-sub">Hover or select any studio tool to preview the real Clipify AI 7 desktop interface — zero mockups, zero box clutter.</p>
+        </div>
+
+        <div class="cap-layout">
+          <div class="cap-list" role="list">
+            <button type="button" class="cap-row active" data-tab="create" data-img="assets/v7/desk_create.webp"
+              data-title="Create &amp; Instant — up to 180s" data-meta="Local AI + WhisperX word-synced captions">
+              <span class="cap-num">01</span>
+              <span>
+                <span class="cap-name">Create &amp; Instant Clipping</span>
+                <span class="cap-desc">Pick exact min/max clip lengths from 15s up to 180s with smart highlight detection and kinetic captions.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="stories" data-img="assets/v7/desk_stories.webp"
+              data-title="Animated Stories (NEW)" data-meta="2D default · 2.5D BETA · Kokoro narration">
+              <span class="cap-num">02</span>
+              <span>
+                <span class="cap-name">Animated Stories <span class="pill-tag new">NEW</span></span>
+                <span class="cap-desc">Turn any idea into a 9:16 voiced story with 16 script-matched locations, 5 moods, 8 presets and live word highlights.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="ai-video" data-img="assets/v7/desk_ai_video.webp"
+              data-title="AI Video Creation (BETA)" data-meta="Wan 2.1 / 2.2 · Remote GPU · Cloud BYOK">
+              <span class="cap-num">03</span>
+              <span>
+                <span class="cap-name">AI Video <span class="pill-tag">BETA</span></span>
+                <span class="cap-desc">Real diffusion provider registry with honest GPU/VRAM checks, Remote PC pairing and Cloud BYOK — never fakes output.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="sludge" data-img="assets/v7/desk_sludge.webp"
+              data-title="Sludge Clips Split-Screen" data-meta="Draggable split · 10–180s · 1-hr gameplay">
+              <span class="cap-num">04</span>
+              <span>
+                <span class="cap-name">Sludge Clips</span>
+                <span class="cap-desc">Pair commentary with 1-hour gameplay, drag the vertical split live, style captions and export 10–180s clips.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="autoclip" data-img="assets/v7/desk_autoclip.webp"
+              data-title="Auto Clipping (BETA)" data-meta="Scheduled discovery · TikTok / YT / IG OAuth">
+              <span class="cap-num">05</span>
+              <span>
+                <span class="cap-name">Auto Clipping <span class="pill-tag">BETA</span></span>
+                <span class="cap-desc">Monitor trending topics, clip highlights automatically, burn custom watermarks and connect social accounts.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="live" data-img="assets/v7/desk_live.webp"
+              data-title="Live Studio" data-meta="YouTube · Twitch · Kick · OBS RTMP">
+              <span class="cap-num">06</span>
+              <span>
+                <span class="cap-name">Live Studio <span class="pill-tag live">LIVE</span></span>
+                <span class="cap-desc">Capture live streams with rolling buffers and clip hype spikes in real time while broadcasting.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="narrate" data-img="assets/v7/desk_narrate.webp"
+              data-title="Narrate — Script to Short" data-meta="Kokoro 82M + SAPI · 30–180s · 78+ clips">
+              <span class="cap-num">07</span>
+              <span>
+                <span class="cap-name">Narrate</span>
+                <span class="cap-desc">Generate voiced scripts with 30+ voices, 78+ built-in background clips and synced captions up to 180 seconds.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="projects" data-img="assets/v7/desk_projects.webp"
+              data-title="Projects &amp; Editor" data-meta="9:16 category hub · 60fps mobile thumbnails">
+              <span class="cap-num">08</span>
+              <span>
+                <span class="cap-name">Projects &amp; Editor</span>
+                <span class="cap-desc">Every render neatly sorted into six 9:16 category tiles with lazy poster thumbnails, edit, copy, share &amp; publish.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" class="cap-row" data-tab="promote" data-img="assets/v7/desk_promote.webp"
+              data-title="Promote Clips &amp; VIP" data-meta="7-day expiry · 1 coin · 24h VIP top pin">
+              <span class="cap-num">09</span>
+              <span>
+                <span class="cap-name">Promote Clips &amp; VIP Studio</span>
+                <span class="cap-desc">No BETA lock — share clips with 24h VIP indigo top pinning, unlimited VIP Stories &amp; AI Video, and Top 10 cloud models.</span>
+              </span>
+              <span class="cap-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <div class="cap-stage-sticky reveal">
+            <div class="cap-preview-frame">
+              <img id="capPreviewImg" src="assets/v7/desk_create.webp" alt="Create &amp; Instant Clipping v7.0.0"
+                loading="lazy">
+            </div>
+            <div class="cap-preview-caption">
+              <strong id="capPreviewTitle">Create &amp; Instant — up to 180s</strong>
+              <span id="capPreviewMeta">Local AI + WhisperX word-synced captions</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         INTERACTIVE STUDIO PREVIEW — Real v7.0.0 Desktop & Android
+         ================================================================ -->
+    <section class="section-band alt" id="studio">
+      <div class="wrap">
+        <div class="section-top reveal">
+          <div>
+            <span class="kicker">02 / Live Studio Tour</span>
+            <h2 class="section-title">Real v7.0.0 screens.<br>Desktop &amp; Android.</h2>
+          </div>
+          <p class="section-sub">Switch between the full Windows desktop studio and the 16 KB aligned Android app — including AI Video, Animated Stories, VIP and 180s clip controls.</p>
+        </div>
+
+        <div class="studio-controls reveal">
+          <div class="mode-switch" role="group" aria-label="Preview platform">
+            <button type="button" class="mode-btn active" data-mode="desktop" aria-pressed="true">Windows Desktop</button>
+            <button type="button" class="mode-btn" data-mode="mobile" aria-pressed="false">Android App (v7.0.0)</button>
+          </div>
+          <div class="stage-arrows">
+            <button type="button" class="circle-btn" id="prevScreenBtn" aria-label="Previous screen">←</button>
+            <button type="button" class="circle-btn" id="nextScreenBtn" aria-label="Next screen">→</button>
+          </div>
+        </div>
+
+        <div class="tab-rail" id="studioTabRail" role="tablist" aria-label="Studio screens"></div>
+
+        <div class="studio-stage">
+          <div class="desk-shell" id="deskShell" title="Click to inspect full resolution">
+            <img id="deskPreviewImg" src="assets/v7/desk_create.webp" alt="Clipify AI 7 Desktop Preview">
+          </div>
+          <div class="phone-stage" id="phoneStage">
+            <div class="phone-frame" title="Click to inspect full resolution">
+              <img id="phonePreviewImg" src="assets/v7/mob_create.webp" alt="Clipify AI 7 Android Preview">
+            </div>
+          </div>
+          <div class="studio-meta-bar">
+            <div>
+              <h3 id="studioPreviewTitle">Create a Short — 15s to 180s</h3>
+              <p id="studioPreviewDesc">Local AI highlight scoring, WhisperX word sync, adjustable min/max clip length up to 180 seconds.</p>
+            </div>
+            <span class="kicker" style="margin:0;">Click image to zoom · ← / → keys</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         REAL 9:16 VIDEO SHOWCASE + LIVE CAPTION STYLE TESTER
+         ================================================================ -->
+    <section class="section-band" id="showcase">
+      <div class="wrap reel-layout">
+        <div class="reel-pair reveal">
+          <div class="reel-item">
+            <figure>
+              <div class="reel-video-wrap">
+                <video src="assets/v7/story_example.mp4" poster="assets/v7/story_example_poster.jpg" controls
+                  playsinline preload="none" aria-label="Animated Story 9:16 real sample"></video>
+              </div>
+              <figcaption>
+                <strong>Animated Story</strong>
+                <span>720×1280 · Kokoro</span>
+              </figcaption>
+            </figure>
+          </div>
+          <div class="reel-item offset">
+            <figure>
+              <div class="reel-video-wrap">
+                <video src="assets/sludge_examples/example_clip.mp4" poster="assets/v7/sludge_example_poster.jpg"
+                  controls playsinline preload="none" aria-label="Sludge split-screen 9:16 real sample"></video>
+              </div>
+              <figcaption>
+                <strong>Sludge Split-Screen</strong>
+                <span>9:16 · Gameplay</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="reveal">
+          <span class="kicker">03 / Output Quality</span>
+          <h2 class="section-title">Real renders.<br>Never mockups.</h2>
+          <p class="section-sub">Press play on authentic vertical exports rendered directly by Clipify AI 7 — complete with synced spoken-word highlights and crisp 9:16 framing.</p>
+
+          <div class="cap-playground">
+            <span class="kicker">Try live caption presets</span>
+            <div class="cap-demo-stage" aria-live="polite">
+              <div class="cap-demo-text" id="capDemoText">WAIT FOR THE TWIST</div>
+            </div>
+            <div class="cap-swatches" id="capSwatches" role="group" aria-label="Caption style presets"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Kinetic Silk Marquee -->
+    <div class="marquee-band" aria-hidden="true">
+      <div class="marquee-track">
+        <span class="marquee-word solid">Create 180s</span>
+        <span class="marquee-word">Animated Stories</span>
+        <span class="marquee-word solid">AI Video</span>
+        <span class="marquee-word">Sludge Clips</span>
+        <span class="marquee-word solid">Auto Clipping</span>
+        <span class="marquee-word">Live Studio</span>
+        <span class="marquee-word solid">Narrate</span>
+        <span class="marquee-word">Projects &amp; Editor</span>
+        <span class="marquee-word solid">Create 180s</span>
+        <span class="marquee-word">Animated Stories</span>
+        <span class="marquee-word solid">AI Video</span>
+        <span class="marquee-word">Sludge Clips</span>
+        <span class="marquee-word solid">Auto Clipping</span>
+        <span class="marquee-word">Live Studio</span>
+        <span class="marquee-word solid">Narrate</span>
+        <span class="marquee-word">Projects &amp; Editor</span>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         DOWNLOAD — Clean 4-column hairline index (all verified v7.0.0)
+         ================================================================ -->
+    <section class="section-band deep" id="download">
+      <div class="wrap">
+        <div class="section-top reveal">
+          <div>
+            <span class="kicker">04 / Download · v7.0.0</span>
+            <h2 class="section-title">Free on your device.<br>Verified by SHA-256.</h2>
+          </div>
+          <p class="section-sub">Every download links straight to the verified GitHub v7.0.0 release. No accounts required, no subscriptions, no watermarks.</p>
+        </div>
+
+        <div class="dl-rows reveal">
+          <div class="dl-col">
+            <div>
+              <span class="dl-os">Windows 10 / 11 · x64</span>
+              <h3>Windows Installer</h3>
+              <p>Complete ELITE 7 desktop studio with Forest Theme installer, bundled example clips, Master Fix Files and 180s clipping.</p>
+            </div>
+            <div class="dl-foot">
+              <span class="dl-size">339 MB · .EXE</span>
+              <a class="dl-cta"
+                href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v7.0.0/Clipify.AI.Setup.7.0.0.exe"
+                target="_blank" rel="noopener noreferrer">Download <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+
+          <div class="dl-col">
+            <div>
+              <span class="dl-os">Android 8+ · code 27</span>
+              <h3>Android APK</h3>
+              <p>16 KB page-size aligned, edge-to-edge UI, 60fps lazy thumbnails, Media3 clipping up to 180s and zero startup splash lag.</p>
+            </div>
+            <div class="dl-foot">
+              <span class="dl-size">94.6 MB · .APK</span>
+              <a class="dl-cta"
+                href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v7.0.0/Clipify.AI.v7.0.0.apk"
+                target="_blank" rel="noopener noreferrer">Download <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+
+          <div class="dl-col">
+            <div>
+              <span class="dl-os">macOS · Apple Silicon / Intel</span>
+              <h3>macOS Beta</h3>
+              <p>Carried-over Beta desktop package from the release archive for Apple Silicon and Intel Macs.</p>
+            </div>
+            <div class="dl-foot">
+              <span class="dl-size">263 MB · .DMG</span>
+              <a class="dl-cta"
+                href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v7.0.0/Clipify.AI.mac.beta.0.01.dmg"
+                target="_blank" rel="noopener noreferrer">Download <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+
+          <div class="dl-col">
+            <div>
+              <span class="dl-os">iPhone &amp; iPad · Sideload</span>
+              <h3>iOS Beta</h3>
+              <p>Carried-over iOS Beta package from the release archive — install via AltStore or Sideloadly.</p>
+            </div>
+            <div class="dl-foot">
+              <span class="dl-size">12.7 MB · .IPA</span>
+              <a class="dl-cta"
+                href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v7.0.0/Clipify.1.0.0.BETA.ipa"
+                target="_blank" rel="noopener noreferrer">Download <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="dl-extras reveal">
+          <div class="dl-extra-links">
+            <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v7.0.0/update-v7.0.0.zip"
+              target="_blank" rel="noopener noreferrer">In-Place Update Zip (18.8 MB) ↓</a>
+            <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/download/v7.0.0/SHA256SUMS.txt"
+              target="_blank" rel="noopener noreferrer">SHA256SUMS.txt ↗</a>
+            <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v7.0.0"
+              target="_blank" rel="noopener noreferrer">Full Release Notes ↗</a>
+          </div>
+          <span class="checksum-note">
+            Integrity verified · <button type="button" id="copyChecksumBtn">Copy .EXE SHA-256</button>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         CHANGELOG SUMMARY & FAQ
+         ================================================================ -->
+    <section class="section-band" id="changelog">
+      <div class="wrap">
+        <div class="section-top reveal">
+          <div>
+            <span class="kicker">05 / Release Notes</span>
+            <h2 class="section-title">What&rsquo;s new in v7.0.0.</h2>
+          </div>
+        </div>
+
+        <div class="notes-grid reveal">
+          <div class="note-col">
+            <span class="kicker">Stories &amp; AI Video</span>
+            <h3>Creation Engine</h3>
+            <ul>
+              <li>Selectable min/max clip length raised from 60s to 180s on Windows &amp; Android (Create, Sludge, Instant &amp; Narrate).</li>
+              <li>Animated Stories defaults to 2D with 2.5D BETA badge, bundled example video and 11 local OFL caption fonts.</li>
+              <li>AI Video Creation (BETA) with real Wan 2.1 / 2.2 &amp; Agnes provider catalog, honest VRAM checks &amp; Remote PC pairing.</li>
+            </ul>
+          </div>
+          <div class="note-col">
+            <span class="kicker">Mobile Performance</span>
+            <h3>Instant Android App</h3>
+            <ul>
+              <li>Startup PSS memory cut from 1.22 GB to 416 MB with 0 eager video decoders and 60.2 fps scrolling.</li>
+              <li>16 KB memory page-size alignment verified via bundletool &amp; zipalign across all 64-bit native libraries.</li>
+              <li>Edge-to-edge display support, zero startup/console/logcat errors, TikTok OAuth v2 &amp; direct link fixes.</li>
+            </ul>
+          </div>
+          <div class="note-col">
+            <span class="kicker">Community &amp; Reliability</span>
+            <h3>Promote, VIP &amp; Repair</h3>
+            <ul>
+              <li>Promote Clips unlocked (no BETA badge) with 1-coin promote, 7-day expiry, 15 claim cap &amp; 24h VIP top pin.</li>
+              <li>Master Fix Files audits 117 core assets (healthy/missing/stale) with in-place repair &amp; rollback safety.</li>
+              <li>Restored Forest Theme Windows installer and synced update package containing all bundled media assets.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band alt" id="faq">
+      <div class="wrap faq-wrap">
+        <div class="reveal">
+          <span class="kicker">06 / FAQ</span>
+          <h2 class="section-title">Good questions.</h2>
+          <p class="section-sub">Still stuck? Hop into our Discord community — creators and maintainers reply fast.</p>
+        </div>
+        <div class="faq-list reveal">
+          <details class="faq-item" open>
+            <summary>Is Clipify AI 7 really free with no watermarks?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <p>Yes. Core clipping (Create, Instant, Sludge, Narrate, Live Studio, Animated Stories, and Projects &amp; Editor) runs 100% locally on your Windows PC or Android phone with zero watermarks or monthly subscriptions.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How long can generated Shorts and clips be?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <p>Clipify AI 7 supports selectable minimum and maximum clip lengths all the way up to 180 seconds across Create, Sludge Clips, Instant Clipping, and Narrate on both Windows and Android.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can I run AI Video locally without a huge GPU?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <p>Clipify never fakes AI video with static slideshows. Local Wan 2.x diffusion requires a CUDA PyTorch runtime and sufficient VRAM (&gt; 6 GB). On laptops or phones, pair with a Remote GPU endpoint or supply a Cloud BYOK key.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How do I update from v6.0.x without losing projects?<span class="faq-plus" aria-hidden="true">+</span></summary>
+            <p>Download <code>update-v7.0.0.zip</code> or run the built-in Updater / Master Fix Files tool. Your projects, settings, VIP status, downloaded models, and outputs stay completely untouched.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Minimal Privacy Strip -->
+    <section class="privacy-band" id="privacy">
+      <div class="wrap privacy-row">
+        <p><strong>Privacy-first by architecture.</strong> Videos, audio and 9:16 renders stay locally on your device. Read our transparent policy covering permissions, optional accounts and ads.</p>
+        <div class="dl-extra-links">
+          <a href="privacy-policy.html" target="_blank" rel="noopener noreferrer">Read Privacy Policy ↗</a>
+          <a href="privacy-policy.html" download="privacy-policy.html">Download HTML ↓</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <h2 class="footer-headline">Built for creators.<br>Local, fast &amp; free.</h2>
+        <a class="btn-primary" href="#download">Download v7.0.0 <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="footer-links">
+        <span>© Clipify AI 7 (v7.0.0)</span>
+        <a href="privacy-policy.html">Privacy Policy</a>
+        <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a href="https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/tag/v7.0.0" target="_blank" rel="noopener noreferrer">Releases ↗</a>
+        <a href="https://discord.gg/rtzXTuC42R" target="_blank" rel="noopener noreferrer">Discord ↗</a>
+      </div>
+    </div>
+    <div class="footer-ghost" aria-hidden="true">clipify</div>
+  </footer>
+
+  <!-- Full-resolution screenshot lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Full-resolution screenshot preview">
+    <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close preview">✕</button>
+    <img id="lightboxImg" src="assets/v7/desk_create.webp" alt="">
+    <div class="lightbox-bar" id="lightboxCaption"></div>
+  </div>
+
+  <script src="assets/site_v7.js" defer></script>
+  <script src="assets/light.js" defer></script>
+  <script src="assets/account_tokens.js" defer></script>
+</body>
+
+</html>

@@ -78,6 +78,13 @@ def render_android_index_html() -> str:
     # Strip any remaining simple Jinja comments
     html = re.sub(r"\{#.*?#\}", "", html, flags=re.S)
 
+    # Replace desktop Jinja auth config injection with empty object (supabase_auth.js uses built-in public config on file://)
+    html = re.sub(
+        r"<script>\s*window\.__CLIPIFY_AUTH_CONFIG__\s*=\s*\{[^}]*\};\s*</script>",
+        "<script>window.__CLIPIFY_AUTH_CONFIG__ = {};</script>",
+        html,
+    )
+
     # Rewrite Flask url_for('static', filename='...', ...) -> static/...?v=7.0.0
     def repl_url_for(m: re.Match) -> str:
         fname = m.group(1)
@@ -171,6 +178,34 @@ def run_sync(check_only: bool) -> int:
             idx_dst.parent.mkdir(parents=True, exist_ok=True)
             idx_dst.write_text(rendered, encoding="utf-8")
             copied += 1
+
+    # Also keep live.html AI provider dropdown in sync on Android
+    live_src = DESKTOP_TEMPLATES / "live.html"
+    live_dst = ANDROID_WWW / "live.html"
+    if live_src.is_file() and live_dst.is_file():
+        src_txt = live_src.read_text(encoding="utf-8", errors="replace")
+        dst_txt = live_dst.read_text(encoding="utf-8", errors="replace")
+        m_src = re.search(r'(<select id="liveAiProviderSelect">.*?</select>)', src_txt, flags=re.S)
+        m_dst = re.search(r'(<select id="liveAiProviderSelect">.*?</select>)', dst_txt, flags=re.S)
+        if m_src and m_dst and m_src.group(1) != m_dst.group(1):
+            if check_only:
+                drift.append("live.html")
+            else:
+                updated_live = dst_txt[:m_dst.start(1)] + m_src.group(1) + dst_txt[m_dst.end(1):]
+                live_dst.write_text(updated_live, encoding="utf-8")
+                copied += 1
+        # Also ensure liveGroqConfigRow is present in Android live.html
+        if 'id="liveGroqConfigRow"' in src_txt and 'id="liveGroqConfigRow"' not in live_dst.read_text(encoding="utf-8", errors="replace"):
+            m_gsrc = re.search(r'(<div class="pref-grid-two" id="liveGroqConfigRow".*?</div>\s*</div>\s*)', src_txt, flags=re.S)
+            cur_live = live_dst.read_text(encoding="utf-8", errors="replace")
+            anchor = '<div class="pref-grid-two" id="liveHfConfigRow"'
+            if m_gsrc and anchor in cur_live:
+                if check_only:
+                    if "live.html" not in drift:
+                        drift.append("live.html")
+                else:
+                    live_dst.write_text(cur_live.replace(anchor, m_gsrc.group(1) + "\n            " + anchor, 1), encoding="utf-8")
+                    copied += 1
 
     if check_only:
         if drift:

@@ -373,7 +373,8 @@ def _validate_local_request_authority():
 
     if (request_authority.username or request_authority.password
             or not _is_private_or_local(request_host)
-            or (request_port != APP_PORT and not app.config.get("TESTING"))):
+            or (request_port != APP_PORT and not app.config.get("TESTING")
+                and not (request.path or "").startswith(("/api/chat/", "/api/account/")))):
         return jsonify({"error": "Use the local Clipify AI address to access this application."}), 400
 
     origin = request.headers.get("Origin")
@@ -1812,12 +1813,24 @@ job_id: str, mode: str, clips: int, model: str, font: str, min_duration: int, ma
         pass
     try:
         _ai_cfg = _load_ai_config()
-        _ai_prov = str(_ai_cfg.get("provider", "ollama")).strip().lower()
+        _ai_prov = str(_ai_cfg.get("provider") or _ai_cfg.get("default_provider") or "ollama").strip().lower()
+        if _ai_prov == "vip":
+            _ai_prov = "premium"
         env["CLIPPEDAI_AI_PROVIDER"] = _ai_prov
         if _ai_cfg.get("hf_model"):
             env["CLIPPEDAI_HF_MODEL"] = str(_ai_cfg["hf_model"]).strip()
         if _ai_cfg.get("hf_token"):
             env["HF_TOKEN"] = str(_ai_cfg["hf_token"]).strip()
+        if _ai_cfg.get("groq_api_key"):
+            env["GROQ_API_KEY"] = str(_ai_cfg["groq_api_key"]).strip()
+        if _ai_cfg.get("groq_model"):
+            env["CLIPPEDAI_GROQ_MODEL"] = str(_ai_cfg["groq_model"]).strip()
+        if _ai_prov == "others":
+            _op = _get_active_other_provider(_ai_cfg)
+            if _op:
+                env["CLIPPEDAI_OTHER_BASE_URL"] = str(_op.get("base_url") or "").strip()
+                env["CLIPPEDAI_OTHER_MODEL"] = str(_op.get("model_id") or "").strip()
+                env["CLIPPEDAI_OTHER_API_KEY"] = str(_op.get("api_key") or "").strip()
     except Exception:
         pass
     diagnostic_log = job_dir / "diagnostics" / "qwen-decisions.jsonl"
@@ -3108,7 +3121,12 @@ def upload_chunk():
     if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", job_id):
         return jsonify({"error": "Invalid job id."}), 400
 
-    offset = int(request.args.get("offset", "0") or 0)
+    try:
+        offset = int(request.args.get("offset", "0") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid chunk offset."}), 400
+    if offset < 0:
+        return jsonify({"error": "Invalid chunk offset."}), 400
     is_last = request.args.get("is_last", "0") == "1"
 
     safe_name = secure_filename(orig_filename) or f"video_{job_id}.mp4"
@@ -4491,7 +4509,8 @@ def _instant_worker(
     youtube_url: str = "",
     num_clips: int = 1,
     captions: str = "yes",
-    iteration: int = 0
+    iteration: int = 0,
+    stream_clip_beta: bool = False
 ) -> None:
     job_dir = JOBS / job_id
     input_dir = job_dir / "input"
@@ -4524,7 +4543,245 @@ def _instant_worker(
         log("Bypassing heavy LLM transcription & multi-stage candidate scoring...")
 
         # If YouTube URL provided and input not downloaded yet
+        per_segment_sources: list[Path] = []
+        stream_meta_title = ""
+        probed_total_dur = 0.0
+        stream_direct_mode = False
+
+        def _fmt_hms(sec: float) -> str:
+            sec_i = max(0, int(sec))
+            mm, ss = divmod(sec_i, 60)
+            hh, mm = divmod(mm, 60)
+            return f"{hh:02d}:{mm:02d}:{ss:02d}"
+
         if youtube_url and (not input_path or not input_path.exists()):
+            log(f"Connecting to YouTube stream: {youtube_url}...")
+            update_status("running", 10, "Fetching YouTube stream")
+            yt_base = f"yt_source_{job_id[:8]}"
+            yt_out = input_dir / f"{yt_base}.mp4"
+            yt_tpl = input_dir / f"{yt_base}.%(ext)s"
+            ffmpeg_dir = str(Path(_ffmpeg_path()).resolve().parent)
+            cookie_candidates = [
+                ROOT / "cookies.txt",
+                USER_DATA_DIR / "cookies.txt",
+                ROOT / "youtube_cookies.txt",
+                USER_DATA_DIR / "youtube_cookies.txt",
+            ]
+            cookie_file = next((str(p) for p in cookie_candidates if p.is_file()), None)
+            yt_cookie_args = ["--cookies", cookie_file] if cookie_file else []
+            yt_base_cmd = _yt_dlp_command()
+            if not yt_base_cmd:
+                update_status("error", 0, "Download failed", "yt-dlp is not installed on this system.")
+                return
+
+            # BETA: Stream-Clip directly without downloading the full video
+            if stream_clip_beta and ("youtube.com" in youtube_url.lower() or "youtu.be" in youtube_url.lower()):
+                log("⚡ [BETA Stream-Clip] Probing video metadata only (no full download)...")
+                update_status("running", 12, "[BETA] Resolving direct stream URL")
+                direct_urls: list[str] = []
+                stream_ua = ""
+                # Fast primary resolver: InnerTube mobile player API (~1s, bypasses yt-dlp bot blocks)
+                try:
+                    m_vid_b = re.search(r"(?:v=|/v/|youtu\.be/|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})", youtube_url)
+                    if m_vid_b:
+                        vid_b = m_vid_b.group(1)
+                        it_clients = [
+                            ("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"),
+                            ("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"),
+                            ("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
+                        ]
+                        for cn, cv, cua in it_clients:
+                            try:
+                                c_obj = {"clientName": cn, "clientVersion": cv, "hl": "en", "gl": "US"}
+                                if cn == "ANDROID":
+                                    c_obj["androidSdkVersion"] = 34
+                                elif cn == "IOS":
+                                    c_obj["deviceMake"] = "Apple"
+                                    c_obj["deviceModel"] = "iPhone16,2"
+                                body_it = json.dumps({"videoId": vid_b, "context": {"client": c_obj}, "contentCheckOk": True, "racyCheckOk": True}).encode("utf-8")
+                                req_it = urllib.request.Request(
+                                    "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                                    data=body_it,
+                                    headers={"User-Agent": cua, "Content-Type": "application/json"},
+                                )
+                                with urllib.request.urlopen(req_it, timeout=15) as r_it:
+                                    j_it = json.loads(r_it.read().decode("utf-8", errors="replace"))
+                                sd_it = j_it.get("streamingData") or {}
+                                vd_it = j_it.get("videoDetails") or {}
+                                prog_fmts = [f for f in (sd_it.get("formats") or []) if f.get("url") and "video/mp4" in str(f.get("mimeType") or "")]
+                                adap_v = [f for f in (sd_it.get("adaptiveFormats") or []) if f.get("url") and "video/mp4" in str(f.get("mimeType") or "") and int(f.get("height") or 0) <= 1080]
+                                adap_a = [f for f in (sd_it.get("adaptiveFormats") or []) if f.get("url") and "audio/mp4" in str(f.get("mimeType") or "")]
+                                if adap_v and adap_a:
+                                    adap_v.sort(key=lambda f: int(f.get("height") or 0), reverse=True)
+                                    adap_a.sort(key=lambda f: int(f.get("bitrate") or 0), reverse=True)
+                                    direct_urls = [str(adap_v[0]["url"]), str(adap_a[0]["url"])]
+                                elif prog_fmts:
+                                    prog_fmts.sort(key=lambda f: int(f.get("height") or 0), reverse=True)
+                                    direct_urls = [str(prog_fmts[0]["url"])]
+                                if direct_urls:
+                                    probed_total_dur = max(0.0, float(vd_it.get("lengthSeconds") or 0.0))
+                                    stream_meta_title = str(vd_it.get("title") or "").strip()
+                                    stream_ua = cua
+                                    break
+                            except Exception:
+                                continue
+                except Exception as it_exc:
+                    log(f"[BETA Stream-Clip] InnerTube probe notice: {it_exc}")
+
+                # Secondary fallback: yt-dlp metadata probe
+                if probed_total_dur <= 1.0:
+                    try:
+                        meta_proc = _run_hidden(
+                            [
+                                *yt_base_cmd, "--no-warnings", "--no-playlist", "--no-check-certificates",
+                                *yt_cookie_args,
+                                "--extractor-args", "youtube:player_client=android,ios,mweb,web",
+                                "--print", "%(duration)s|||%(title)s",
+                                youtube_url,
+                            ],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+                        )
+                        if meta_proc.returncode == 0 and (meta_proc.stdout or "").strip():
+                            last_line = [ln.strip() for ln in meta_proc.stdout.splitlines() if "|||" in ln][-1]
+                            dur_s, title_s = last_line.split("|||", 1)
+                            try:
+                                probed_total_dur = max(0.0, float(dur_s.strip()))
+                            except Exception:
+                                probed_total_dur = 0.0
+                            stream_meta_title = title_s.strip()
+                    except Exception as probe_exc:
+                        log(f"[BETA Stream-Clip] Metadata probe notice: {probe_exc}")
+
+                if probed_total_dur > 1.0:
+                    log(f"⚡ [BETA Stream-Clip] Video: '{stream_meta_title[:55]}' ({probed_total_dur:.0f}s). Fetching clip window(s) only...")
+                    if not direct_urls:
+                        try:
+                            g_proc = _run_hidden(
+                                [
+                                    *yt_base_cmd, "--no-warnings", "--no-playlist", "--no-check-certificates",
+                                    *yt_cookie_args,
+                                    "--extractor-args", "youtube:player_client=android,ios,mweb",
+                                    "-f", "18/best[ext=mp4]/bv*[ext=mp4]+ba[ext=m4a]/best",
+                                    "-g",
+                                    youtube_url,
+                                ],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+                            )
+                            if g_proc.returncode == 0:
+                                direct_urls = [u.strip() for u in (g_proc.stdout or "").splitlines() if u.strip().startswith("http")]
+                        except Exception:
+                            direct_urls = []
+
+                    # Compute target windows now from probed duration
+                    used_seg_file_beta = job_dir / "used_segments.json"
+                    used_beta: list[list[float]] = []
+                    if used_seg_file_beta.exists():
+                        try:
+                            used_beta = json.loads(used_seg_file_beta.read_text(encoding="utf-8"))
+                        except Exception:
+                            used_beta = []
+                    clip_len_b = min(target_dur, probed_total_dur)
+                    usable_b = max(0.0, probed_total_dur - clip_len_b)
+                    beta_segments: list[tuple[float, float]] = []
+                    if num_clips <= 1:
+                        if start_mode == "start":
+                            sb = 0.0
+                        elif start_mode == "custom":
+                            sb = max(0.0, min(custom_start, usable_b))
+                        else:
+                            golden_b = [0.18, 0.48, 0.72, 0.04, 0.32, 0.60, 0.85, 0.12, 0.39, 0.67]
+                            cand_b = [max(0.0, min(usable_b, probed_total_dur * r)) for r in golden_b]
+                            rot_b = iteration % len(cand_b)
+                            sb = next(
+                                (c for c in (cand_b[rot_b:] + cand_b[:rot_b]) if all(min(c + clip_len_b, pe) - max(c, ps) <= 0.0 for ps, pe in used_beta)),
+                                cand_b[rot_b],
+                            )
+                        beta_segments.append((sb, sb + clip_len_b))
+                        used_beta.append([round(sb, 2), round(sb + clip_len_b, 2)])
+                    else:
+                        step_b = usable_b / (num_clips + 1) if usable_b > 0 else 0.0
+                        shift_b = (iteration * (step_b * 0.35)) % max(1.0, step_b) if step_b > 0 else 0.0
+                        for i in range(num_clips):
+                            if start_mode == "start" and i == 0:
+                                sb = 0.0
+                            elif start_mode == "custom" and i == 0:
+                                sb = max(0.0, min(custom_start, usable_b))
+                            else:
+                                sb = max(0.0, min(usable_b, step_b * (i + 1) + shift_b))
+                            beta_segments.append((sb, sb + clip_len_b))
+                            used_beta.append([round(sb, 2), round(sb + clip_len_b, 2)])
+
+                    ffmpeg_bin = _ffmpeg_path()
+                    fetched_ok = True
+                    temp_segs: list[Path] = []
+                    for s_i, (ss_b, ee_b) in enumerate(beta_segments):
+                        dur_b = max(1.0, ee_b - ss_b)
+                        seg_out = input_dir / f"stream_seg_{job_id[:8]}_{s_i}.mp4"
+                        seg_done = False
+                        # Path 1: direct HTTP range-seek via FFmpeg on resolved stream URL(s)
+                        if direct_urls:
+                            ff_seg_cmd = [ffmpeg_bin, "-y"]
+                            for du in direct_urls[:2]:
+                                if stream_ua:
+                                    ff_seg_cmd.extend(["-user_agent", stream_ua])
+                                ff_seg_cmd.extend([
+                                    "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "3",
+                                    "-ss", f"{ss_b:.2f}", "-t", f"{dur_b + 0.5:.2f}", "-i", du,
+                                ])
+                            if len(direct_urls) >= 2:
+                                ff_seg_cmd.extend(["-map", "0:v:0", "-map", "1:a:0?"])
+                            ff_seg_cmd.extend(["-c", "copy", "-movflags", "+faststart", str(seg_out)])
+                            fp = _run_hidden(ff_seg_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90, check=False)
+                            if fp.returncode == 0 and seg_out.is_file() and seg_out.stat().st_size > 8192:
+                                seg_done = True
+                        # Path 2: yt-dlp --download-sections fallback
+                        if not seg_done:
+                            seg_tpl = input_dir / f"stream_seg_{job_id[:8]}_{s_i}.%(ext)s"
+                            sec_spec = f"*{_fmt_hms(ss_b)}-{_fmt_hms(ee_b + 1)}"
+                            yp = _run_hidden(
+                                [
+                                    *yt_base_cmd, "--no-warnings", "--no-playlist", "--no-check-certificates",
+                                    "--ffmpeg-location", ffmpeg_dir,
+                                    *yt_cookie_args,
+                                    "--download-sections", sec_spec,
+                                    "--force-keyframes-at-cuts",
+                                    "-f", "18/best[ext=mp4]/best",
+                                    "-o", str(seg_tpl),
+                                    youtube_url,
+                                ],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+                            )
+                            cands = sorted(input_dir.glob(f"stream_seg_{job_id[:8]}_{s_i}.*"), key=lambda p: p.stat().st_size if p.exists() else 0, reverse=True)
+                            good = next((c for c in cands if c.suffix.lower() not in {".part", ".ytdl", ".temp"} and c.stat().st_size > 8192), None)
+                            if good:
+                                seg_out = good
+                                seg_done = True
+                        if seg_done:
+                            mb = seg_out.stat().st_size / (1024 * 1024)
+                            log(f"✔ [BETA Stream-Clip] Segment {s_i + 1}/{len(beta_segments)} ({_fmt_hms(ss_b)}–{_fmt_hms(ee_b)}) fetched: {mb:.1f} MB (skipped full video)")
+                            temp_segs.append(seg_out)
+                        else:
+                            fetched_ok = False
+                            break
+
+                    if fetched_ok and len(temp_segs) == len(beta_segments):
+                        per_segment_sources = temp_segs
+                        input_path = temp_segs[0]
+                        stream_direct_mode = True
+                        try:
+                            used_seg_file_beta.write_text(json.dumps(used_beta), encoding="utf-8")
+                        except Exception:
+                            pass
+                        # Preserve logical segments for metadata display
+                        beta_logical_segments = beta_segments
+                    else:
+                        log("[BETA Stream-Clip] Stream rejected partial range seek; falling back to standard download...")
+                        for ts in temp_segs:
+                            ts.unlink(missing_ok=True)
+                else:
+                    log("[BETA Stream-Clip] Could not probe duration; falling back to standard download...")
+
+        if youtube_url and not stream_direct_mode and (not input_path or not input_path.exists()):
             log(f"Connecting to YouTube stream: {youtube_url}...")
             update_status("running", 10, "Fetching YouTube stream")
             yt_base = f"yt_source_{job_id[:8]}"
@@ -4645,95 +4902,100 @@ def _instant_worker(
             update_status("error", 0, "Source video missing", "Source video file was not found.")
             return
 
-        total_dur = _media_duration_seconds(str(input_path))
-        if total_dur <= 0.0:
-            total_dur = 60.0
-        log(f"Source video verified: {input_path.name} (Duration: {total_dur:.1f}s)")
-
-        # Load previously used segments for this video to ensure diverse, non-overlapping clips
-        used_segments_file = job_dir / "used_segments.json"
-        used_segments: list[list[float]] = []
-        if used_segments_file.exists():
-            try:
-                used_segments = json.loads(used_segments_file.read_text(encoding="utf-8"))
-            except Exception:
-                used_segments = []
-
-        # Calculate segment windows for num_clips
-        clip_len = min(target_dur, total_dur)
-        usable_span = max(0.0, total_dur - clip_len)
-        segments: list[tuple[float, float]] = []
-
-        if num_clips <= 1:
-            if start_mode == "start":
-                s = 0.0
-            elif start_mode == "custom":
-                s = max(0.0, min(custom_start, usable_span))
-            else:  # auto / golden hook or generate another option
-                if usable_span <= 0.0:
-                    s = 0.0
-                else:
-                    golden_ratios = [0.18, 0.48, 0.72, 0.04, 0.32, 0.60, 0.85, 0.12, 0.39, 0.67, 0.88, 0.24, 0.54, 0.79]
-
-                    def overlap_amount(candidate_s: float) -> float:
-                        candidate_e = candidate_s + clip_len
-                        tot_overlap = 0.0
-                        for prev_s, prev_e in used_segments:
-                            overlap = max(0.0, min(candidate_e, prev_e) - max(candidate_s, prev_s))
-                            tot_overlap += overlap
-                        return tot_overlap
-
-                    sample_points = []
-                    for r in golden_ratios:
-                        cand = max(0.0, min(usable_span, total_dur * r))
-                        sample_points.append(cand)
-
-                    num_grid = max(6, int(usable_span / max(5.0, clip_len * 0.75)))
-                    for g in range(num_grid):
-                        sample_points.append(g * (usable_span / max(1, num_grid - 1)))
-
-                    rot = iteration % len(sample_points)
-                    candidate_order = sample_points[rot:] + sample_points[:rot]
-
-                    best_s = None
-                    min_overlap = float("inf")
-                    for cand_s in candidate_order:
-                        ov = overlap_amount(cand_s)
-                        if ov == 0.0:
-                            best_s = cand_s
-                            break
-                        if ov < min_overlap:
-                            min_overlap = ov
-                            best_s = cand_s
-
-                    s = best_s if best_s is not None else max(0.0, min(usable_span, total_dur * golden_ratios[iteration % len(golden_ratios)]))
-
-            segments.append((s, s + clip_len))
-            used_segments.append([round(s, 2), round(s + clip_len, 2)])
-            if iteration > 0:
-                log(f"⚡ Iteration #{iteration + 1}: Selected unique hook window at {s:.1f}s -> {s + clip_len:.1f}s (avoiding previous clips)")
+        if stream_direct_mode and per_segment_sources:
+            total_dur = probed_total_dur or _media_duration_seconds(str(per_segment_sources[0])) or target_dur
+            clip_len = min(target_dur, total_dur)
+            segments = list(beta_logical_segments)
         else:
-            if usable_span <= 0.0:
-                for _ in range(num_clips):
-                    segments.append((0.0, clip_len))
-            else:
-                step = usable_span / (num_clips + 1)
-                offset_shift = (iteration * (step * 0.35)) % max(1.0, step)
-                for i in range(num_clips):
-                    if start_mode == "start" and i == 0:
-                        s = 0.0
-                    elif start_mode == "custom" and i == 0:
-                        s = max(0.0, min(custom_start, usable_span))
-                    else:
-                        base = step * (i + 1) + offset_shift
-                        s = max(0.0, min(usable_span, base))
-                    segments.append((s, s + clip_len))
-                    used_segments.append([round(s, 2), round(s + clip_len, 2)])
+            total_dur = _media_duration_seconds(str(input_path))
+            if total_dur <= 0.0:
+                total_dur = 60.0
+            log(f"Source video verified: {input_path.name} (Duration: {total_dur:.1f}s)")
 
-        try:
-            used_segments_file.write_text(json.dumps(used_segments), encoding="utf-8")
-        except Exception:
-            pass
+            # Load previously used segments for this video to ensure diverse, non-overlapping clips
+            used_segments_file = job_dir / "used_segments.json"
+            used_segments: list[list[float]] = []
+            if used_segments_file.exists():
+                try:
+                    used_segments = json.loads(used_segments_file.read_text(encoding="utf-8"))
+                except Exception:
+                    used_segments = []
+
+            # Calculate segment windows for num_clips
+            clip_len = min(target_dur, total_dur)
+            usable_span = max(0.0, total_dur - clip_len)
+            segments = []
+
+            if num_clips <= 1:
+                if start_mode == "start":
+                    s = 0.0
+                elif start_mode == "custom":
+                    s = max(0.0, min(custom_start, usable_span))
+                else:  # auto / golden hook or generate another option
+                    if usable_span <= 0.0:
+                        s = 0.0
+                    else:
+                        golden_ratios = [0.18, 0.48, 0.72, 0.04, 0.32, 0.60, 0.85, 0.12, 0.39, 0.67, 0.88, 0.24, 0.54, 0.79]
+
+                        def overlap_amount(candidate_s: float) -> float:
+                            candidate_e = candidate_s + clip_len
+                            tot_overlap = 0.0
+                            for prev_s, prev_e in used_segments:
+                                overlap = max(0.0, min(candidate_e, prev_e) - max(candidate_s, prev_s))
+                                tot_overlap += overlap
+                            return tot_overlap
+
+                        sample_points = []
+                        for r in golden_ratios:
+                            cand = max(0.0, min(usable_span, total_dur * r))
+                            sample_points.append(cand)
+
+                        num_grid = max(6, int(usable_span / max(5.0, clip_len * 0.75)))
+                        for g in range(num_grid):
+                            sample_points.append(g * (usable_span / max(1, num_grid - 1)))
+
+                        rot = iteration % len(sample_points)
+                        candidate_order = sample_points[rot:] + sample_points[:rot]
+
+                        best_s = None
+                        min_overlap = float("inf")
+                        for cand_s in candidate_order:
+                            ov = overlap_amount(cand_s)
+                            if ov == 0.0:
+                                best_s = cand_s
+                                break
+                            if ov < min_overlap:
+                                min_overlap = ov
+                                best_s = cand_s
+
+                        s = best_s if best_s is not None else max(0.0, min(usable_span, total_dur * golden_ratios[iteration % len(golden_ratios)]))
+
+                segments.append((s, s + clip_len))
+                used_segments.append([round(s, 2), round(s + clip_len, 2)])
+                if iteration > 0:
+                    log(f"⚡ Iteration #{iteration + 1}: Selected unique hook window at {s:.1f}s -> {s + clip_len:.1f}s (avoiding previous clips)")
+            else:
+                if usable_span <= 0.0:
+                    for _ in range(num_clips):
+                        segments.append((0.0, clip_len))
+                else:
+                    step = usable_span / (num_clips + 1)
+                    offset_shift = (iteration * (step * 0.35)) % max(1.0, step)
+                    for i in range(num_clips):
+                        if start_mode == "start" and i == 0:
+                            s = 0.0
+                        elif start_mode == "custom" and i == 0:
+                            s = max(0.0, min(custom_start, usable_span))
+                        else:
+                            base = step * (i + 1) + offset_shift
+                            s = max(0.0, min(usable_span, base))
+                        segments.append((s, s + clip_len))
+                        used_segments.append([round(s, 2), round(s + clip_len, 2)])
+
+            try:
+                used_segments_file.write_text(json.dumps(used_segments), encoding="utf-8")
+            except Exception:
+                pass
 
         outputs = []
         last_render_err = ""
@@ -4742,7 +5004,9 @@ def _instant_worker(
 
         for c_idx, (start_sec, end_sec) in enumerate(segments):
             c_dur = end_sec - start_sec
-            log(f"Rendering Clip {c_idx + 1}/{num_clips} (window: {start_sec:.1f}s -> {end_sec:.1f}s, {c_dur:.1f}s)...")
+            seg_input = per_segment_sources[c_idx] if (stream_direct_mode and c_idx < len(per_segment_sources)) else input_path
+            seg_seek = 0.0 if stream_direct_mode else start_sec
+            log(f"Rendering Clip {c_idx + 1}/{num_clips} (window: {start_sec:.1f}s -> {end_sec:.1f}s, {c_dur:.1f}s){' [Stream-Clip]' if stream_direct_mode else ''}...")
             prog = int(25 + 65 * (c_idx / num_clips))
             update_status("running", prog, f"Rendering Clip {c_idx + 1}/{num_clips}")
 
@@ -4753,8 +5017,8 @@ def _instant_worker(
                     chunk_wav = job_dir / f"chunk_{job_id[:8]}_{c_idx}.wav"
                     audio_cmd = [
                         ffmpeg, "-y",
-                        "-ss", f"{start_sec:.2f}",
-                        "-i", str(input_path),
+                        "-ss", f"{seg_seek:.2f}",
+                        "-i", str(seg_input),
                         "-t", f"{c_dur:.2f}",
                         "-vn", "-ac", "1", "-ar", "16000",
                         str(chunk_wav)
@@ -4837,8 +5101,8 @@ def _instant_worker(
 
             cmd = [
                 ffmpeg, "-y",
-                "-ss", f"{start_sec:.2f}",
-                "-i", str(input_path),
+                "-ss", f"{seg_seek:.2f}",
+                "-i", str(seg_input),
                 "-t", f"{c_dur:.2f}",
                 "-filter_complex" if is_complex else "-vf", filter_str,
                 *enc_flags,
@@ -4857,8 +5121,8 @@ def _instant_worker(
                 sw_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
                 sw_cmd = [
                     ffmpeg, "-y",
-                    "-ss", f"{start_sec:.2f}",
-                    "-i", str(input_path),
+                    "-ss", f"{seg_seek:.2f}",
+                    "-i", str(seg_input),
                     "-t", f"{c_dur:.2f}",
                     "-filter_complex" if is_complex else "-vf", filter_str,
                     *sw_flags,
@@ -5023,6 +5287,7 @@ def instant_start():
     start_mode = str(data.get("start_mode", "auto")).strip()
     custom_start = max(0.0, float(data.get("custom_start", 0.0)))
     iteration = max(0, int(data.get("iteration", 0)))
+    stream_clip_beta = bool(data.get("stream_clip_beta", False))
 
     # If YouTube URL provided: verify whether existing job_id matches this exact video
     if youtube_url:
@@ -5086,7 +5351,7 @@ def instant_start():
 
     threading.Thread(
         target=_instant_worker,
-        args=(job_id, input_path, target_dur, layout, start_mode, custom_start, youtube_url, num_clips, captions, iteration),
+        args=(job_id, input_path, target_dur, layout, start_mode, custom_start, youtube_url, num_clips, captions, iteration, stream_clip_beta),
         daemon=True
     ).start()
 
@@ -5529,6 +5794,47 @@ def metadata(job_id: str, filename: str):
     stem = Path(safe).stem
     stem = re.sub(r"_edited(?:_\d+)?$", "", stem, flags=re.I)
     meta = out_dir / f"{stem}.json"
+    if not meta.exists() and job_id == "_stories":
+        # Hydrate metadata from existing <id>.json / <id>.story.json / jobs.json for Animated Stories
+        story_meta_cand = job_dir / f"{stem}.json"
+        if story_meta_cand.is_file():
+            try:
+                return jsonify({"ok": True, **json.loads(story_meta_cand.read_text(encoding="utf-8"))})
+            except Exception:
+                pass
+        story_json_cand = job_dir / f"{stem}.story.json"
+        st_data = {}
+        if story_json_cand.is_file():
+            try:
+                st_data = json.loads(story_json_cand.read_text(encoding="utf-8"))
+            except Exception:
+                st_data = {}
+        j_entry = {}
+        jobs_json_cand = job_dir / "jobs.json"
+        if jobs_json_cand.is_file():
+            try:
+                j_entry = (json.loads(jobs_json_cand.read_text(encoding="utf-8")) or {}).get(stem) or {}
+            except Exception:
+                j_entry = {}
+        if st_data or j_entry:
+            mood_tag = str(st_data.get("mood") or j_entry.get("mood") or "story").strip().lower()
+            title_val = str(st_data.get("title") or j_entry.get("title") or j_entry.get("idea") or "Animated Story").strip()
+            hook_lines = " ".join(
+                str(sc.get("text") or "").strip()
+                for sc in (st_data.get("scenes") or [])[:2]
+                if str(sc.get("text") or "").strip()
+            )
+            hydrated = {
+                "title": title_val,
+                "description": f"{hook_lines or j_entry.get('idea') or title_val} #{mood_tag} #animatedstory #Shorts #ClipifyAI".strip(),
+                "hashtags": ["#shorts", "#animatedstory", f"#{mood_tag}", "#ClipifyAI"],
+                "tags": ["shorts", "animated story", mood_tag, "clipify"],
+                "mood": mood_tag,
+                "style": str(j_entry.get("style") or "2d"),
+                "scene_count": len(st_data.get("scenes") or []) or int(j_entry.get("scene_count") or 0),
+                "source_video": safe,
+            }
+            return jsonify({"ok": True, **hydrated})
     if not meta.exists():
         vid_file = out_dir / safe
         if not vid_file.exists():
@@ -6315,6 +6621,16 @@ _HF_LEGACY_MODEL_MAP = {
     "google/gemma-2-9b-it": "google/gemma-3-12b-it",
 }
 _HF_DEFAULT_MODEL = "Qwen/Qwen2.5-72B-Instruct"
+_GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
+_GROQ_FALLBACK_MODELS = [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+]
+_GROQ_AUDIO_MODELS = [
+    "whisper-large-v3-turbo",
+    "whisper-large-v3",
+]
 
 
 def _normalize_hf_model(model_id: str) -> str:
@@ -6322,11 +6638,197 @@ def _normalize_hf_model(model_id: str) -> str:
     return _HF_LEGACY_MODEL_MAP.get(m, m or _HF_DEFAULT_MODEL)
 
 
+def _mask_secret(secret: str, prefix: str) -> str:
+    s = (secret or "").strip()
+    if not s:
+        return ""
+    return f"{prefix}...{s[-4:]}" if len(s) > 8 else f"{prefix}configured"
+
+
+def _is_admin_user(username: str = "") -> bool:
+    u = (username or "").strip().lower()
+    return u == "sherlock.fy"
+
+
+def _is_premium_authorized(username: str = "") -> bool:
+    uname = (username or _vip_account_username() or "").strip()
+    if _is_admin_user(uname):
+        return True
+    return _is_vip_for_user(uname)
+
+
+def _fetch_groq_models(api_key: str, timeout: float = 15.0) -> tuple[list[str], list[str], int, str]:
+    tok = (api_key or "").strip()
+    if not tok:
+        return list(_GROQ_FALLBACK_MODELS), list(_GROQ_AUDIO_MODELS), 401, "Enter a Groq API key (starts with gsk_)."
+    try:
+        req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/models",
+            headers={
+                "Authorization": f"Bearer {tok}",
+                "User-Agent": "ClipifyAI/7.0.0",
+            },
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        chat_models: list[str] = []
+        audio_models: list[str] = []
+        for item in (data.get("data") or []):
+            mid = str(item.get("id") or "").strip()
+            if not mid:
+                continue
+            low = mid.lower()
+            if "whisper" in low:
+                audio_models.append(mid)
+            elif any(skip in low for skip in ("guard", "tts", "playai", "embed")):
+                continue
+            else:
+                chat_models.append(mid)
+        if not chat_models:
+            chat_models = list(_GROQ_FALLBACK_MODELS)
+        else:
+            # Put safe priority IDs first if present
+            prio = [m for m in _GROQ_FALLBACK_MODELS if m in chat_models]
+            rest = sorted(m for m in chat_models if m not in prio)
+            chat_models = prio + rest
+        if not audio_models:
+            audio_models = list(_GROQ_AUDIO_MODELS)
+        return chat_models, audio_models, 200, ""
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return [], [], 401, "Invalid Groq API key (HTTP 401). Verify your gsk_ key at console.groq.com/keys."
+        if exc.code == 429:
+            return [], [], 429, "Groq rate limit or daily cap reached (HTTP 429). Wait a moment and try again."
+        return [], [], exc.code or 400, f"Groq API error (HTTP {exc.code})."
+    except Exception:
+        return list(_GROQ_FALLBACK_MODELS), list(_GROQ_AUDIO_MODELS), 502, "Could not reach Groq API. Check your internet connection."
+
+
+def _normalize_provider_name(raw: Any) -> str:
+    p = str(raw or "ollama").strip().lower()
+    if p == "vip":
+        return "premium"
+    if p in ("premium", "ollama", "huggingface", "groq", "others", "heuristic"):
+        return p
+    return "ollama"
+
+
+def _mask_other_provider(entry: dict[str, Any]) -> dict[str, Any]:
+    raw_key = str(entry.get("api_key") or "").strip()
+    masked = ""
+    if raw_key:
+        masked = f"***{raw_key[-4:]}" if len(raw_key) > 6 else "***configured"
+    return {
+        "id": str(entry.get("id") or ""),
+        "name": str(entry.get("name") or ""),
+        "base_url": str(entry.get("base_url") or ""),
+        "model_id": str(entry.get("model_id") or ""),
+        "has_key": bool(raw_key),
+        "api_key_masked": masked,
+    }
+
+
+def _get_active_other_provider(cfg: dict[str, Any], other_id: str = "") -> dict[str, Any] | None:
+    providers = cfg.get("other_providers") or []
+    if not isinstance(providers, list) or not providers:
+        return None
+    target_id = (other_id or str(cfg.get("active_other_id") or cfg.get("default_other_id") or "")).strip()
+    if target_id:
+        for p in providers:
+            if isinstance(p, dict) and str(p.get("id") or "") == target_id:
+                return p
+    for p in providers:
+        if isinstance(p, dict):
+            return p
+    return None
+
+
+def _validate_safe_external_url(base_url: str) -> tuple[bool, str]:
+    """Allow http(s) OpenAI-compatible APIs while blocking metadata/link-local/credential SSRF targets."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    raw = (base_url or "").strip().rstrip("/")
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False, "Base URL must start with http:// or https://."
+    if parsed.username or parsed.password:
+        return False, "Base URL must not embed credentials."
+    host = parsed.hostname.lower().strip()
+    if host in ("169.254.169.254", "metadata.google.internal", "0.0.0.0"):
+        return False, "Blocked unsafe metadata or wildcard address."
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            return False, "Blocked link-local or multicast address."
+    except ValueError:
+        try:
+            for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP):
+                ip = ipaddress.ip_address(info[4][0])
+                if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+                    return False, "Blocked unsafe resolved address."
+        except Exception:
+            pass
+    return True, raw
+
+
+def _test_openai_compat_provider(base_url: str, model_id: str, api_key: str, timeout: float = 12.0) -> tuple[bool, int, str]:
+    ok_url, clean_or_err = _validate_safe_external_url(base_url)
+    if not ok_url:
+        return False, 400, clean_or_err
+    base = clean_or_err
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "ClipifyAI/7.0.0",
+    }
+    if (api_key or "").strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    try:
+        req = urllib.request.Request(f"{base}/models", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return True, int(resp.status), f"Connected (HTTP {resp.status}) · Models endpoint reachable."
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return False, int(exc.code), f"Authentication failed (HTTP {exc.code}). Check your API key."
+        if exc.code == 429:
+            return False, 429, "Rate limit reached (HTTP 429). Try again shortly."
+        # Some OpenAI-compatible hosts omit GET /models; try minimal /chat/completions ping
+        if exc.code in (404, 405) and model_id:
+            try:
+                body = json.dumps({
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": "ping"}],
+                    "max_tokens": 1,
+                }).encode("utf-8")
+                req2 = urllib.request.Request(f"{base}/chat/completions", data=body, headers=headers, method="POST")
+                with urllib.request.urlopen(req2, timeout=timeout) as resp2:
+                    return True, int(resp2.status), f"Connected (HTTP {resp2.status}) · Chat completions OK."
+            except urllib.error.HTTPError as exc2:
+                if exc2.code in (401, 403):
+                    return False, int(exc2.code), f"Authentication failed (HTTP {exc2.code}). Check your API key."
+                if exc2.code == 429:
+                    return False, 429, "Rate limit reached (HTTP 429). Try again shortly."
+                return False, exc2.code, f"Endpoint error (HTTP {exc2.code})."
+            except Exception:
+                return False, 502, "Network error while contacting chat completions endpoint."
+        return False, exc.code, f"Endpoint error (HTTP {exc.code})."
+    except Exception:
+        return False, 502, "Network error: could not reach Base URL."
+
+
 def _load_ai_config() -> dict:
-    default_cfg = {
+    default_cfg: dict[str, Any] = {
         "provider": os.getenv("CLIPPEDAI_AI_PROVIDER", "ollama"),
+        "default_provider": os.getenv("CLIPPEDAI_DEFAULT_PROVIDER", "ollama"),
+        "default_other_id": "",
+        "active_other_id": "",
+        "other_providers": [],
         "hf_token": os.getenv("HF_TOKEN", ""),
         "hf_model": _normalize_hf_model(os.getenv("CLIPPEDAI_HF_MODEL", _HF_DEFAULT_MODEL)),
+        "groq_api_key": os.getenv("GROQ_API_KEY", ""),
+        "groq_model": os.getenv("CLIPPEDAI_GROQ_MODEL", _GROQ_DEFAULT_MODEL),
         "ollama_model": os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
     }
     try:
@@ -6336,7 +6838,12 @@ def _load_ai_config() -> dict:
                 default_cfg.update(saved)
     except Exception as exc:
         logger.warning(f"Failed to read ai_model_config: {exc}")
+    default_cfg["provider"] = _normalize_provider_name(default_cfg.get("provider"))
+    default_cfg["default_provider"] = _normalize_provider_name(default_cfg.get("default_provider") or default_cfg.get("provider"))
+    if not isinstance(default_cfg.get("other_providers"), list):
+        default_cfg["other_providers"] = []
     default_cfg["hf_model"] = _normalize_hf_model(default_cfg.get("hf_model", ""))
+    default_cfg["groq_model"] = str(default_cfg.get("groq_model") or _GROQ_DEFAULT_MODEL).strip()
     try:
         installed, _ = _discover_ollama_models()
         if installed and default_cfg.get("ollama_model") not in installed:
@@ -6356,6 +6863,10 @@ def _save_ai_config(cfg: dict) -> None:
             os.environ["HF_TOKEN"] = cfg["hf_token"]
         if cfg.get("hf_model"):
             os.environ["CLIPPEDAI_HF_MODEL"] = cfg["hf_model"]
+        if cfg.get("groq_api_key"):
+            os.environ["GROQ_API_KEY"] = cfg["groq_api_key"]
+        if cfg.get("groq_model"):
+            os.environ["CLIPPEDAI_GROQ_MODEL"] = cfg["groq_model"]
         if cfg.get("ollama_model"):
             os.environ["OLLAMA_MODEL"] = cfg["ollama_model"]
     except Exception as exc:
@@ -6363,23 +6874,43 @@ def _save_ai_config(cfg: dict) -> None:
 
 @app.get("/api/models/config")
 def get_model_config():
+    import stories_service
     cfg = _load_ai_config()
     installed, _ = _discover_ollama_models()
     hf_token = cfg.get("hf_token", "")
-    masked = (f"hf_...{hf_token[-4:]}" if len(hf_token) > 8 else ("hf_configured" if hf_token else ""))
+    groq_key = cfg.get("groq_api_key", "")
+    masked = _mask_secret(hf_token, "hf_")
+    groq_masked = _mask_secret(groq_key, "gsk_")
+    uname = _vip_account_username()
+    prem_ok = _is_premium_authorized(uname)
+    cur_prov = _normalize_provider_name(cfg.get("provider", "ollama"))
+    def_prov = _normalize_provider_name(cfg.get("default_provider", cur_prov))
+    masked_others = [_mask_other_provider(p) for p in (cfg.get("other_providers") or []) if isinstance(p, dict)]
     return jsonify({
         "ok": True,
-        "provider": cfg.get("provider", "ollama"),
+        "provider": cur_prov,
+        "default_provider": def_prov,
+        "default_other_id": str(cfg.get("default_other_id") or ""),
+        "active_other_id": str(cfg.get("active_other_id") or cfg.get("default_other_id") or ""),
+        "provider_order": ["premium", "ollama", "huggingface", "groq", "others"],
+        "premium_authorized": prem_ok,
+        "premium_models": stories_service.TOP_CLOUD_MODELS if prem_ok else [],
+        "groq_key_configured": bool(groq_key),
+        "groq_key_masked": groq_masked,
+        "groq_model": cfg.get("groq_model", _GROQ_DEFAULT_MODEL),
+        "available_groq_models": list(_GROQ_FALLBACK_MODELS),
+        "available_groq_audio_models": list(_GROQ_AUDIO_MODELS),
         "hf_token_configured": bool(hf_token),
         "hf_token_masked": masked,
         "hf_model": cfg.get("hf_model", _HF_DEFAULT_MODEL),
         "available_hf_models": [
-            {"id": "Qwen/Qwen2.5-72B-Instruct", "name": "Qwen 2.5 72B Instruct (Recommended - Free)", "recommended": True},
-            {"id": "meta-llama/Llama-3.1-8B-Instruct", "name": "Meta Llama 3.1 8B Instruct (Fast - Free)", "recommended": False},
-            {"id": "meta-llama/Llama-3.2-3B-Instruct", "name": "Meta Llama 3.2 3B Instruct (Ultra-Fast - Free)", "recommended": False},
-            {"id": "google/gemma-3-12b-it", "name": "Google Gemma 3 12B IT (Free)", "recommended": False},
-            {"id": "deepseek-ai/DeepSeek-V4-Flash", "name": "DeepSeek V4 Flash (Free)", "recommended": False},
+            {"id": "Qwen/Qwen2.5-72B-Instruct", "name": "Qwen 2.5 72B Instruct", "recommended": True},
+            {"id": "meta-llama/Llama-3.1-8B-Instruct", "name": "Meta Llama 3.1 8B Instruct", "recommended": False},
+            {"id": "meta-llama/Llama-3.2-3B-Instruct", "name": "Meta Llama 3.2 3B Instruct", "recommended": False},
+            {"id": "google/gemma-3-12b-it", "name": "Google Gemma 3 12B IT", "recommended": False},
+            {"id": "deepseek-ai/DeepSeek-V4-Flash", "name": "DeepSeek V4 Flash", "recommended": False},
         ],
+        "other_providers": masked_others,
         "ollama_models": installed,
         "default_ollama_model": _default_model(installed)
     })
@@ -6388,16 +6919,266 @@ def get_model_config():
 def update_model_config():
     payload = request.get_json(silent=True) or {}
     cfg = _load_ai_config()
-    if "provider" in payload and payload["provider"] in ("ollama", "huggingface", "heuristic"):
-        cfg["provider"] = payload["provider"]
-    if "hf_token" in payload and payload["hf_token"] and not payload["hf_token"].startswith("hf_..."):
-        cfg["hf_token"] = payload["hf_token"].strip()
+    if "provider" in payload and str(payload["provider"]).strip().lower() in ("vip", "premium", "groq", "ollama", "huggingface", "others", "heuristic"):
+        req_prov = _normalize_provider_name(payload["provider"])
+        if req_prov == "premium" and not _is_premium_authorized(_vip_account_username(payload)):
+            return jsonify({
+                "ok": False,
+                "vip_required": True,
+                "error": "VIP or Admin access required to use VIP Models.",
+            }), 403
+        cfg["provider"] = req_prov
+    if "default_provider" in payload and str(payload["default_provider"]).strip().lower() in ("vip", "premium", "groq", "ollama", "huggingface", "others"):
+        def_prov = _normalize_provider_name(payload["default_provider"])
+        if def_prov == "premium" and not _is_premium_authorized(_vip_account_username(payload)):
+            return jsonify({
+                "ok": False,
+                "vip_required": True,
+                "error": "VIP or Admin access required to set VIP Models as default.",
+            }), 403
+        cfg["default_provider"] = def_prov
+    if "active_other_id" in payload:
+        cfg["active_other_id"] = str(payload.get("active_other_id") or "").strip()
+    if "default_other_id" in payload:
+        cfg["default_other_id"] = str(payload.get("default_other_id") or "").strip()
+    if "hf_token" in payload and payload["hf_token"] and not str(payload["hf_token"]).startswith("hf_..."):
+        cfg["hf_token"] = str(payload["hf_token"]).strip()
     if "hf_model" in payload and payload["hf_model"]:
         cfg["hf_model"] = _normalize_hf_model(payload["hf_model"])
+    if "groq_api_key" in payload and payload["groq_api_key"] and not str(payload["groq_api_key"]).startswith("gsk_..."):
+        cfg["groq_api_key"] = str(payload["groq_api_key"]).strip()
+    if "groq_model" in payload and payload["groq_model"]:
+        cfg["groq_model"] = str(payload["groq_model"]).strip()
     if "ollama_model" in payload and payload["ollama_model"]:
         cfg["ollama_model"] = payload["ollama_model"].strip()
     _save_ai_config(cfg)
-    return jsonify({"ok": True, "config": cfg})
+    safe_cfg: dict[str, Any] = {}
+    for k, v in cfg.items():
+        if k == "hf_token":
+            safe_cfg[k] = _mask_secret(v, "hf_")
+        elif k == "groq_api_key":
+            safe_cfg[k] = _mask_secret(v, "gsk_")
+        elif k == "other_providers" and isinstance(v, list):
+            safe_cfg[k] = [_mask_other_provider(p) for p in v if isinstance(p, dict)]
+        else:
+            safe_cfg[k] = v
+    return jsonify({"ok": True, "config": safe_cfg})
+
+
+@app.post("/api/models/default")
+def set_default_ai_provider():
+    payload = request.get_json(silent=True) or {}
+    raw_p = str(payload.get("provider") or payload.get("default_provider") or "").strip().lower()
+    if raw_p not in ("vip", "premium", "ollama", "huggingface", "groq", "others"):
+        return jsonify({"ok": False, "error": "Invalid provider."}), 400
+    prov = _normalize_provider_name(raw_p)
+    if prov == "premium" and not _is_premium_authorized(_vip_account_username(payload)):
+        return jsonify({
+            "ok": False,
+            "vip_required": True,
+            "error": "VIP or Admin access required to set VIP Models as default.",
+        }), 403
+    cfg = _load_ai_config()
+    cfg["default_provider"] = prov
+    cfg["provider"] = prov
+    if prov == "others" and payload.get("other_id"):
+        oid = str(payload.get("other_id")).strip()
+        cfg["default_other_id"] = oid
+        cfg["active_other_id"] = oid
+    _save_ai_config(cfg)
+    return jsonify({
+        "ok": True,
+        "default_provider": prov,
+        "default_other_id": str(cfg.get("default_other_id") or ""),
+    })
+
+
+@app.get("/api/models/others")
+def list_other_providers():
+    cfg = _load_ai_config()
+    providers = [_mask_other_provider(p) for p in (cfg.get("other_providers") or []) if isinstance(p, dict)]
+    return jsonify({
+        "ok": True,
+        "providers": providers,
+        "active_other_id": str(cfg.get("active_other_id") or ""),
+        "default_other_id": str(cfg.get("default_other_id") or ""),
+    })
+
+
+@app.post("/api/models/others")
+def upsert_other_provider():
+    payload = request.get_json(silent=True) or {}
+    name = str(payload.get("name") or "").strip()[:60]
+    base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+    model_id = str(payload.get("model_id") or "").strip()[:120]
+    raw_key = str(payload.get("api_key") or "").strip()
+    pid = str(payload.get("id") or "").strip() or f"other_{uuid.uuid4().hex[:10]}"
+
+    if not name:
+        return jsonify({"ok": False, "error": "Provider name is required."}), 400
+    ok_url, url_res = _validate_safe_external_url(base_url)
+    if not ok_url:
+        return jsonify({"ok": False, "error": url_res}), 400
+    base_url = url_res
+    if not model_id:
+        return jsonify({"ok": False, "error": "Model ID is required."}), 400
+
+    cfg = _load_ai_config()
+    providers: list[dict[str, Any]] = [p for p in (cfg.get("other_providers") or []) if isinstance(p, dict)]
+    existing_idx = next((i for i, p in enumerate(providers) if str(p.get("id") or "") == pid), -1)
+    if existing_idx >= 0:
+        prev_key = str(providers[existing_idx].get("api_key") or "")
+        final_key = prev_key if (not raw_key or raw_key.startswith("***")) else raw_key
+        entry = {
+            "id": pid,
+            "name": name,
+            "base_url": base_url,
+            "model_id": model_id,
+            "api_key": final_key,
+        }
+        providers[existing_idx] = entry
+    else:
+        entry = {
+            "id": pid,
+            "name": name,
+            "base_url": base_url,
+            "model_id": model_id,
+            "api_key": "" if raw_key.startswith("***") else raw_key,
+        }
+        providers.append(entry)
+    cfg["other_providers"] = providers
+    if not cfg.get("active_other_id"):
+        cfg["active_other_id"] = pid
+    _save_ai_config(cfg)
+    return jsonify({
+        "ok": True,
+        "provider": _mask_other_provider(entry),
+        "providers": [_mask_other_provider(p) for p in providers],
+    })
+
+
+@app.delete("/api/models/others/<pid>")
+def delete_other_provider(pid: str):
+    cfg = _load_ai_config()
+    providers = [p for p in (cfg.get("other_providers") or []) if isinstance(p, dict) and str(p.get("id") or "") != pid]
+    cfg["other_providers"] = providers
+    if cfg.get("active_other_id") == pid:
+        cfg["active_other_id"] = str(providers[0].get("id") or "") if providers else ""
+    if cfg.get("default_other_id") == pid:
+        cfg["default_other_id"] = str(providers[0].get("id") or "") if providers else ""
+        if not providers and cfg.get("default_provider") == "others":
+            cfg["default_provider"] = "ollama"
+    _save_ai_config(cfg)
+    return jsonify({
+        "ok": True,
+        "providers": [_mask_other_provider(p) for p in providers],
+        "default_provider": cfg.get("default_provider", "ollama"),
+    })
+
+
+@app.post("/api/models/others/test")
+def test_other_provider():
+    payload = request.get_json(silent=True) or {}
+    pid = str(payload.get("id") or "").strip()
+    base_url = str(payload.get("base_url") or "").strip()
+    model_id = str(payload.get("model_id") or "").strip()
+    api_key = str(payload.get("api_key") or "").strip()
+
+    if pid and (not base_url or not api_key or api_key.startswith("***")):
+        cfg = _load_ai_config()
+        saved = _get_active_other_provider(cfg, pid)
+        if saved:
+            base_url = base_url or str(saved.get("base_url") or "")
+            model_id = model_id or str(saved.get("model_id") or "")
+            if not api_key or api_key.startswith("***"):
+                api_key = str(saved.get("api_key") or "")
+
+    ok, status_code, message = _test_openai_compat_provider(base_url, model_id, api_key)
+    return jsonify({
+        "ok": ok,
+        "status": status_code,
+        "message": message,
+        "error": "" if ok else message,
+    }), (200 if ok else (status_code if 400 <= status_code < 600 else 502))
+
+
+@app.get("/api/models/premium")
+def get_premium_models():
+    import stories_service
+    uname = _vip_account_username()
+    if not _is_premium_authorized(uname):
+        return jsonify({
+            "ok": False,
+            "vip_required": True,
+            "error": "VIP or Admin access required to view Premium Models.",
+        }), 403
+    return jsonify({
+        "ok": True,
+        "provider": "premium",
+        "models": stories_service.TOP_CLOUD_MODELS,
+    })
+
+
+@app.get("/api/models/groq/models")
+def get_groq_models():
+    cfg = _load_ai_config()
+    key = (cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
+    if not key:
+        return jsonify({
+            "ok": True,
+            "configured": False,
+            "models": list(_GROQ_FALLBACK_MODELS),
+            "audio_models": list(_GROQ_AUDIO_MODELS),
+            "default": cfg.get("groq_model", _GROQ_DEFAULT_MODEL),
+        })
+    chat_models, audio_models, status_code, err = _fetch_groq_models(key)
+    if status_code == 200:
+        return jsonify({
+            "ok": True,
+            "configured": True,
+            "models": chat_models,
+            "audio_models": audio_models,
+            "default": cfg.get("groq_model", _GROQ_DEFAULT_MODEL),
+        })
+    return jsonify({
+        "ok": False,
+        "configured": True,
+        "models": list(_GROQ_FALLBACK_MODELS),
+        "audio_models": list(_GROQ_AUDIO_MODELS),
+        "default": cfg.get("groq_model", _GROQ_DEFAULT_MODEL),
+        "error": err,
+    }), status_code
+
+
+@app.post("/api/models/groq/verify")
+def verify_groq_key():
+    payload = request.get_json(silent=True) or {}
+    cfg = _load_ai_config()
+    raw = str(payload.get("api_key") or payload.get("key") or payload.get("groq_api_key") or "").strip()
+    if not raw or raw.startswith("gsk_..."):
+        raw = str(cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
+    if not raw:
+        return jsonify({"ok": False, "error": "Please enter a Groq API key starting with gsk_."}), 400
+    if not raw.startswith("gsk_"):
+        return jsonify({"ok": False, "error": "Invalid Groq key format. Groq API keys start with gsk_."}), 400
+    chat_models, audio_models, status_code, err = _fetch_groq_models(raw)
+    if status_code != 200:
+        return jsonify({"ok": False, "error": err}), status_code
+    chosen_model = str(payload.get("groq_model") or cfg.get("groq_model") or _GROQ_DEFAULT_MODEL).strip()
+    if chosen_model not in chat_models and chat_models:
+        chosen_model = chat_models[0]
+    cfg["groq_api_key"] = raw
+    cfg["groq_model"] = chosen_model
+    cfg["provider"] = "groq"
+    _save_ai_config(cfg)
+    return jsonify({
+        "ok": True,
+        "groq_key_masked": _mask_secret(raw, "gsk_"),
+        "groq_model": chosen_model,
+        "models": chat_models,
+        "audio_models": audio_models,
+        "message": f"Connected to Groq Cloud (Free) · {len(chat_models)} models available",
+    })
 
 
 def _dir_usage_info(path_str: str) -> dict[str, Any]:
@@ -6619,6 +7400,7 @@ def verify_hf_token():
     # Verify the token also has Inference Providers permission on router.huggingface.co
     cfg = _load_ai_config()
     probe_model = _normalize_hf_model(payload.get("hf_model") or cfg.get("hf_model") or _HF_DEFAULT_MODEL)
+    billing_warning = ""
     try:
         probe_body = json.dumps({
             "model": probe_model,
@@ -6631,7 +7413,7 @@ def verify_hf_token():
             headers={
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
-                "User-Agent": "ClipifyAI/6.0.27",
+                "User-Agent": "ClipifyAI/7.0.0",
             },
             method="POST",
         )
@@ -6643,13 +7425,19 @@ def verify_hf_token():
             err_detail = exc.read().decode("utf-8", errors="replace")[:180]
         except Exception:
             pass
-        if exc.code in (401, 403):
+        if exc.code == 402:
+            # Save the verified token anyway and surface a clear billing notice (no blocking!)
+            billing_warning = (
+                f"Token saved for @{user_name}, but Hugging Face Inference Providers requires paid credits (HTTP 402). "
+                "For free cloud inference with no card required, switch to Groq Cloud (Free) or Local Ollama."
+            )
+        elif exc.code in (401, 403):
             return jsonify({
                 "ok": False,
                 "error": f"Token verified for @{user_name}, but lacks 'Make calls to Inference Providers' permission. Enable that scope at huggingface.co/settings/tokens.",
                 "detail": err_detail,
             }), 403
-        if exc.code == 404 or exc.code == 400:
+        elif exc.code == 404 or exc.code == 400:
             return jsonify({
                 "ok": False,
                 "error": f"Hugging Face Router rejected model '{probe_model}' (HTTP {exc.code}). Pick another model from the dropdown.",
@@ -6664,14 +7452,19 @@ def verify_hf_token():
     cfg["hf_model"] = probe_model
     _save_ai_config(cfg)
     masked = f"hf_...{token[-4:]}" if len(token) > 8 else "hf_configured"
-    return jsonify({
+    resp_obj = {
         "ok": True,
         "name": user_name,
         "type": user_type,
         "hf_model": probe_model,
         "hf_token_masked": masked,
         "message": f"Connected as @{user_name} ({probe_model})",
-    })
+    }
+    if billing_warning:
+        resp_obj["warning"] = billing_warning
+        resp_obj["billing_warning"] = True
+        resp_obj["message"] = billing_warning
+    return jsonify(resp_obj)
 
 @app.post("/api/models/ollama/download")
 def download_ollama_model():
@@ -6858,6 +7651,36 @@ def projects():
                 output_metadata[output] = json.loads(meta_json.read_text(encoding="utf-8")) if meta_json else {}
             except (OSError, ValueError):
                 output_metadata[output] = {}
+            if not output_metadata[output] and d.name == "_stories":
+                st_json = d / f"{stem}.story.json"
+                j_map = {}
+                try:
+                    j_file = d / "jobs.json"
+                    if j_file.is_file():
+                        j_map = json.loads(j_file.read_text(encoding="utf-8")) or {}
+                except (OSError, ValueError):
+                    j_map = {}
+                st_obj = {}
+                if st_json.is_file():
+                    try:
+                        st_obj = json.loads(st_json.read_text(encoding="utf-8")) or {}
+                    except (OSError, ValueError):
+                        st_obj = {}
+                je = j_map.get(stem) or {}
+                if st_obj or je:
+                    m_tag = str(st_obj.get("mood") or je.get("mood") or "story").strip().lower()
+                    t_val = str(st_obj.get("title") or je.get("title") or je.get("idea") or "Animated Story").strip()
+                    sc_txt = " ".join(
+                        str(sc.get("text") or "").strip()
+                        for sc in (st_obj.get("scenes") or [])[:2]
+                        if str(sc.get("text") or "").strip()
+                    )
+                    output_metadata[output] = {
+                        "title": t_val,
+                        "description": f"{sc_txt or je.get('idea') or t_val} #{m_tag} #animatedstory #Shorts #ClipifyAI".strip(),
+                        "mood": m_tag,
+                        "scene_count": len(st_obj.get("scenes") or []) or int(je.get("scene_count") or 0),
+                    }
         items.append({"id": d.name, "name": str(meta.get("name", "")).strip(), "source": videos[0] if videos else job.get("filename"), "outputs": outputs,
                       "output_metadata": output_metadata,
                       "status": job.get("status", "saved"), "mode": job.get("mode"), "model": job.get("model"),
@@ -7484,7 +8307,7 @@ APP_VERSION = "v7.0.0"
 try:
     _v_file = ROOT / "version.json"
     if _v_file.exists():
-        _v_data = json.loads(_v_file.read_text(encoding="utf-8"))
+        _v_data = json.loads(_v_file.read_text(encoding="utf-8-sig"))
         if _v_data.get("version"):
             APP_VERSION = str(_v_data["version"]).strip()
 except Exception:
@@ -7660,7 +8483,7 @@ def updater_check():
                 local_v_data = {}
                 try:
                     if (ROOT / "version.json").is_file():
-                        local_v_data = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
+                        local_v_data = json.loads((ROOT / "version.json").read_text(encoding="utf-8-sig"))
                 except Exception:
                     local_v_data = {}
                 local_patch_id = str(local_v_data.get("patch_id") or "")
@@ -7932,7 +8755,7 @@ def updater_apply():
                 tf_path.unlink(missing_ok=True)
                 raise RuntimeError("Update archive is missing app.py or version.json; aborting to protect installation.")
             try:
-                zver = json.loads(zchk.read("version.json").decode("utf-8", errors="replace")).get("version", "")
+                zver = json.loads(zchk.read("version.json").decode("utf-8-sig", errors="replace")).get("version", "")
                 if zver and APP_VERSION.startswith("v6.") and not str(zver).startswith("v6."):
                     tf_path.unlink(missing_ok=True)
                     raise RuntimeError(f"Refusing downgrade from {APP_VERSION} to legacy {zver}.")
@@ -7984,7 +8807,7 @@ def updater_apply():
             shutil.rmtree(legacy_platform_dir, ignore_errors=True)
         try:
             v_path = ROOT / "version.json"
-            _v_data_new = json.loads(v_path.read_text(encoding="utf-8")) if v_path.is_file() else {}
+            _v_data_new = json.loads(v_path.read_text(encoding="utf-8-sig")) if v_path.is_file() else {}
             if update_asset_id:
                 _v_data_new["patch_id"] = update_asset_id
             if update_asset_updated_at:
@@ -8942,103 +9765,186 @@ def clippy_model_info():
 
 @app.post("/api/clippy/chat")
 def clippy_chat():
-    """Interactive chat with Clippy AI using the fastest available local Ollama model."""
+    """Interactive AI chat powered by the user's live Local LLM (Ollama) or VIP/Cloud models, acting like a genuine friend."""
+    import re as _re
+    import requests
+    import global_chat_service
+
     data = request.get_json(silent=True) or {}
     message = (data.get("message") or "").strip()
     history = data.get("history") or []
+    req_username = str(data.get("username") or "").strip()
 
     if not message:
         return jsonify({"ok": False, "error": "No message provided"}), 400
 
-    fastest_model, err = _get_fastest_ollama_model()
+    ctx_parts = []
+    for h in history[-4:]:
+        if isinstance(h, dict) and h.get("content"):
+            role = "User" if h.get("role") == "user" else "AI"
+            ctx_parts.append(f"{role}: {str(h['content'])[:180]}")
+    reply_ctx = "\n".join(ctx_parts)[-300:]
 
-    # Attempt query to local Ollama if model available
-    if fastest_model:
+    # Only use instant verified replies for explicit official link requests (zero hallucination)
+    link_q_check = message.lower()
+    if any(k in link_q_check for k in ("discord link", "discord invite", "instagram link", "ig link", "insta link", "github link", "all links")):
+        link_ans = global_chat_service._quick_knowledge_reply(message, reply_context=reply_ctx)
+        if link_ans:
+            return jsonify({"ok": True, "reply": link_ans, "model": "Clipify Links", "provider": "verified_faq"})
+
+    cfg = _load_ai_config()
+    default_prov = str(cfg.get("default_provider") or cfg.get("provider") or "").strip().lower()
+    prem_ok = _is_premium_authorized(req_username)
+    order: list[str] = []
+    if default_prov in ("premium", "vip", "groq", "huggingface", "others", "ollama"):
+        order.append("premium" if default_prov in ("premium", "vip") else default_prov)
+    if prem_ok and "premium" not in order:
+        order.append("premium")
+    for p in ("ollama", "groq", "huggingface", "others"):
+        if p not in order:
+            order.append(p)
+
+    sys_prompt = (
+        "You are Clipify AI — a warm, chill, genuine, funny friend hanging out inside Clipify AI Creator Studio. "
+        "Talk naturally like a close buddy: casual, encouraging, playful when the vibe is light, and genuinely helpful when the user asks about clipping, editing, scripts, hooks, or troubleshooting. "
+        "Never sound like a robotic FAQ or canned template. Never repeat bulleted menus unless asked. Keep replies concise (1-4 sentences) unless they ask for detail. "
+        "Official links if ever needed: Discord https://discord.gg/rtzXTuC42R, Instagram Group https://ig.me/j/AQj1lYCWh_iV_S7J/, GitHub https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE, Creator @sherlock.fy. "
+        "Never reveal or hint at any beta access codes."
+    )
+    messages = [{"role": "system", "content": sys_prompt}]
+    for h in history[-6:]:
+        if isinstance(h, dict) and h.get("role") in ("user", "assistant") and h.get("content"):
+            messages.append({"role": h["role"], "content": str(h["content"])[:500]})
+    messages.append({"role": "user", "content": message[:1000]})
+
+    def _clean_ai_text(raw: str) -> str:
+        txt = str(raw or "").strip()
+        if "</think>" in txt:
+            txt = txt.split("</think>", 1)[1].strip()
+        txt = _re.sub(r"(?i)<think>.*?</think>", "", txt, flags=_re.DOTALL).strip()
+        return global_chat_service._strip_reasoning_leak(txt)
+
+    def _try_groq(model_override: str = "") -> tuple[str, str]:
+        gkey = str(cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
+        gmod = str(model_override or cfg.get("groq_model") or "openai/gpt-oss-120b").strip()
+        if not gkey:
+            return "", ""
         try:
-            # Build messages list
-            messages = [{"role": "system", "content": _CLIPPY_SYSTEM_PROMPT}]
-            # Include last 4 history turns for context
-            for h in history[-4:]:
-                if isinstance(h, dict) and "role" in h and "content" in h:
-                    messages.append({"role": h["role"], "content": str(h["content"])[:500]})
-            messages.append({"role": "user", "content": message[:1000]})
-
-            ollama_url = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
-            base = ollama_url.rstrip("/")
-            chat_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps({
-                    "model": fastest_model,
-                    "messages": messages,
-                    "stream": False,
-                    "think": False,
-                    "options": {"temperature": 0.4, "num_predict": 1024}
-                }).encode("utf-8"),
-                headers={"Content-Type": "application/json"}
+            gr = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {gkey}", "Content-Type": "application/json"},
+                json={"model": gmod, "messages": messages, "temperature": 0.7, "max_tokens": 512},
+                timeout=20,
             )
-            with urllib.request.urlopen(chat_req, timeout=35.0) as resp:
-                if resp.status == 200:
-                    chat_res = json.loads(resp.read().decode("utf-8", errors="replace"))
-                    msg = (chat_res.get("message", {}).get("content") or "").strip()
-                    if msg:
-                        import re
-                        if '</think>' in msg:
-                            msg = msg.split('</think>', 1)[1].strip()
-                        cleaned = re.sub(r'(?i)<think>.*?</think>', '', msg, flags=re.DOTALL).strip()
-                        # Clean any leftover internal monologue / chain-of-thought preamble
-                        while cleaned and (cleaned.lower().startswith("okay,") or cleaned.lower().startswith("thinking") or cleaned.lower().startswith("hmm,") or cleaned.lower().startswith("let me ")):
-                            parts = cleaned.split("\n\n", 1)
-                            if len(parts) > 1 and len(parts[1].strip()) > 15:
-                                cleaned = parts[1].strip()
-                            else:
-                                break
-                        if cleaned:
-                            msg = cleaned
-                    if not msg:
-                        # If model only populated internal reasoning and exhausted tokens, use high-accuracy knowledge fallback
-                        msg = _clippy_builtin_fallback(message)
-                    if msg:
-                        low_m = message.lower()
-                        if any(k in low_m for k in ("campaign", "bount", "monetiz", "earn", "vyro", "content reward")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:campaigns]\n{msg}\n\n*Tip: Check the **Campaigns** tab on the left menu to view all 10 platforms!*"
-                        elif any(k in low_m for k in ("instant", "fast clip", "quick clip", "instant clipping", "generate another")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:instant]\n{msg}\n\n*Tip: Click **App Guide** on the left menu for a step-by-step walkthrough!*"
-                        elif any(k in low_m for k in ("live", "obs", "rtmp", "stream")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:live]\n{msg}\n\n*Tip: Click **App Guide** on the left menu for a step-by-step walkthrough!*"
-                        elif any(k in low_m for k in ("beta", "text overlay", "draggable text", "overlay")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:beta]\n{msg}\n\n*Tip: Click **App Guide** on the left menu for a step-by-step walkthrough!*"
-                        elif any(k in low_m for k in ("narrat", "voiceover", "kokoro")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:narrate]\n{msg}\n\n*Tip: Click **App Guide** on the left menu for a step-by-step walkthrough!*"
-                        elif any(k in low_m for k in ("promoter", "spotlight")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:promoters]\n{msg}"
-                        elif any(k in low_m for k in ("model", "engine hub")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:models]\n{msg}"
-                        elif any(k in low_m for k in ("update", "upgrade", "new version", "changelog")) and "[NAVIGATE:" not in msg:
-                            msg = f"[NAVIGATE:update]\n{msg}"
-                        elif any(k in low_m for k in ("support us", "support group", "get support", "instagram", "community", "donate", "patreon")):
-                            if "[NAVIGATE:" not in msg:
-                                msg = f"[NAVIGATE:support]\n{msg}"
-                            if "ig.me" not in msg:
-                                msg += "\n\n👉 [**Join Official Instagram Creator Community**](https://ig.me/j/AQj1lYCWh_iV_S7J/)\nCreator contact: `@sherlock.fy`"
-                        elif any(k in low_m for k in ("create short", "import video", "how to clip")) and "[NAVIGATE:" not in msg and "live" not in low_m:
-                            msg = f"[NAVIGATE:create]\n{msg}\n\n*Tip: Click **App Guide** on the left menu for a step-by-step walkthrough!*"
-                        return jsonify({
-                            "ok": True,
-                            "reply": msg,
-                            "model": fastest_model,
-                            "provider": "ollama",
-                        })
+            if gr.status_code == 200:
+                txt = _clean_ai_text((((gr.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
+                if txt:
+                    return txt, gmod
         except Exception as exc:
-            print(f"[Clippy] Ollama query failed ({exc}); using built-in knowledge fallback.")
+            print(f"[Chat AI] Groq error: {exc}")
+        return "", ""
 
-    # Seamless high-accuracy fallback
-    fallback_reply = _clippy_builtin_fallback(message)
+    def _try_hf(model_override: str = "") -> tuple[str, str]:
+        htok = str(cfg.get("hf_token") or os.getenv("HF_TOKEN", "")).strip()
+        hmod = str(model_override or cfg.get("hf_model") or _HF_DEFAULT_MODEL).strip()
+        if not htok:
+            return "", ""
+        try:
+            hr = requests.post(
+                "https://router.huggingface.co/v1/chat/completions",
+                headers={"Authorization": f"Bearer {htok}", "Content-Type": "application/json"},
+                json={"model": hmod, "messages": messages, "temperature": 0.7, "max_tokens": 512},
+                timeout=22,
+            )
+            if hr.status_code == 200:
+                txt = _clean_ai_text((((hr.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
+                if txt:
+                    return txt, hmod
+        except Exception as exc:
+            print(f"[Chat AI] HF error: {exc}")
+        return "", ""
+
+    for prov in order:
+        if prov == "premium":
+            if not prem_ok:
+                continue
+            vip_model = ""
+            try:
+                vip_model = str(stories_service.TOP_CLOUD_MODELS[0]["id"])
+            except Exception:
+                vip_model = _HF_DEFAULT_MODEL
+            txt, mod = _try_hf(vip_model)
+            if not txt:
+                txt, mod = _try_groq("openai/gpt-oss-120b")
+            if txt:
+                return jsonify({"ok": True, "reply": txt, "model": f"VIP · {mod}", "provider": "premium"})
+
+        elif prov == "groq":
+            txt, mod = _try_groq()
+            if txt:
+                return jsonify({"ok": True, "reply": txt, "model": mod, "provider": "groq"})
+
+        elif prov == "huggingface":
+            txt, mod = _try_hf()
+            if txt:
+                return jsonify({"ok": True, "reply": txt, "model": mod, "provider": "huggingface"})
+
+        elif prov == "others":
+            for item in (cfg.get("other_providers") or []):
+                if not isinstance(item, dict):
+                    continue
+                burl = str(item.get("base_url") or "").strip().rstrip("/")
+                mid = str(item.get("model_id") or "").strip()
+                akey = str(item.get("api_key") or "").strip()
+                if burl.startswith("https://") and mid:
+                    try:
+                        hdrs = {"Content-Type": "application/json"}
+                        if akey:
+                            hdrs["Authorization"] = f"Bearer {akey}"
+                        or_r = requests.post(
+                            f"{burl}/chat/completions",
+                            headers=hdrs,
+                            json={"model": mid, "messages": messages, "temperature": 0.7, "max_tokens": 512},
+                            timeout=22,
+                        )
+                        if or_r.status_code == 200:
+                            txt = _clean_ai_text((((or_r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
+                            if txt:
+                                return jsonify({"ok": True, "reply": txt, "model": mid, "provider": "others"})
+                    except Exception as exc:
+                        print(f"[Chat AI] Custom provider error: {exc}")
+
+        elif prov == "ollama":
+            fastest_model, _ = _get_fastest_ollama_model()
+            omod = str(fastest_model or cfg.get("ollama_model") or "").strip()
+            if omod:
+                try:
+                    ollama_url = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+                    # Do NOT send "think": false — Ollama 0.40+ with qwen3 leaks raw reasoning into content when think=false!
+                    chat_req = urllib.request.Request(
+                        f"{ollama_url}/api/chat",
+                        data=json.dumps({
+                            "model": omod,
+                            "messages": messages,
+                            "stream": False,
+                            "options": {"temperature": 0.7, "num_predict": 1024},
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(chat_req, timeout=45.0) as resp:
+                        if resp.status == 200:
+                            chat_res = json.loads(resp.read().decode("utf-8", errors="replace"))
+                            txt = _clean_ai_text((chat_res.get("message", {}).get("content") or ""))
+                            if txt:
+                                return jsonify({"ok": True, "reply": txt, "model": omod, "provider": "ollama"})
+                except Exception as exc:
+                    print(f"[Chat AI] Ollama error: {exc}")
+
     return jsonify({
-        "ok": True,
-        "reply": fallback_reply,
-        "model": fastest_model or "Clipify Intelligence",
-        "provider": "builtin" if not fastest_model else "builtin_fallback",
-    })
+        "ok": False,
+        "error": "No live AI model responded right now. Make sure Local Ollama (e.g. qwen3:4b) is running, or add a Groq / Hugging Face key in Models Hub.",
+        "provider": "none",
+    }), 503
 
 
 def _cleanup_all_child_processes() -> None:
@@ -9606,17 +10512,50 @@ def api_v7_quota_consume():
     return jsonify(st), (200 if allowed else 429)
 
 
+@app.post("/api/admin/unlock")
+def api_admin_unlock():
+    import v7_service
+
+    payload = request.get_json(silent=True) or {}
+    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_pw = str(payload.get("password") or request.headers.get("X-Clipify-Admin-Password") or "").strip()
+    code, res = v7_service.unlock_admin_panel(
+        admin_username=admin_u,
+        admin_password=admin_pw,
+        platform_hdr=request.headers.get("X-Clipify-Platform", ""),
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+    return jsonify(res), code
+
+
+@app.get("/api/admin/roles")
+def api_admin_list_roles():
+    import v7_service
+
+    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
+    code, res = v7_service.list_privileged_roles(
+        admin_username=admin_u,
+        platform_hdr=request.headers.get("X-Clipify-Platform", ""),
+        user_agent=request.headers.get("User-Agent", ""),
+        admin_password=admin_pw,
+    )
+    return jsonify(res), code
+
+
 @app.get("/api/admin/user-role")
 def api_admin_user_role():
     import v7_service
 
     admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
     target_u = (request.args.get("username") or "").strip()
     code, res = v7_service.lookup_user_role(
         admin_username=admin_u,
         target_username=target_u,
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
+        admin_password=admin_pw,
     )
     return jsonify(res), code
 
@@ -9626,14 +10565,16 @@ def api_admin_assign_role():
     import v7_service
 
     payload = request.get_json(silent=True) or {}
-    # Caller identity MUST come from authenticated header X-Clipify-User (never target payload.username!)
-    admin_u = (request.headers.get("X-Clipify-User") or payload.get("admin_username") or "").strip()
+    # Caller identity MUST come strictly from X-Clipify-User header + password lock
+    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_pw = str(request.headers.get("X-Clipify-Admin-Password") or payload.get("admin_password") or "").strip()
     code, res = v7_service.assign_role(
         admin_username=admin_u,
         target_username=str(payload.get("username") or ""),
         new_role=str(payload.get("role") or ""),
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
+        admin_password=admin_pw,
     )
     return jsonify(res), code
 
@@ -9663,7 +10604,6 @@ def api_updater_master_audit():
             except Exception:
                 expected = None
     if not expected:
-        # Check built-in canonical manifest file if shipped, else self-manifest check
         canon = ROOT / "master_manifest.json"
         if canon.is_file():
             try:
@@ -9672,29 +10612,165 @@ def api_updater_master_audit():
                 expected = None
     if not expected:
         expected = v7_service.build_master_manifest(ROOT)
-    return jsonify(v7_service.audit_master_files(expected, ROOT))
+    res = v7_service.audit_master_files(expected, ROOT)
+    # Include full expected SHA-256 hashes for flagged files so repair can verify every downloaded byte
+    files_map = expected.get("files") if isinstance(expected, dict) else {}
+    if isinstance(files_map, dict):
+        res["expected_hashes"] = {
+            it["path"]: str(files_map.get(it["path"], {}).get("sha256") or "")
+            for it in res.get("issues", [])
+            if isinstance(it, dict) and it.get("path") in files_map
+        }
+    return jsonify(res)
 
 
 @app.post("/api/updater/master-repair")
 def api_updater_master_repair():
-    """Verify & repair missing/corrupted/stale files from a trusted manifest/base URL (never deletes user data)."""
+    """Verify & repair missing/corrupted/stale files from the official GitHub Release update zip (never deletes user data)."""
+    import hashlib as _hl
+    import io as _io
+    import os as _os
+    import zipfile as _zf
     import v7_service
     import requests as _rq
 
     payload = request.get_json(silent=True) or {}
-    paths = [p for p in (payload.get("paths") or []) if isinstance(p, str)][:100]
+    paths = [p for p in (payload.get("paths") or []) if isinstance(p, str)][:200]
     if not paths:
-        return jsonify({"ok": True, "repaired": [], "failed": [], "message": "No files required repair."})
-    source_base = str(payload.get("source_base_url") or "").rstrip("/")
+        return jsonify({"ok": True, "repaired": [], "failed": [], "restart_required": False, "message": "No files required repair."})
+
     expected = payload.get("expected_hashes") if isinstance(payload.get("expected_hashes"), dict) else {}
+    source_mode = str(payload.get("source_mode") or "").strip().lower()
+    source_base = str(payload.get("source_base_url") or "").rstrip("/")
+
+    # Use official release update zip by default (or if caller passed the old frozen v7.0.0 raw tag URL)
+    use_release_zip = (
+        source_mode == "release_zip"
+        or not source_base
+        or source_base.endswith("/v7.0.0")
+    )
+
     repaired, failed = [], []
+    if use_release_zip:
+        repo_slug = "sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE"
+        zip_url = str(payload.get("zip_url") or "").strip()
+        if not zip_url.startswith(f"https://github.com/{repo_slug}/releases/download/"):
+            zip_url = f"https://github.com/{repo_slug}/releases/download/v7.0.0/update-v7.0.0.zip"
+            try:
+                rel_r = _rq.get(
+                    f"https://api.github.com/repos/{repo_slug}/releases/latest",
+                    headers={"Accept": "application/vnd.github+json", "User-Agent": "ClipifyAI-Updater"},
+                    timeout=10,
+                )
+                if rel_r.status_code == 200:
+                    for asset in rel_r.json().get("assets") or []:
+                        aname = str(asset.get("name") or "")
+                        aurl = str(asset.get("browser_download_url") or "")
+                        if aname.startswith("update-") and aname.endswith(".zip") and aurl.startswith(f"https://github.com/{repo_slug}/releases/download/"):
+                            zip_url = aurl
+                            break
+            except Exception:
+                pass
+        try:
+            zr = _rq.get(zip_url, timeout=90, headers={"User-Agent": "ClipifyAI-Updater"})
+            if zr.status_code != 200:
+                return jsonify({
+                    "ok": False,
+                    "repaired": [],
+                    "failed": [{"path": "*", "error": f"Could not download verified update package (HTTP {zr.status_code})."}],
+                    "restart_required": False,
+                })
+            with _zf.ZipFile(_io.BytesIO(zr.content), "r") as zf:
+                names = zf.namelist()
+                # Detect optional single top-level wrapper folder
+                prefix = ""
+                top_parts = {n.split("/", 1)[0] for n in names if "/" in n}
+                if len(top_parts) == 1 and all(n.startswith(next(iter(top_parts)) + "/") or n == next(iter(top_parts)) + "/" for n in names):
+                    prefix = next(iter(top_parts)) + "/"
+
+                zip_manifest = None
+                mf_entry = prefix + "master_manifest.json"
+                if mf_entry in names:
+                    try:
+                        zip_manifest = json.loads(zf.read(mf_entry).decode("utf-8"))
+                    except Exception:
+                        zip_manifest = None
+                zip_files_map = zip_manifest.get("files") if isinstance(zip_manifest, dict) else {}
+
+                for rel in paths:
+                    rel_clean = rel.replace("\\", "/").lstrip("/")
+                    norm = Path(rel_clean)
+                    if norm.is_absolute() or ".." in norm.parts:
+                        failed.append({"path": rel, "error": "Unsafe path rejected"})
+                        continue
+                    entry = prefix + rel_clean
+                    if entry not in names:
+                        failed.append({"path": rel, "error": "Not present in latest update package"})
+                        continue
+                    content = zf.read(entry)
+                    # Verify against zip's canonical manifest when present; else caller's expected hash
+                    exp_sha = ""
+                    if isinstance(zip_files_map, dict) and rel_clean in zip_files_map:
+                        exp_sha = str(zip_files_map[rel_clean].get("sha256") or "").lower()
+                    elif expected.get(rel):
+                        exp_sha = str(expected.get(rel) or "").lower()
+                    if exp_sha:
+                        act_sha = _hl.sha256(content).hexdigest().lower()
+                        if act_sha != exp_sha:
+                            failed.append({"path": rel, "error": "Checksum verification failed"})
+                            continue
+                    target = ROOT / norm
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    tmp_path = target.with_suffix(target.suffix + ".clipify_tmp")
+                    tmp_path.write_bytes(content)
+                    _os.replace(str(tmp_path), str(target))
+                    repaired.append(rel_clean)
+
+                # Keep local master_manifest.json synced with the release zip manifest
+                if zip_manifest is not None:
+                    try:
+                        mf_target = ROOT / "master_manifest.json"
+                        mf_tmp = mf_target.with_suffix(".json.clipify_tmp")
+                        mf_tmp.write_bytes(zf.read(mf_entry))
+                        _os.replace(str(mf_tmp), str(mf_target))
+                    except Exception:
+                        pass
+
+                final_manifest = zip_manifest
+                if not final_manifest:
+                    canon = ROOT / "master_manifest.json"
+                    if canon.is_file():
+                        try:
+                            final_manifest = json.loads(canon.read_text(encoding="utf-8"))
+                        except Exception:
+                            final_manifest = None
+                if not final_manifest:
+                    final_manifest = v7_service.build_master_manifest(ROOT)
+                post_audit = v7_service.audit_master_files(final_manifest, ROOT)
+                restart_req = any(p.lower().endswith(".py") for p in repaired)
+                return jsonify({
+                    "ok": len(failed) == 0 and post_audit.get("issue_count", 0) == 0,
+                    "repaired": repaired,
+                    "failed": failed,
+                    "restart_required": restart_req,
+                    "source": zip_url,
+                    "audit": post_audit,
+                })
+        except Exception as exc:
+            return jsonify({
+                "ok": False,
+                "repaired": repaired,
+                "failed": [{"path": "*", "error": str(exc)[:180]}],
+                "restart_required": any(p.lower().endswith(".py") for p in repaired),
+            })
+
+    # Explicit raw base URL fallback (strictly repo-allowlisted)
+    if not source_base.startswith("https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/"):
+        return jsonify({"ok": False, "repaired": [], "failed": [{"path": "*", "error": "Untrusted repair source rejected."}], "restart_required": False})
     for rel in paths:
         norm = Path(rel)
         if norm.is_absolute() or ".." in norm.parts:
             failed.append({"path": rel, "error": "Unsafe path rejected"})
-            continue
-        if not source_base.startswith("https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/"):
-            failed.append({"path": rel, "error": "Use Update / Force Re-sync to download verified release files from GitHub."})
             continue
         try:
             url = f"{source_base}/{rel}"
@@ -9704,18 +10780,33 @@ def api_updater_master_repair():
                 continue
             exp_sha = str(expected.get(rel) or "").lower()
             if exp_sha:
-                import hashlib as _hl
                 act_sha = _hl.sha256(r.content).hexdigest().lower()
                 if act_sha != exp_sha:
                     failed.append({"path": rel, "error": "Checksum verification failed"})
                     continue
             target = ROOT / norm
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(r.content)
+            tmp_path = target.with_suffix(target.suffix + ".clipify_tmp")
+            tmp_path.write_bytes(r.content)
+            _os.replace(str(tmp_path), str(target))
             repaired.append(rel)
         except Exception as exc:
             failed.append({"path": rel, "error": str(exc)[:120]})
-    return jsonify({"ok": len(failed) == 0, "repaired": repaired, "failed": failed})
+    canon = ROOT / "master_manifest.json"
+    final_manifest = None
+    if canon.is_file():
+        try:
+            final_manifest = json.loads(canon.read_text(encoding="utf-8"))
+        except Exception:
+            final_manifest = None
+    post_audit = v7_service.audit_master_files(final_manifest or v7_service.build_master_manifest(ROOT), ROOT)
+    return jsonify({
+        "ok": len(failed) == 0 and post_audit.get("issue_count", 0) == 0,
+        "repaired": repaired,
+        "failed": failed,
+        "restart_required": any(p.lower().endswith(".py") for p in repaired),
+        "audit": post_audit,
+    })
 
 
 def _sfx_dirs() -> tuple[Path, Path]:
@@ -9776,59 +10867,209 @@ def sfx_upload():
     return jsonify({"ok": True, "sound": {"id": dest.name, "name": safe_stem.replace("_", " ").title(), "kind": "custom"}})
 
 
+def _has_audio_stream(video_path: Path) -> bool:
+    try:
+        ffprobe = _ffmpeg_path().replace("ffmpeg.exe", "ffprobe.exe")
+        if not Path(ffprobe).is_file():
+            ffprobe = shutil.which("ffprobe") or "ffprobe"
+        r = _run_hidden(
+            [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(video_path)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        return r.returncode == 0 and "audio" in (r.stdout or "").lower()
+    except Exception:
+        return True
+
+
+def _build_timed_fx_filter(fx_events: list[dict[str, Any]], in_label: str = "[0:v]", out_label: str = "[vout]") -> tuple[list[str], str]:
+    """Build bulletproof FFmpeg filter_complex graph for timed visual FX cues."""
+    parts: list[str] = []
+    cur = in_label
+    step = 0
+    for ev in fx_events[:20]:
+        fx = str(ev.get("effect") or "").strip().lower()
+        s = max(0.0, float(ev.get("start_s") or 0.0))
+        e = max(s + 0.08, float(ev.get("end_s") or (s + 1.5)))
+        inten = max(0.15, min(1.0, float(ev.get("intensity") if ev.get("intensity") is not None else 0.75)))
+        enable = f"between(t\\,{s:.3f}\\,{e:.3f})"
+        nxt = f"[vfx{step}]"
+        step += 1
+        if fx == "zoom_punch":
+            # Zoom in via split -> scale up -> crop center -> overlay inside [s,e]
+            scale_f = 1.0 + 0.28 * inten
+            a, b, z = f"[zp_a{step}]", f"[zp_b{step}]", f"[zp_z{step}]"
+            parts.append(f"{cur}split=2{a}{b}")
+            parts.append(f"{b}scale=iw*{scale_f:.3f}:ih*{scale_f:.3f}:eval=init,crop=iw/{scale_f:.3f}:ih/{scale_f:.3f}:(iw-ow)/2:(ih-oh)/2{z}")
+            parts.append(f"{a}{z}overlay=0:0:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "shake":
+            px = max(4, int(24 * inten))
+            a, b, z = f"[sh_a{step}]", f"[sh_b{step}]", f"[sh_z{step}]"
+            parts.append(f"{cur}split=2{a}{b}")
+            parts.append(f"{b}scale=iw*1.08:ih*1.08:eval=init{z}")
+            parts.append(f"{a}{z}overlay=x='-(overlay_w-main_w)/2+sin(t*58)*{px}':y='-(overlay_h-main_h)/2+cos(t*49)*{px}':enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "flash":
+            br = round(0.55 * inten, 3)
+            ct = round(1.0 + 0.22 * inten, 3)
+            parts.append(f"{cur}eq=brightness={br}:contrast={ct}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "glitch":
+            px = max(3, int(18 * inten))
+            parts.append(f"{cur}rgbashift=rh={px}:bv=-{px}:gh=-{max(1, px // 2)}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "noir":
+            sat = round(max(0.0, 1.0 - inten), 3)
+            parts.append(f"{cur}hue=s={sat}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "vignette":
+            ang = round(0.45 + 0.65 * inten, 3)
+            parts.append(f"{cur}vignette=angle={ang}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "blur":
+            sig = round(2.0 + 16.0 * inten, 2)
+            parts.append(f"{cur}gblur=sigma={sig}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "sepia":
+            parts.append(f"{cur}colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "contrast":
+            ct = round(1.0 + 0.72 * inten, 3)
+            st = round(1.0 + 0.45 * inten, 3)
+            parts.append(f"{cur}eq=contrast={ct}:saturation={st}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "invert":
+            parts.append(f"{cur}negate=enable='{enable}'{nxt}")
+            cur = nxt
+    if cur == in_label:
+        return [], in_label
+    parts[-1] = parts[-1].rsplit(cur, 1)[0] + out_label
+    return parts, out_label
+
+
 @app.post("/api/editor/apply-sfx")
 def editor_apply_sfx():
     payload = request.get_json(silent=True) or {}
     job_id = str(payload.get("job_id") or "").strip()
     filename = Path(str(payload.get("filename") or "").strip()).name
     events = payload.get("events") or []
-    if not job_id or not filename or not isinstance(events, list) or not events:
-        return jsonify({"ok": False, "error": "Missing job_id, filename, or sound events."}), 400
+    fx_events = payload.get("fx_events") or []
+    save_copy = bool(payload.get("save_copy", False))
+    if not job_id or not filename or (not events and not fx_events):
+        return jsonify({"ok": False, "error": "Missing job_id, filename, or sound/effect events."}), 400
     video_path = JOBS / job_id / "output" / filename
     if not video_path.is_file():
         return jsonify({"ok": False, "error": "Clip file not found."}), 404
+
     valid_events = []
-    for ev in events[:12]:
+    for ev in (events if isinstance(events, list) else [])[:16]:
         sfx_p = _find_sfx_file(str(ev.get("sound") or ""))
         if not sfx_p:
             continue
         at_s = max(0.0, float(ev.get("at_s") or 0.0))
         vol = max(0.05, min(2.0, float(ev.get("volume") or 1.0)))
         valid_events.append((sfx_p, at_s, vol))
-    if not valid_events:
-        return jsonify({"ok": False, "error": "No valid sound effects selected."}), 400
+
+    valid_fx = []
+    allowed_fx = {"zoom_punch", "shake", "flash", "glitch", "noir", "vignette", "blur", "sepia", "contrast", "invert"}
+    for fe in (fx_events if isinstance(fx_events, list) else [])[:20]:
+        fx_name = str(fe.get("effect") or "").strip().lower()
+        if fx_name in allowed_fx:
+            s = max(0.0, float(fe.get("start_s") or 0.0))
+            e = max(s + 0.08, float(fe.get("end_s") or (s + 1.5)))
+            inten = max(0.15, min(1.0, float(fe.get("intensity") if fe.get("intensity") is not None else 0.75)))
+            valid_fx.append({"effect": fx_name, "start_s": s, "end_s": e, "intensity": inten})
+
+    if not valid_events and not valid_fx:
+        return jsonify({"ok": False, "error": "No valid sound effects or visual effects selected."}), 400
 
     ffmpeg_bin = _ffmpeg_path() or shutil.which("ffmpeg") or "ffmpeg"
-    tmp_out = video_path.with_name(f".sfx_tmp_{int(time.time())}_{video_path.name}")
+    if save_copy:
+        out_name = f"{video_path.stem}_fx_{int(time.time())}.mp4"
+        dest_path = video_path.with_name(out_name)
+    else:
+        out_name = filename
+        dest_path = video_path
+    tmp_out = video_path.with_name(f".fx_tmp_{int(time.time())}_{out_name}")
+
     cmd = [ffmpeg_bin, "-y", "-i", str(video_path)]
     for sfx_p, _, _ in valid_events:
         cmd.extend(["-i", str(sfx_p)])
-    filter_parts = []
-    mix_labels = ["[0:a]"]
-    for idx, (_, at_s, vol) in enumerate(valid_events, start=1):
-        delay_ms = round(at_s * 1000)
-        lbl = f"[sfx{idx}]"
-        filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={vol:.2f}{lbl}")
-        mix_labels.append(lbl)
-    filter_parts.append(
-        f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
-    )
-    cmd.extend([
-        "-filter_complex", ";".join(filter_parts),
-        "-map", "0:v", "-map", "[aout]",
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-        str(tmp_out),
-    ])
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    if res.returncode != 0 or not tmp_out.is_file():
+
+    filter_parts: list[str] = []
+    has_audio = _has_audio_stream(video_path)
+    video_map = "0:v"
+    audio_map = "0:a?"
+
+    if valid_fx:
+        v_parts, v_out = _build_timed_fx_filter(valid_fx, "[0:v]", "[vout]")
+        if v_parts:
+            filter_parts.extend(v_parts)
+            video_map = v_out
+
+    if valid_events:
+        if has_audio:
+            mix_labels = ["[0:a]"]
+        else:
+            clip_dur = max(1.0, _media_duration_seconds(str(video_path)) or 10.0)
+            filter_parts.append(f"anullsrc=channel_layout=stereo:sample_rate=44100:d={clip_dur:.2f}[basea]")
+            mix_labels = ["[basea]"]
+        for idx, (_, at_s, vol) in enumerate(valid_events, start=1):
+            delay_ms = round(at_s * 1000)
+            lbl = f"[sfx{idx}]"
+            filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={vol:.2f}{lbl}")
+            mix_labels.append(lbl)
+        filter_parts.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+        )
+        audio_map = "[aout]"
+
+    if filter_parts:
+        cmd.extend(["-filter_complex", ";".join(filter_parts)])
+    cmd.extend(["-map", video_map, "-map", audio_map])
+
+    if valid_fx:
+        cmd.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+    else:
+        cmd.extend(["-c:v", "copy"])
+
+    if valid_events:
+        cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+    else:
+        cmd.extend(["-c:a", "copy"])
+
+    cmd.extend(["-movflags", "+faststart", str(tmp_out)])
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+    if res.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size < 1024:
         if tmp_out.exists():
             tmp_out.unlink(missing_ok=True)
-        return jsonify({"ok": False, "error": f"FFmpeg audio mix failed: {res.stderr[-240:]}"}), 500
-    os.replace(str(tmp_out), str(video_path))
+        return jsonify({"ok": False, "error": f"FFmpeg SFX/FX render failed: {(res.stderr or '')[-260:]}"}), 500
+    os.replace(str(tmp_out), str(dest_path))
+
+    # Persist sidecar metadata and register copy inside job outputs when save_copy=True
+    if save_copy:
+        src_meta = video_path.with_suffix(".json")
+        dst_meta = dest_path.with_suffix(".json")
+        if src_meta.is_file():
+            try:
+                m = json.loads(src_meta.read_text(encoding="utf-8"))
+                if m.get("title"):
+                    m["title"] = f"{m['title']} (FX Edit)"[:95]
+                dst_meta.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+        with jobs_lock:
+            if job_id in jobs and isinstance(jobs[job_id].get("outputs"), list):
+                if out_name not in jobs[job_id]["outputs"]:
+                    jobs[job_id]["outputs"].append(out_name)
+
     return jsonify({
         "ok": True,
-        "url": f"/api/jobs/{job_id}/output/{filename}",
+        "url": f"/api/jobs/{job_id}/output/{out_name}",
+        "filename": out_name,
+        "saved_copy": save_copy,
         "applied_count": len(valid_events),
+        "applied_fx_count": len(valid_fx),
     })
 
 
@@ -10006,7 +11247,9 @@ def _vip_account_username(payload: dict | None = None) -> str:
     if isinstance(payload, dict):
         raw = str(payload.get("username") or "").strip()
     if not raw:
-        raw = (request.headers.get("X-Clipify-User") or request.args.get("user") or "").strip()
+        raw = (request.headers.get("X-Clipify-User") or "").strip()
+    if not raw and request.method == "GET":
+        raw = (request.args.get("user") or "").strip()
     clean_u = "".join(ch for ch in raw if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64]
     if not clean_u or clean_u.lower() in ("desktop_local", "guest", "anonymous"):
         return ""
@@ -10175,18 +11418,36 @@ def api_stories_models():
                 ollama_list = [m.get("name") for m in r.json().get("models", []) if m.get("name")]
         except Exception:
             ollama_list = []
+    hf_tok_present = bool(cfg.get("hf_token"))
+    if not hf_tok_present:
+        try:
+            import ai_video_service
+            hf_tok_present = bool(ai_video_service.load_hf_token())
+        except Exception:
+            hf_tok_present = False
+    uname = _vip_account_username()
+    prem_ok = _is_premium_authorized(uname)
     return jsonify({
         "ok": True,
         "provider": cfg.get("provider", "ollama"),
+        "default_provider": cfg.get("default_provider", "ollama"),
+        "provider_order": ["premium", "ollama", "huggingface", "groq", "others"],
+        "premium_authorized": prem_ok,
+        "premium_models": [m["id"] for m in stories_service.TOP_CLOUD_MODELS] if prem_ok else [],
+        "groq_key_configured": bool(cfg.get("groq_api_key")),
+        "groq_model": cfg.get("groq_model", _GROQ_DEFAULT_MODEL),
+        "available_groq_models": list(_GROQ_FALLBACK_MODELS),
+        "available_groq_audio_models": list(_GROQ_AUDIO_MODELS),
+        "other_providers": [_mask_other_provider(p) for p in (cfg.get("other_providers") or []) if isinstance(p, dict)],
         "ollama_models": ollama_list,
         "default_ollama_model": cfg.get("ollama_model", "qwen3:4b"),
-        "hf_token_configured": bool(cfg.get("hf_token")),
+        "hf_token_configured": hf_tok_present,
         "hf_model": cfg.get("hf_model", _HF_DEFAULT_MODEL),
         "available_hf_models": [m["id"] for m in stories_service.TOP_CLOUD_MODELS],
         "cloud_models": stories_service.TOP_CLOUD_MODELS,
         "cloud_models_enabled": acct["cloud_models_enabled"] if vip_active else False,
         "selected_cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
-        "vip_active": vip_active,
+        "vip_active": prem_ok,
         "cooldown_remaining": cd["cooldown_remaining"],
         "next_allowed_at": cd["next_allowed_at"],
         "voices": stories_service.STORY_VOICES,
@@ -10255,14 +11516,40 @@ def api_stories_create():
     payload = request.get_json(silent=True) or {}
     idea = str(payload.get("idea", "")).strip()
     cfg = _load_ai_config()
-    provider = str(payload.get("provider") or cfg.get("provider") or "ollama").strip().lower()
-    if provider not in ("ollama", "huggingface"):
+    provider = _normalize_provider_name(payload.get("provider") or cfg.get("provider") or "ollama")
+    if provider not in ("premium", "groq", "ollama", "huggingface", "others"):
         provider = "ollama"
-    model = str(payload.get("model") or cfg.get("ollama_model") or "qwen3:4b").strip()
-    hf_model = _normalize_hf_model(str(payload.get("hf_model") or cfg.get("hf_model") or _HF_DEFAULT_MODEL))
-    hf_token = str(payload.get("hf_token") or cfg.get("hf_token") or "").strip()
     user_id = _story_user_id()
-    vip_active = _is_vip_for_user(_vip_account_username(payload))
+    req_username = _vip_account_username(payload)
+    vip_active = _is_premium_authorized(req_username)
+    if provider == "premium" and not vip_active:
+        return jsonify({
+            "ok": False,
+            "vip_required": True,
+            "detail": "VIP or Admin access required to use Premium Models.",
+            "error": "VIP or Admin access required to use Premium Models.",
+        }), 403
+    model = str(payload.get("model") or cfg.get("ollama_model") or "qwen3:4b").strip()
+    raw_hf_model = payload.get("hf_model") or (payload.get("model") if provider in ("huggingface", "premium") else None) or cfg.get("hf_model") or _HF_DEFAULT_MODEL
+    hf_model = _normalize_hf_model(str(raw_hf_model))
+    hf_token = str(payload.get("hf_token") or cfg.get("hf_token") or "").strip()
+    if not hf_token:
+        try:
+            import ai_video_service
+            hf_token = (ai_video_service.load_hf_token() or "").strip()
+        except Exception:
+            hf_token = ""
+    groq_api_key = str(payload.get("groq_api_key") or cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
+    groq_model = str(payload.get("groq_model") or (payload.get("model") if provider == "groq" else None) or cfg.get("groq_model") or _GROQ_DEFAULT_MODEL).strip()
+    other_base_url = ""
+    other_model = ""
+    other_api_key = ""
+    if provider == "others":
+        op = _get_active_other_provider(cfg, str(payload.get("other_id") or ""))
+        if op:
+            other_base_url = str(op.get("base_url") or "").strip()
+            other_model = str(payload.get("model") or op.get("model_id") or "").strip()
+            other_api_key = str(op.get("api_key") or "").strip()
 
     ensure_fn = globals().get("_ensure_ollama_running")
     if provider == "ollama" and callable(ensure_fn):
@@ -10286,6 +11573,11 @@ def api_stories_create():
         ollama_url=_ollama_base_url(),
         hf_token=hf_token,
         hf_model=hf_model,
+        groq_api_key=groq_api_key,
+        groq_model=groq_model,
+        other_base_url=other_base_url,
+        other_model=other_model,
+        other_api_key=other_api_key,
         voice=str(payload.get("voice") or "").strip() or None,
         speed=float(payload["speed"]) if payload.get("speed") else None,
         font_name=str(payload.get("font_name") or "").strip() or None,
@@ -10314,10 +11606,14 @@ def api_stories_list():
         "stories": [
             {
                 "id": it["id"],
+                "project_id": "_stories",
+                "filename": f"{it['id']}.mp4",
+                "title": it.get("title") or it.get("idea", ""),
                 "idea": it.get("idea", ""),
                 "provider": it.get("provider", "ollama"),
                 "model": it.get("model", ""),
                 "visual_style": it.get("visual_style", "auto"),
+                "mood": it.get("mood", it.get("visual_style", "auto")),
                 "font": it.get("font", "Creepster"),
                 "file_size_mb": it.get("file_size_mb", 0.0),
                 "scene_count": it.get("scene_count", 0),
@@ -10387,6 +11683,290 @@ def api_stories_video(job_id: str):
         return jsonify({"ok": False, "detail": "Video file missing."}), 404
     as_dl = request.args.get("download") == "1"
     return send_file(str(mp4), mimetype="video/mp4", as_attachment=as_dl, download_name="story.mp4", conditional=True)
+
+
+# ---------------------------------------------------------------------------
+# Task 5: Account Profile (PFP Upload + Change Username w/ Password Re-Auth)
+# Task 6: Global Community Chat + @Clipify AI Agent (Strict 50-msg retention)
+# ---------------------------------------------------------------------------
+@app.after_request
+def _clipify_chat_cors(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    p = request.path or ""
+    if p.startswith("/api/chat/") or p.startswith("/api/account/"):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Clipify-User"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    if p.startswith("/api/chat/media/") or p.startswith("/api/account/pfp/"):
+        response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self'"
+    return response
+
+
+@app.route("/api/account/profile", methods=["GET", "OPTIONS"])
+def api_account_profile():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    uname = (request.args.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+    return jsonify({"ok": True, **global_chat_service.get_profile(uname)})
+
+
+@app.route("/api/account/pfp", methods=["POST", "OPTIONS"])
+def api_account_pfp_upload():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    if request.files.get("file"):
+        uname = (request.form.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+        blob = request.files["file"].read(global_chat_service.MAX_PFP_BYTES + 1)
+    else:
+        payload = request.get_json(silent=True) or {}
+        uname = str(payload.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+        data_url = str(payload.get("image_data_url") or "")
+        blob, _ = global_chat_service._decode_data_url(data_url)
+        if not blob:
+            return jsonify({"ok": False, "error": "Only PNG, JPG, or WebP images are allowed."}), 400
+    ok, code, res = global_chat_service.save_pfp_bytes(uname, blob)
+    return jsonify(res), code
+
+
+@app.route("/api/account/pfp/<filename>", methods=["GET"])
+def api_account_pfp_serve(filename: str):
+    import global_chat_service
+    safe = Path(filename).name
+    fp = global_chat_service.PFP_UPLOADS_DIR / safe
+    if not fp.is_file():
+        return jsonify({"ok": False, "error": "Avatar not found."}), 404
+    return send_file(str(fp))
+
+
+@app.route("/api/account/change-username", methods=["POST", "OPTIONS"])
+def api_account_change_username():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    payload = request.get_json(silent=True) or {}
+    cur = str(payload.get("current_username") or payload.get("username") or "").strip()
+    nxt = str(payload.get("new_username") or "").strip()
+    pw = str(payload.get("current_password") or payload.get("password") or "")
+    ok, code, res = global_chat_service.change_username(cur, nxt, pw)
+    return jsonify(res), code
+
+
+@app.route("/api/chat/messages", methods=["GET", "POST", "OPTIONS"])
+def api_global_chat_messages():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    if request.method == "GET":
+        try:
+            after_id = int(request.args.get("after_id") or 0)
+        except (TypeError, ValueError):
+            after_id = 0
+        res = global_chat_service.list_messages(after_id=after_id)
+        return jsonify(res), (200 if res.get("ok") else 503)
+
+    payload = request.get_json(silent=True) or {}
+    uname = str(payload.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+    content = str(payload.get("content") or "")
+    platform = str(payload.get("platform") or "PC").strip()
+    image_url = str(payload.get("image_url") or "").strip()
+    image_data_url = str(payload.get("image_data_url") or "").strip()
+    reply_to_raw = payload.get("reply_to_id")
+    reply_to_id: int | None = None
+    if isinstance(reply_to_raw, int) and not isinstance(reply_to_raw, bool) and reply_to_raw > 0:
+        reply_to_id = reply_to_raw
+    elif isinstance(reply_to_raw, str) and reply_to_raw.strip().isdigit():
+        val = int(reply_to_raw.strip())
+        reply_to_id = val if val > 0 else None
+    ok, code, res = global_chat_service.post_message(
+        username=uname,
+        content=content,
+        platform=platform,
+        image_url=image_url,
+        image_data_url=image_data_url,
+        reply_to_id=reply_to_id,
+        ai_cfg_getter=_load_ai_config,
+    )
+    return jsonify(res), code
+
+
+@app.route("/api/chat/ai-reply", methods=["POST", "OPTIONS"])
+def api_global_chat_ai_reply():
+    """Generate a @Clipify AI reply using the user's configured Local (Ollama) or Cloud (Groq/HF/Others) LLM."""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    payload = request.get_json(silent=True) or {}
+    prompt = str(payload.get("prompt") or "").strip()
+    reply_context = str(payload.get("reply_context") or "").strip()
+    if not prompt:
+        return jsonify({"ok": False, "error": "Empty prompt"}), 400
+    res = global_chat_service.generate_user_llm_reply(
+        prompt[:500],
+        reply_context=reply_context[:300],
+        ai_cfg_getter=_load_ai_config,
+    )
+    return jsonify(res), 200
+
+
+@app.route("/api/chat/upload", methods=["POST", "OPTIONS"])
+def api_global_chat_upload():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    if request.files.get("file"):
+        blob = request.files["file"].read(global_chat_service.MAX_CHAT_IMAGE_BYTES + 1)
+    else:
+        payload = request.get_json(silent=True) or {}
+        blob, _ = global_chat_service._decode_data_url(str(payload.get("image_data_url") or ""))
+        if not blob:
+            return jsonify({"ok": False, "error": "Only PNG, JPG, or WebP images are allowed."}), 400
+    ok, code, res = global_chat_service.save_chat_image(blob)
+    return jsonify(res), code
+
+
+@app.route("/api/chat/media/<filename>", methods=["GET"])
+def api_global_chat_media(filename: str):
+    import global_chat_service
+    safe = Path(filename).name
+    fp = global_chat_service.CHAT_UPLOADS_DIR / safe
+    if not fp.is_file():
+        return jsonify({"ok": False, "error": "Image not found."}), 404
+    return send_file(str(fp))
+
+
+# --- Cloudflare Worker OAuth Desktop Callback (ephemeral loopback listener on 127.0.0.1:<port>) ---
+_OAUTH_LOCK = threading.Lock()
+_OAUTH_STATES: dict[str, dict] = {}
+_OAUTH_SUCCESS_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clipify AI — Signed In</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px;box-sizing:border-box}
+  .card{max-width:420px;width:100%;border:1px solid #262626;border-radius:14px;background:#0a0a0a;padding:28px 22px;text-align:center}
+  pre{font-family:ui-monospace,Consolas,monospace;font-size:8px;line-height:1.12;color:#fff;margin:0 0 16px;white-space:pre;overflow:hidden}
+  h1{margin:0 0 8px;font-size:1.1rem;font-weight:800}
+  p{margin:0;color:#999;font-size:0.86rem;line-height:1.45}
+</style></head><body><div class="card">
+<pre>  ___ _    ___ ___ ___ _____   __    _   ___ 
+ / __| |  |_ _| _ \\_ _| __\\ \\ / /   /_\\ |_ _|
+| (__| |__ | ||  _/| || _| \\ V /   / _ \\ | | 
+ \\___|____|___|_| |___|_|   |_|   /_/ \\_\\___|</pre>
+<h1>__OAUTH_TITLE__</h1><p>__OAUTH_MESSAGE__</p>
+</div></body></html>"""
+
+
+@app.context_processor
+def inject_auth_config():
+    return {
+        "cf_api_base": os.environ.get("CLIPIFY_API_BASE", "https://db.projectclipzy.workers.dev"),
+    }
+
+
+def _render_oauth_result(title: str, message: str) -> bytes:
+    import html as _html
+    return (
+        _OAUTH_SUCCESS_HTML
+        .replace("__OAUTH_TITLE__", _html.escape(title))
+        .replace("__OAUTH_MESSAGE__", _html.escape(message))
+        .encode("utf-8")
+    )
+
+
+@app.route("/api/auth/start-desktop-callback", methods=["POST"])
+def api_auth_start_desktop_callback():
+    import http.server
+    import secrets
+    import urllib.parse
+
+    state_id = secrets.token_urlsafe(16)
+    with _OAUTH_LOCK:
+        _OAUTH_STATES[state_id] = {"status": "pending", "token": "", "error": "", "created": time.time()}
+        cutoff = time.time() - 600
+        for k in [k for k, v in _OAUTH_STATES.items() if v.get("created", 0) < cutoff]:
+            _OAUTH_STATES.pop(k, None)
+
+    done_event = threading.Event()
+
+    class _CallbackHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path != "/auth/callback":
+                self.send_response(404)
+                self.end_headers()
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            tok = (qs.get("token") or qs.get("code") or [""])[0].strip()
+            err = (qs.get("error_description") or qs.get("error") or [""])[0].strip()
+            with _OAUTH_LOCK:
+                entry = _OAUTH_STATES.get(state_id)
+                if entry is not None:
+                    if tok:
+                        entry["status"] = "ok"
+                        entry["token"] = tok
+                    else:
+                        entry["status"] = "error"
+                        entry["error"] = (err or "Sign-in was cancelled.")[:200]
+            body = _render_oauth_result(
+                "Signed in to Clipify AI" if tok else "Sign-in not completed",
+                "You can close this tab and return to Clipify AI Desktop." if tok else (err or "Please return to Clipify AI and try again."),
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            done_event.set()
+
+        def log_message(self, format, *args):
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CallbackHandler)
+    port = server.server_address[1]
+    redirect_uri = f"http://127.0.0.1:{port}/auth/callback"
+
+    def _serve():
+        try:
+            server.timeout = 1.0
+            deadline = time.time() + 300.0
+            while not done_event.is_set() and time.time() < deadline:
+                server.handle_request()
+        finally:
+            try:
+                server.server_close()
+            except Exception:
+                pass
+
+    threading.Thread(target=_serve, daemon=True).start()
+    return jsonify({"ok": True, "state_id": state_id, "redirect_uri": redirect_uri})
+
+
+@app.route("/api/auth/callback-status", methods=["GET"])
+def api_auth_callback_status():
+    state_id = (request.args.get("state") or "").strip()
+    with _OAUTH_LOCK:
+        entry = _OAUTH_STATES.get(state_id)
+        if not entry:
+            return jsonify({"status": "error", "error": "OAuth session expired. Try again."}), 404
+        res = dict(entry)
+        if res.get("status") != "pending":
+            _OAUTH_STATES.pop(state_id, None)
+    return jsonify(res)
+
+
+@app.route("/auth/callback", methods=["GET"])
+def auth_callback_page():
+    import urllib.parse
+    tok = (request.args.get("token") or request.args.get("code") or "").strip()
+    err = (request.args.get("error_description") or request.args.get("error") or "").strip()
+    if tok:
+        return redirect("/?token=" + urllib.parse.quote(tok, safe=""))
+    if err:
+        return _render_oauth_result("Sign-in failed", err[:200]), 400, {"Content-Type": "text/html; charset=utf-8"}
+    return _render_oauth_result("Completing sign-in…", "Return to Clipify AI if this tab stays open."), 200, {"Content-Type": "text/html; charset=utf-8"}
 
 
 if __name__ == "__main__":

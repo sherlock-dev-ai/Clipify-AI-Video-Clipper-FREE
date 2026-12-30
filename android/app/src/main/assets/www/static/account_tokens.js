@@ -1,0 +1,651 @@
+/* Clipify AI — Account, Cloudflare D1 Tokens API & Google AdMob Rewarded Ads
+ * Backend: https://db.projectclipzy.workers.dev (Authorization: Bearer <JWT>)
+ *   GET  /api/tokens         -> { tokens: number }
+ *   POST /api/tokens/reward  -> { amount: 1 } -> { ok: true, tokens: number }
+ *   POST /api/tokens/spend   -> { amount: 1 } -> { ok: true, tokens: number } | 400 { error: "Insufficient tokens" }
+ *
+ * Flows:
+ *   - Guest tries to generate -> prompts sign-in / create account (Google or Discord).
+ *   - Signed-in user tries to generate -> opens Clip Gate modal: Spend 1 Token OR Watch 1 Ad (Free).
+ *   - Account & Token section -> shows live Cloudflare D1 balance + "Watch Ad (+1 Token)".
+ *   - Android uses native AdMob Rewarded Ads (AndroidBridge.showRewardedAd); reward/generation
+ *     fires strictly inside OnUserEarnedRewardListener (window.onAdMobRewardResult).
+ */
+(function () {
+  'use strict';
+  if (window.__clipifyAccountTokensInit) return;
+  window.__clipifyAccountTokensInit = true;
+
+  const API_BASE = 'https://db.projectclipzy.workers.dev';
+  const SESSION_KEY = 'clipify_supabase_session_v1';
+  const JWT_KEY = 'clipify_cf_jwt_v1';
+  const isApp = !!document.getElementById('navUpdateLink') || !!window.isAndroidApp || !!document.querySelector('link[href^="static/"]');
+  const TOKEN_IMG = isApp ? 'static/token.jpg' : 'assets/token.jpg';
+
+  let activeSession = null;
+  let pendingGateCallback = null;
+  let adBusy = false;
+  let fallbackAdTimer = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  function safeAvatar(raw) {
+    const u = String(raw || '').trim();
+    if (/^(https:\/\/|static\/|assets\/)/i.test(u)) return u;
+    return TOKEN_IMG;
+  }
+
+  function fmtTokens(n) {
+    const v = Number(n || 0);
+    if (!Number.isFinite(v)) return '0';
+    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+  }
+
+  function getJwt() {
+    try {
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.getToken === 'function') {
+        const t = window.ClipifyAuth.getToken();
+        if (t) return String(t).trim();
+      }
+      return String(localStorage.getItem(JWT_KEY) || '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function hasAndroidAdMob() {
+    return !!(window.AndroidBridge && typeof window.AndroidBridge.showRewardedAd === 'function');
+  }
+
+  function loadSessionFromStorage() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      activeSession = raw ? JSON.parse(raw) : null;
+      if (activeSession && activeSession.username === 'demo') {
+        activeSession = null;
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch (_) {
+      activeSession = null;
+    }
+  }
+
+  function saveSession(sess) {
+    activeSession = sess;
+    try {
+      if (sess) localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (_) {}
+    updateBadges();
+    window.dispatchEvent(new CustomEvent('clipify:sessionChanged', { detail: { session: sess } }));
+  }
+
+  function updateTokenBalanceLocal(newBalance) {
+    const val = Math.max(0, Number(newBalance || 0));
+    if (!activeSession) loadSessionFromStorage();
+    if (activeSession) {
+      activeSession.tokens = val;
+      saveSession(activeSession);
+    }
+    const balEl = document.getElementById('catTokenBalance');
+    if (balEl) balEl.textContent = fmtTokens(val);
+    const cgSub = document.getElementById('cgTokenSub');
+    if (cgSub && activeSession) {
+      const name = activeSession.nickname || activeSession.username || 'Account';
+      cgSub.textContent = `${name} · Balance: ${fmtTokens(val)} token${val === 1 ? '' : 's'}`;
+    }
+    updateBadges();
+  }
+
+  function updateBadges() {
+    const label = activeSession ? `${fmtTokens(activeSession.tokens)} Tokens` : 'Tokens';
+    document.querySelectorAll('[data-clipify-token-label]').forEach((el) => {
+      el.textContent = label;
+    });
+    document.querySelectorAll('[data-clipify-signin-btn]').forEach((btn) => {
+      btn.style.display = activeSession ? 'none' : 'inline-flex';
+    });
+    document.querySelectorAll('[data-clipify-signout-btn]').forEach((btn) => {
+      btn.style.display = activeSession ? 'inline-flex' : 'none';
+    });
+    const navBtn = document.getElementById('navLoginBtn');
+    if (navBtn) {
+      if (activeSession) {
+        const displayName = esc(String(activeSession.nickname || activeSession.username || 'user').slice(0, 14));
+        const avSrc = esc(safeAvatar(activeSession.avatar_url || activeSession.pfp_url));
+        navBtn.innerHTML = `<img src="${avSrc}" alt="" style="width:18px;height:18px;border-radius:50%;object-fit:cover;"> <span>${displayName} · ${fmtTokens(activeSession.tokens)}</span>`;
+      } else {
+        navBtn.textContent = 'Sign In';
+      }
+    }
+  }
+
+  // ---- Cloudflare D1 Token API ----
+  async function fetchTokenBalance() {
+    const jwt = getJwt();
+    if (!jwt) return { ok: false, status: 401, error: 'Sign in required.' };
+    try {
+      const r = await fetch(`${API_BASE}/api/tokens`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${jwt}` },
+        cache: 'no-store',
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 || r.status === 403) {
+        return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
+      }
+      if (!r.ok) {
+        return { ok: false, status: r.status, error: d.error || `Could not fetch balance (HTTP ${r.status}).` };
+      }
+      const tokens = Number(d.tokens ?? 0);
+      updateTokenBalanceLocal(tokens);
+      return { ok: true, tokens };
+    } catch (_) {
+      return { ok: false, status: 0, error: 'Network error while checking token balance.' };
+    }
+  }
+
+  async function rewardTokens(amount = 1) {
+    const jwt = getJwt();
+    if (!jwt) return { ok: false, status: 401, error: 'Sign in required.' };
+    try {
+      const r = await fetch(`${API_BASE}/api/tokens/reward`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${jwt}`,
+        },
+        body: JSON.stringify({ amount: Number(amount) || 1 }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) {
+        return { ok: false, status: r.status, error: d.error || `Could not claim reward (HTTP ${r.status}).` };
+      }
+      if (d.tokens !== undefined) updateTokenBalanceLocal(d.tokens);
+      // Always re-sync from GET /api/tokens as source of truth
+      const synced = await fetchTokenBalance();
+      return { ok: true, tokens: synced.ok ? synced.tokens : Number(d.tokens ?? 0) };
+    } catch (_) {
+      return { ok: false, status: 0, error: 'Network error while claiming token reward.' };
+    }
+  }
+
+  async function spendTokens(amount = 1) {
+    const jwt = getJwt();
+    if (!jwt) return { ok: false, status: 401, error: 'Sign in required.' };
+    try {
+      const r = await fetch(`${API_BASE}/api/tokens/spend`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${jwt}`,
+        },
+        body: JSON.stringify({ amount: Number(amount) || 1 }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 400) {
+        return { ok: false, status: 400, insufficient: true, error: d.error || 'Insufficient tokens' };
+      }
+      if (r.status === 401 || r.status === 403) {
+        return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
+      }
+      if (!r.ok || d.ok === false) {
+        return { ok: false, status: r.status, error: d.error || `Could not spend token (HTTP ${r.status}).` };
+      }
+      const next = Number(d.tokens ?? 0);
+      updateTokenBalanceLocal(next);
+      return { ok: true, tokens: next };
+    } catch (_) {
+      return { ok: false, status: 0, error: 'Network error while spending token.' };
+    }
+  }
+
+  // ---- AdMob Rewarded Ad Bridge Callback ----
+  function setAccountAdStatus(text, color) {
+    const el = document.getElementById('catAdStatus');
+    if (el) {
+      el.textContent = text || '';
+      el.style.color = color || '#a1a1aa';
+    }
+  }
+
+  function setGateAdStatus(text, color) {
+    const el = document.getElementById('cgAdMsg');
+    if (el) {
+      el.textContent = text || '';
+      el.style.color = color || '#a1a1aa';
+    }
+  }
+
+  function setAdButtonsBusy(busy) {
+    adBusy = !!busy;
+    const acctBtn = document.getElementById('catWatchAdBtn');
+    const gateBtn = document.getElementById('cgWatchAdBtn');
+    if (acctBtn) {
+      acctBtn.disabled = !!busy;
+      acctBtn.textContent = busy ? 'Loading Ad…' : 'Watch Ad (+1 Token)';
+    }
+    if (gateBtn) {
+      gateBtn.disabled = !!busy;
+      gateBtn.textContent = busy ? 'Loading Ad…' : 'Watch 1 Ad (Free)';
+    }
+  }
+
+  window.onAdMobRewardResult = async function (purpose, rewarded, errorMsg) {
+    setAdButtonsBusy(false);
+    if (purpose === 'token') {
+      if (!rewarded) {
+        setAccountAdStatus(errorMsg || 'Ad not completed. Watch the full ad to earn +1 token.', '#f87171');
+        return;
+      }
+      setAccountAdStatus('Ad completed! Crediting +1 token…', '#a1a1aa');
+      const res = await rewardTokens(1);
+      if (res.ok) {
+        setAccountAdStatus(`✓ +1 Token added! Balance: ${fmtTokens(res.tokens)}`, '#4ade80');
+      } else {
+        setAccountAdStatus(res.error || 'Could not credit token reward.', '#f87171');
+      }
+      return;
+    }
+
+    if (purpose === 'generate') {
+      if (!rewarded) {
+        setGateAdStatus(errorMsg || 'Ad not completed. Finish the ad to generate.', '#f87171');
+        return;
+      }
+      const cb = pendingGateCallback;
+      closeClipGateModal();
+      if (typeof cb === 'function') cb();
+    }
+  };
+
+  function runWebFallbackAd(purpose, onDone) {
+    if (fallbackAdTimer) return;
+    setAdButtonsBusy(true);
+    let sec = 5;
+    const update = (msg, col) => {
+      if (purpose === 'token') setAccountAdStatus(msg, col);
+      else setGateAdStatus(msg, col);
+    };
+    update(`Playing sponsored ad preview… ${sec}s remaining`, '#a1a1aa');
+    fallbackAdTimer = setInterval(() => {
+      sec -= 1;
+      if (sec > 0) {
+        update(`Playing sponsored ad preview… ${sec}s remaining`, '#a1a1aa');
+        return;
+      }
+      clearInterval(fallbackAdTimer);
+      fallbackAdTimer = null;
+      setAdButtonsBusy(false);
+      onDone();
+    }, 1000);
+  }
+
+  function triggerWatchAdForToken() {
+    if (adBusy) return;
+    if (!getJwt()) {
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.openAuthModal === 'function') {
+        window.ClipifyAuth.openAuthModal({ startup: false, reason: 'Sign in with Google or Discord to earn tokens.' });
+      }
+      return;
+    }
+    if (hasAndroidAdMob()) {
+      setAdButtonsBusy(true);
+      setAccountAdStatus('Loading Google AdMob rewarded ad…', '#a1a1aa');
+      try {
+        window.AndroidBridge.showRewardedAd('token');
+      } catch (_) {
+        setAdButtonsBusy(false);
+        setAccountAdStatus('Could not start ad right now.', '#f87171');
+      }
+      return;
+    }
+    runWebFallbackAd('token', () => window.onAdMobRewardResult('token', true, ''));
+  }
+
+  function triggerWatchAdToGenerate() {
+    if (adBusy) return;
+    if (hasAndroidAdMob()) {
+      setAdButtonsBusy(true);
+      setGateAdStatus('Loading Google AdMob rewarded ad…', '#a1a1aa');
+      try {
+        window.AndroidBridge.showRewardedAd('generate');
+      } catch (_) {
+        setAdButtonsBusy(false);
+        setGateAdStatus('Could not start ad right now.', '#f87171');
+      }
+      return;
+    }
+    runWebFallbackAd('generate', () => window.onAdMobRewardResult('generate', true, ''));
+  }
+
+  function closeClipGateModal() {
+    if (fallbackAdTimer) {
+      clearInterval(fallbackAdTimer);
+      fallbackAdTimer = null;
+    }
+    setAdButtonsBusy(false);
+    const g = document.getElementById('clipifyClipGateModal');
+    if (g) g.classList.remove('open');
+    pendingGateCallback = null;
+  }
+
+  function ensureBaseStyles() {
+    if (document.getElementById('clipifyAcctTokenStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'clipifyAcctTokenStyles';
+    style.textContent = `
+      .cat-backdrop { position: fixed; inset: 0; z-index: 2147483645 !important; display: none; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; background: rgba(0,0,0,0.86); backdrop-filter: blur(10px); }
+      .cat-backdrop.open { display: flex; }
+      .cat-box { width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto; background: #0a0a0a; border: 1px solid #262626; border-radius: 18px; padding: 24px; color: #fafafa; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 28px 80px rgba(0,0,0,0.88); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; }
+      .cat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .cat-close { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #141414; border: 1px solid #262626; color: #fafafa; cursor: pointer; font-size: 0.9rem; }
+      .cat-close:hover { border-color: #ffffff; }
+      .cat-card { background: #111113; border: 1px solid #262626; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+      .cat-btn { height: 40px; padding: 0 15px; border-radius: 10px; border: 1px solid #2e2e32; background: #18181b; color: #fafafa; font-weight: 700; font-size: 0.84rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; transition: border-color .15s ease, opacity .15s ease; }
+      .cat-btn:hover:not(:disabled) { border-color: #ffffff; }
+      .cat-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+      .cat-btn-primary { background: #ffffff; color: #000000; border-color: #ffffff; }
+      .cat-stat-pill { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.06); border: 1px solid #27272a; color: #d4d4d8; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function ensureAccountModal() {
+    ensureBaseStyles();
+    if (document.getElementById('clipifyAcctTokensModal')) return;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'clipifyAcctTokensModal';
+    wrap.className = 'cat-backdrop';
+    wrap.innerHTML = `
+      <div class="cat-box" role="dialog" aria-modal="true" aria-label="Clipify Account and Tokens">
+        <div class="cat-head">
+          <h3 id="catModalTitle" style="margin:0;font-size:1.05rem;">Account &amp; Tokens</h3>
+          <button type="button" class="cat-close" id="catCloseBtn" aria-label="Close">✕</button>
+        </div>
+        <div class="cat-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              <img id="catHeroPfp" src="${TOKEN_IMG}" alt="Avatar" style="width:50px;height:50px;border-radius:50%;object-fit:cover;border:1.5px solid #3f3f46;flex-shrink:0;">
+              <div style="min-width:0;">
+                <div id="catAcctHeroName" style="font-size:1.05rem;font-weight:900;color:#fff;word-break:break-word;">Creator</div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                  <span class="cat-stat-pill" id="catCloudStatus">Signed In</span>
+                  <span class="cat-stat-pill" id="catAcctIdPill"></span>
+                </div>
+              </div>
+            </div>
+            <button type="button" class="cat-btn" id="catRefreshBtn" style="height:34px;font-size:0.78rem;">↻ Refresh</button>
+          </div>
+        </div>
+        <div class="cat-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <img src="${TOKEN_IMG}" alt="Token" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid #3f3f46;">
+              <div>
+                <div style="font-size:0.72rem;color:#a1a1aa;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;">Token Balance</div>
+                <div style="font-size:1.95rem;line-height:1.1;font-weight:900;font-variant-numeric:tabular-nums;" id="catTokenBalance">0</div>
+              </div>
+            </div>
+            <button type="button" class="cat-btn cat-btn-primary" id="catWatchAdBtn" style="white-space:nowrap;">Watch Ad (+1 Token)</button>
+          </div>
+          <div style="font-size:0.78rem;color:#a1a1aa;line-height:1.4;">Complete 1 short rewarded ad to earn <b style="color:#fff;">+1 Token</b>. Spend 1 token to generate instantly without waiting for an ad.</div>
+          <div id="catAdStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
+        </div>
+        <div id="catRefreshMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:14px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:6px;border-top:1px solid #262626;">
+          <button type="button" class="cat-btn" id="catLogoutBtn">Sign Out</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+
+    const $ = (id) => document.getElementById(id);
+
+    function refreshUI() {
+      loadSessionFromStorage();
+      if (!activeSession) {
+        wrap.classList.remove('open');
+        updateBadges();
+        return;
+      }
+      const name = activeSession.nickname || activeSession.username || 'Creator';
+      $('catAcctHeroName').textContent = name;
+      $('catHeroPfp').src = safeAvatar(activeSession.avatar_url || activeSession.pfp_url);
+      $('catTokenBalance').textContent = fmtTokens(activeSession.tokens);
+      $('catAcctIdPill').textContent = activeSession.user_id ? `ID: ${String(activeSession.user_id).slice(0, 10)}` : 'Active';
+      updateBadges();
+    }
+    window.__clipifyAcctRefreshUI = refreshUI;
+
+    $('catCloseBtn').addEventListener('click', () => wrap.classList.remove('open'));
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.classList.remove('open'); });
+    $('catWatchAdBtn').addEventListener('click', triggerWatchAdForToken);
+    $('catRefreshBtn').addEventListener('click', async () => {
+      const msg = $('catRefreshMsg');
+      if (msg) { msg.style.color = '#a1a1aa'; msg.textContent = 'Syncing balance…'; }
+      const tokRes = await fetchTokenBalance();
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.getSession === 'function') {
+        await window.ClipifyAuth.getSession();
+      }
+      refreshUI();
+      if (msg) {
+        if (tokRes.ok) {
+          msg.style.color = '#4ade80';
+          msg.textContent = `✓ Synced (${fmtTokens(tokRes.tokens)} token${tokRes.tokens === 1 ? '' : 's'}).`;
+        } else {
+          msg.style.color = '#f87171';
+          msg.textContent = tokRes.error || 'Could not sync balance.';
+        }
+      }
+    });
+    $('catLogoutBtn').addEventListener('click', async () => {
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.signOut === 'function') {
+        await window.ClipifyAuth.signOut();
+      }
+      saveSession(null);
+      wrap.classList.remove('open');
+    });
+
+    function syncBackdropSidebarOffset() {
+      const aside = document.querySelector('aside');
+      if (aside && window.innerWidth >= 860) {
+        const r = aside.getBoundingClientRect();
+        wrap.style.paddingLeft = (r.width > 0 ? Math.ceil(r.right) + 20 : 20) + 'px';
+      } else {
+        wrap.style.paddingLeft = '20px';
+      }
+    }
+    window.addEventListener('resize', syncBackdropSidebarOffset);
+
+    window.openClipifyTokensModal = function () {
+      loadSessionFromStorage();
+      if (!activeSession && window.ClipifyAuth && typeof window.ClipifyAuth.openAuthModal === 'function') {
+        window.ClipifyAuth.openAuthModal({ startup: false });
+        return;
+      }
+      syncBackdropSidebarOffset();
+      refreshUI();
+      setAccountAdStatus('', '#a1a1aa');
+      wrap.classList.add('open');
+      if (hasAndroidAdMob()) {
+        try { window.AndroidBridge.preloadRewardedAd(); } catch (_) {}
+      }
+      fetchTokenBalance();
+    };
+  }
+
+  function ensureClipGateModal() {
+    ensureBaseStyles();
+    if (document.getElementById('clipifyClipGateModal')) return;
+
+    const g = document.createElement('div');
+    g.id = 'clipifyClipGateModal';
+    g.className = 'cat-backdrop';
+    g.innerHTML = `
+      <div class="cat-box" style="max-width:480px;" role="dialog" aria-modal="true" aria-label="Generate with Clipify AI">
+        <div class="cat-head">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="${TOKEN_IMG}" alt="Token" width="30" height="30" style="border-radius:50%;object-fit:cover;border:1px solid #3f3f46;">
+            <div>
+              <h3 style="margin:0;font-size:1.05rem;">Ready to Generate</h3>
+              <div style="font-size:0.76rem;color:#a1a1aa;">Spend 1 token or watch 1 short ad to start</div>
+            </div>
+          </div>
+          <button type="button" class="cat-close" id="cgCloseBtn" aria-label="Close">✕</button>
+        </div>
+
+        <div class="cat-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:0.94rem;font-weight:800;">Spend 1 Token</div>
+              <div style="font-size:0.78rem;color:#a1a1aa;" id="cgTokenSub">Checking balance…</div>
+            </div>
+            <button type="button" class="cat-btn cat-btn-primary" id="cgSpendBtn" style="white-space:nowrap;">Spend 1 Token</button>
+          </div>
+          <div id="cgSpendMsg" style="font-size:0.78rem;color:#f87171;min-height:14px;display:none;"></div>
+        </div>
+
+        <div class="cat-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:0.94rem;font-weight:800;">Watch 1 Ad (Free)</div>
+              <div style="font-size:0.78rem;color:#a1a1aa;">Watch 1 rewarded ad to generate right away</div>
+            </div>
+            <button type="button" class="cat-btn" id="cgWatchAdBtn" style="white-space:nowrap;">Watch 1 Ad (Free)</button>
+          </div>
+          <div id="cgAdMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(g);
+
+    document.getElementById('cgCloseBtn').addEventListener('click', closeClipGateModal);
+    g.addEventListener('click', (e) => { if (e.target === g) closeClipGateModal(); });
+    document.getElementById('cgWatchAdBtn').addEventListener('click', triggerWatchAdToGenerate);
+
+    document.getElementById('cgSpendBtn').addEventListener('click', async () => {
+      const msg = document.getElementById('cgSpendMsg');
+      const btn = document.getElementById('cgSpendBtn');
+      if (!getJwt()) {
+        closeClipGateModal();
+        if (window.ClipifyAuth && typeof window.ClipifyAuth.openAuthModal === 'function') {
+          window.ClipifyAuth.openAuthModal({ startup: false });
+        }
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+      if (msg) { msg.style.display = 'none'; msg.textContent = ''; }
+      const res = await spendTokens(1);
+      btn.disabled = false;
+      btn.textContent = 'Spend 1 Token';
+      if (!res.ok) {
+        if (msg) {
+          msg.style.display = 'block';
+          msg.textContent = res.insufficient
+            ? 'Insufficient tokens. Tap "Watch 1 Ad (Free)" below to generate.'
+            : (res.error || 'Could not spend token.');
+        }
+        return;
+      }
+      const cb = pendingGateCallback;
+      closeClipGateModal();
+      if (typeof cb === 'function') cb();
+    });
+  }
+
+  window.clipifyRequireClipGate = function (onProceed) {
+    loadSessionFromStorage();
+    // Step 1: Must have an account before generating
+    if (window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+      window.ClipifyAuth.requireAuth(() => {
+        window.clipifyRequireClipGate(onProceed);
+      }, 'Create or sign in to an account to generate clips with Clipify AI.');
+      return;
+    }
+
+    // Step 2: Signed-in user chooses Spend 1 Token or Watch 1 Ad
+    ensureClipGateModal();
+    const g = document.getElementById('clipifyClipGateModal');
+    const aside = document.querySelector('aside');
+    if (g) {
+      g.style.paddingLeft = (aside && window.innerWidth >= 860 && aside.getBoundingClientRect().width > 0)
+        ? (Math.ceil(aside.getBoundingClientRect().right) + 20) + 'px'
+        : '20px';
+    }
+    pendingGateCallback = onProceed;
+    const msg = document.getElementById('cgSpendMsg');
+    if (msg) { msg.style.display = 'none'; msg.textContent = ''; }
+    setGateAdStatus('', '#a1a1aa');
+    setAdButtonsBusy(false);
+    const cgSub = document.getElementById('cgTokenSub');
+    if (cgSub && activeSession) {
+      const name = activeSession.nickname || activeSession.username || 'Account';
+      cgSub.textContent = `${name} · Balance: ${fmtTokens(activeSession.tokens)} token${Number(activeSession.tokens) === 1 ? '' : 's'}`;
+    }
+    g.classList.add('open');
+    if (hasAndroidAdMob()) {
+      try { window.AndroidBridge.preloadRewardedAd(); } catch (_) {}
+    }
+    fetchTokenBalance();
+  };
+
+  window.openClipifyTokensModal = function () {
+    ensureAccountModal();
+    window.openClipifyTokensModal();
+  };
+
+  window.ClipifyAccount = {
+    openModal: () => window.openClipifyTokensModal(),
+    fetchTokenBalance,
+    rewardTokens,
+    spendTokens,
+  };
+  window.ClipifyGetAccountSession = function () {
+    loadSessionFromStorage();
+    return activeSession ? Object.assign({}, activeSession) : null;
+  };
+  window.ClipifyAccountSpendTokens = spendTokens;
+
+  loadSessionFromStorage();
+
+  document.addEventListener('DOMContentLoaded', () => {
+    ensureAccountModal();
+    updateBadges();
+    if (getJwt()) {
+      fetchTokenBalance();
+    }
+    document.getElementById('navLoginBtn')?.addEventListener('click', window.openClipifyTokensModal);
+    document.getElementById('navAccountTokensLink')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.openClipifyTokensModal();
+    });
+    document.querySelectorAll('[data-clipify-signin-btn]').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.preventDefault(); window.openClipifyTokensModal(); });
+    });
+    document.querySelectorAll('[data-clipify-tokens-btn]').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.preventDefault(); window.openClipifyTokensModal(); });
+    });
+    window.addEventListener('clipify:authChanged', () => {
+      loadSessionFromStorage();
+      updateBadges();
+      if (getJwt()) fetchTokenBalance();
+      const modalEl = document.getElementById('clipifyAcctTokensModal');
+      if (modalEl && modalEl.classList.contains('open') && typeof window.__clipifyAcctRefreshUI === 'function') {
+        window.__clipifyAcctRefreshUI();
+      }
+    });
+    document.querySelectorAll('[data-clipify-signout-btn]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (window.ClipifyAuth && typeof window.ClipifyAuth.signOut === 'function') await window.ClipifyAuth.signOut();
+        saveSession(null);
+      });
+    });
+  });
+})();

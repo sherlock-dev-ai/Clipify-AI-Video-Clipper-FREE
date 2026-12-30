@@ -1944,8 +1944,10 @@ function onAndroidVideoSelected(uri, filename, duration) {
               <div>
                 <label for="liveAiProviderSelect">AI Engine Provider</label>
                 <select id="liveAiProviderSelect">
+                  <option value="premium" class="prov-option-premium">★ Premium Models (VIP) 🔒</option>
+                  <option value="groq">⚡ Groq Cloud (Free)</option>
                   <option value="ollama" selected>🖥 Local Ollama</option>
-                  <option value="huggingface">☁ Free Hugging Face API</option>
+                  <option value="huggingface">☁ Hugging Face Cloud</option>
                 </select>
               </div>
             </div>
@@ -1961,6 +1963,22 @@ function onAndroidVideoSelected(uri, filename, duration) {
               <div></div>
             </div>
 
+            <div class="pref-grid-two" id="liveGroqConfigRow" style="display:none;">
+              <div>
+                <label for="liveGroqModelSelect">Groq Cloud Model (Free)</label>
+                <select id="liveGroqModelSelect">
+                  <option value="openai/gpt-oss-120b" selected>openai/gpt-oss-120b</option>
+                  <option value="openai/gpt-oss-20b">openai/gpt-oss-20b</option>
+                  <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b</option>
+                </select>
+              </div>
+              <div>
+                <label for="liveGroqKeyInput">Groq API Key (gsk_)</label>
+                <input type="password" id="liveGroqKeyInput" placeholder="gsk_... (free, no card)" autocomplete="off" style="width:100%;height:38px;padding:0 10px;border-radius:8px;background:#111318;border:1px solid rgba(255,255,255,0.14);color:#fff;font-size:0.82rem;">
+              </div>
+            </div>
+
+            
             <div class="pref-grid-two" id="liveHfConfigRow" style="display:none;">
               <div>
                 <label for="liveHfModelSelect">Hugging Face Model</label>
@@ -2500,6 +2518,8 @@ function onAndroidVideoSelected(uri, filename, duration) {
     <script src="static/clippy.js"></script>
     <script src="static/gpu_selector.js"></script>
     <script src="static/neko_fluid.js"></script>
+    <script src="static/supabase_auth.js"></script>
+    <script src="static/account_tokens.js"></script>
 </body>
 
 </html>

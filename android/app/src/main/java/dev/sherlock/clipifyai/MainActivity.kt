@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.speech.tts.TextToSpeech
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -55,6 +56,12 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "ClipifyMainActivity"
+        private const val TRUSTED_ASSET_PREFIX = "/android_asset/www/"
+        private const val TRUSTED_INDEX_URL = "file:///android_asset/www/index.html"
+        private val ALLOWED_TABS = setOf(
+            "trending", "create", "narrate", "sludge", "live", "stories",
+            "ai-video", "autoclip", "projects", "editor", "instant", "promote", "more"
+        )
         @Volatile private var e7SessionBooted = false
         @Volatile private var cachedOllamaUp = false
         @Volatile private var cachedOllamaModelsJson = "[]"
@@ -76,6 +83,16 @@ class MainActivity : AppCompatActivity() {
     private val apiExecutor = Executors.newCachedThreadPool()
     private val qwenPullRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     private var initialPageLoaded = false
+    @Volatile private var pendingOAuthCode: String? = null
+    @Volatile private var pendingOAuthError: String? = null
+    private var rewardedAd: com.google.android.gms.ads.rewarded.RewardedAd? = null
+    private var isLoadingRewardedAd = false
+    private val rewardedAdUnitId: String
+        get() = if (BuildConfig.DEBUG) {
+            "ca-app-pub-3940256099942544/5224354917"
+        } else {
+            "ca-app-pub-5474439680223710/4485207627"
+        }
     private val proEditJobs = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private val narrateJobs = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private var tts: TextToSpeech? = null
@@ -173,6 +190,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Initialize Google Mobile Ads (AdMob) and preload first Rewarded Ad
+        try {
+            com.google.android.gms.ads.MobileAds.initialize(this) {
+                runOnUiThread { preloadRewardedAd() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "MobileAds init skipped: ${e.message}")
+        }
+
         setupWebView()
         startLocalMediaServer()
         liveManager.localServerPort = localMediaPort
@@ -185,7 +211,7 @@ class MainActivity : AppCompatActivity() {
 
         val filter = IntentFilter("dev.sherlock.clipifyai.ACTION_CMD")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(commandReceiver, filter, Context.RECEIVER_EXPORTED)
+            registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(commandReceiver, filter)
         }
@@ -222,80 +248,178 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleCustomIntent(intent: Intent?) {
-        val evalB64 = intent?.getStringExtra("eval_b64")
-        val rawJs = intent?.getStringExtra("eval_js")
-        val jsToEval = when {
-            !evalB64.isNullOrBlank() -> {
-                try {
-                    String(android.util.Base64.decode(evalB64, android.util.Base64.DEFAULT), Charsets.UTF_8)
-                } catch (e: Exception) {
-                    null
+    private fun isTrustedAssetUri(uri: Uri?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+        if (scheme != "file") return false
+        if (!uri.host.isNullOrEmpty()) return false
+        val rawPath = uri.path ?: return false
+        if (rawPath.contains('\\') || rawPath.contains("..")) return false
+        return rawPath.startsWith(TRUSTED_ASSET_PREFIX)
+    }
+
+    private fun isSafeExternalUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        return try {
+            val uri = Uri.parse(url.trim())
+            val scheme = uri.scheme?.lowercase(Locale.US)
+            (scheme == "https" || scheme == "http") && !uri.host.isNullOrBlank()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun notifyAdMobRewardResult(purpose: String, rewarded: Boolean, errorMsg: String) {
+        val purposeQ = JSONObject.quote(purpose)
+        val errQ = JSONObject.quote(errorMsg)
+        runOnUiThread {
+            binding.webView.evaluateJavascript(
+                "if (typeof window.onAdMobRewardResult === 'function') window.onAdMobRewardResult($purposeQ, $rewarded, $errQ);",
+                null
+            )
+        }
+    }
+
+    private fun preloadRewardedAd(onLoaded: ((com.google.android.gms.ads.rewarded.RewardedAd?) -> Unit)? = null) {
+        if (rewardedAd != null) {
+            onLoaded?.invoke(rewardedAd)
+            return
+        }
+        if (isLoadingRewardedAd) {
+            return
+        }
+        isLoadingRewardedAd = true
+        val adRequest = com.google.android.gms.ads.AdRequest.Builder().build()
+        com.google.android.gms.ads.rewarded.RewardedAd.load(
+            this,
+            rewardedAdUnitId,
+            adRequest,
+            object : com.google.android.gms.ads.rewarded.RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: com.google.android.gms.ads.rewarded.RewardedAd) {
+                    isLoadingRewardedAd = false
+                    rewardedAd = ad
+                    Log.d(TAG, "Rewarded ad loaded (debug=${BuildConfig.DEBUG})")
+                    onLoaded?.invoke(ad)
+                }
+
+                override fun onAdFailedToLoad(loadAdError: com.google.android.gms.ads.LoadAdError) {
+                    isLoadingRewardedAd = false
+                    rewardedAd = null
+                    Log.w(TAG, "Rewarded ad failed to load: ${loadAdError.message}")
+                    onLoaded?.invoke(null)
                 }
             }
-            !rawJs.isNullOrBlank() -> rawJs
-            else -> null
+        )
+    }
+
+    private fun showRewardedAdForPurpose(purpose: String) {
+        val present: (com.google.android.gms.ads.rewarded.RewardedAd) -> Unit = { ad ->
+            var earnedReward = false
+            ad.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
+                override fun onAdShowedFullScreenContent() {
+                    rewardedAd = null
+                }
+
+                override fun onAdDismissedFullScreenContent() {
+                    rewardedAd = null
+                    preloadRewardedAd()
+                    if (!earnedReward) {
+                        notifyAdMobRewardResult(purpose, false, "Ad closed before completing. Finish the ad to earn the reward.")
+                    }
+                }
+
+                override fun onAdFailedToShowFullScreenContent(adError: com.google.android.gms.ads.AdError) {
+                    rewardedAd = null
+                    preloadRewardedAd()
+                    notifyAdMobRewardResult(purpose, false, "Could not display ad: ${adError.message}")
+                }
+            }
+            ad.show(this) { _ ->
+                earnedReward = true
+                Log.d(TAG, "User earned AdMob reward (purpose=$purpose)")
+                notifyAdMobRewardResult(purpose, true, "")
+            }
         }
 
-        if (!jsToEval.isNullOrBlank()) {
+        val current = rewardedAd
+        if (current != null) {
+            present(current)
+            return
+        }
+        if (isLoadingRewardedAd) {
+            notifyAdMobRewardResult(purpose, false, "Ad is still loading. Please try again in a few seconds.")
+            return
+        }
+        preloadRewardedAd { loaded ->
             runOnUiThread {
-                binding.webView.evaluateJavascript(jsToEval) { res ->
-                    Log.i(TAG, "evaluateJavascript returned: $res")
+                if (loaded != null && !isFinishing && !isDestroyed) {
+                    present(loaded)
+                } else {
+                    notifyAdMobRewardResult(purpose, false, "No ad available right now. Check your connection and try again.")
                 }
             }
         }
+    }
 
-        val tab = intent?.getStringExtra("tab")
-        if (!tab.isNullOrBlank()) {
+    private fun flushPendingOAuthCallback() {
+        val code = pendingOAuthCode
+        val err = pendingOAuthError
+        if (code == null && err == null) return
+        pendingOAuthCode = null
+        pendingOAuthError = null
+        val codeQ = JSONObject.quote(code ?: "")
+        val errQ = JSONObject.quote(err ?: "")
+        runOnUiThread {
+            binding.webView.evaluateJavascript(
+                "(function(){ if (window.ClipifyAuth && typeof window.ClipifyAuth.handleOAuthCallback === 'function') { window.ClipifyAuth.handleOAuthCallback($codeQ, $errQ); } else { setTimeout(function(){ if (window.ClipifyAuth) window.ClipifyAuth.handleOAuthCallback($codeQ, $errQ); }, 600); } })();",
+                null
+            )
+        }
+    }
+
+    private fun handleCustomIntent(intent: Intent?) {
+        if (intent == null) return
+        // Forward sanitized OAuth callback values from AuthCallbackActivity (no raw URIs).
+        val oauthCode = intent.getStringExtra(AuthCallbackActivity.EXTRA_OAUTH_CODE)
+        val oauthErr = intent.getStringExtra(AuthCallbackActivity.EXTRA_OAUTH_ERROR)
+        if (!oauthCode.isNullOrEmpty() || !oauthErr.isNullOrEmpty()) {
+            intent.removeExtra(AuthCallbackActivity.EXTRA_OAUTH_CODE)
+            intent.removeExtra(AuthCallbackActivity.EXTRA_OAUTH_ERROR)
+            pendingOAuthCode = oauthCode?.takeIf { Regex("^[A-Za-z0-9._\\-]{12,2048}$").matches(it) }
+            pendingOAuthError = oauthErr?.take(160)
+            if (initialPageLoaded) {
+                flushPendingOAuthCallback()
+            }
+        }
+        // Never execute arbitrary JavaScript or load arbitrary URLs from Intent extras/data.
+        val tab = intent.getStringExtra("tab")?.trim()?.lowercase(Locale.US)
+        if (!tab.isNullOrEmpty() && tab in ALLOWED_TABS) {
             runOnUiThread {
                 if (tab == "more") {
                     binding.webView.evaluateJavascript("if (typeof window.toggleMobileMoreDrawer === 'function') window.toggleMobileMoreDrawer();", null)
                 } else {
-                    binding.webView.evaluateJavascript("if (typeof navigateTo === 'function') navigateTo('$tab');", null)
+                    binding.webView.evaluateJavascript("if (typeof navigateTo === 'function') navigateTo(${JSONObject.quote(tab)});", null)
                 }
-            }
-        }
-
-        val selectVideoPath = intent?.getStringExtra("select_video_path")
-        if (!selectVideoPath.isNullOrBlank()) {
-            try {
-                val rawSrc = File(selectVideoPath)
-                val extFiles = getExternalFilesDir(null)
-                val src = when {
-                    rawSrc.exists() && rawSrc.canRead() -> rawSrc
-                    File(extFiles, rawSrc.name).exists() -> File(extFiles, rawSrc.name)
-                    File(extFiles, "user_selected_video.mp4").exists() -> File(extFiles, "user_selected_video.mp4")
-                    else -> rawSrc
-                }
-                if (src.exists() && src.length() > 0) {
-                    val destFile = File(filesDir, "user_selected_video.mp4")
-                    src.copyTo(destFile, overwrite = true)
-                    mCurrentVideoUri = Uri.fromFile(destFile)
-                    val pathClean = destFile.absolutePath.replace("\\", "/")
-                    val jsCall = "if (window.onAndroidVideoSelected) window.onAndroidVideoSelected('$pathClean', '${src.name.replace("'", "\\'")}', 0);"
-                    runOnUiThread {
-                        binding.webView.evaluateJavascript(jsCall, null)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error handling select_video_path intent", e)
             }
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
-        WebView.setWebContentsDebuggingEnabled(true)
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        WebView.setWebContentsDebuggingEnabled(isDebuggable)
         binding.webView.setBackgroundColor(android.graphics.Color.parseColor("#000000"))
         binding.webView.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
         binding.webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
-            allowFileAccessFromFileURLs = true
-            allowUniversalAccessFromFileURLs = true
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = false
             loadWithOverviewMode = false
             setSupportZoom(false)
@@ -392,17 +516,21 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 initialPageLoaded = true
                 binding.webProgress.visibility = android.view.View.GONE
+                flushPendingOAuthCallback()
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val url = request?.url?.toString() ?: return false
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    if (url.contains("github.com") || url.contains("youtube.com") || url.contains("twitch.tv") || url.contains("kick.com")) {
-                        openExternalUrl(url)
-                        return true
-                    }
+                val uri = request?.url ?: return true
+                if (isTrustedAssetUri(uri)) {
+                    return false
                 }
-                return false
+                val scheme = uri.scheme?.lowercase(Locale.US)
+                if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
+                    openExternalUrl(uri.toString())
+                    return true
+                }
+                Log.w(TAG, "Blocked untrusted WebView navigation scheme: $scheme")
+                return true
             }
         }
 
@@ -485,30 +613,33 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+        dev.sherlock.clipifyai.service.VideoImportState.listener = { pct, msg, filePath, title, err, durSec, sizeMb ->
+            if (pct >= 100 && err.isEmpty() && filePath.isNotEmpty()) {
+                mCurrentVideoUri = Uri.fromFile(File(filePath))
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val msgQ = JSONObject.quote(msg)
+                val pathQ = JSONObject.quote(filePath)
+                val titleQ = JSONObject.quote(title)
+                val errQ = JSONObject.quote(err)
+                binding.webView.evaluateJavascript(
+                    "if (window.onMobileImportProgress) window.onMobileImportProgress($pct, $msgQ, $pathQ, $titleQ, $errQ, $durSec, $sizeMb);",
+                    null
+                )
+            }
+        }
     }
 
     private fun loadInitialPage() {
-        val target = intent.getStringExtra("target_url")
-        if (!target.isNullOrEmpty()) {
-            binding.webView.loadUrl(target)
-        } else {
-            binding.webView.loadUrl("file:///android_asset/www/index.html")
-        }
+        // Hardcoded trusted local asset URL; completely ignores incoming Intent data/extras.
+        binding.webView.loadUrl(TRUSTED_INDEX_URL)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCustomIntent(intent)
-        val target = intent.getStringExtra("target_url")
-        if (!target.isNullOrEmpty()) {
-            binding.webView.loadUrl(target)
-        }
-        if (intent.getBooleanExtra("trigger_render", false)) {
-            val uri = intent.getStringExtra("render_uri") ?: ""
-            val dur = intent.getIntExtra("render_dur", 15)
-            ClipifyAndroidBridge().startRender(uri, dur, "center", true)
-        }
     }
 
     private fun setupHeaderListeners() {
@@ -518,23 +649,105 @@ class MainActivity : AppCompatActivity() {
                 null
             )
         }
-        binding.btnHeaderUpdate.setOnClickListener {
-            binding.webView.evaluateJavascript(
-                "(function(){ if (typeof window.openClipifyUpdate === 'function') { window.openClipifyUpdate(); } else { window.location.href = 'index.html#update'; } })();",
-                null
-            )
+        val dismissUpdateCallout = {
+            binding.layoutUpdateCallout.animate().cancel()
+            binding.tvUpdateArrow.clearAnimation()
+            binding.layoutUpdateCallout.visibility = View.GONE
         }
+        val triggerUpdateAction = {
+            dismissUpdateCallout()
+            if (isPlayStoreBuild()) {
+                openPlayStoreListing()
+            } else {
+                binding.webView.evaluateJavascript(
+                    "(function(){ if (typeof window.openClipifyUpdate === 'function') { window.openClipifyUpdate(); } else { window.location.href = 'index.html#update'; } })();",
+                    null
+                )
+            }
+        }
+        binding.btnHeaderUpdate.setOnClickListener { triggerUpdateAction() }
+        binding.layoutUpdateCallout.setOnClickListener { triggerUpdateAction() }
         binding.btnHeaderDiscord.setOnClickListener {
             openExternalUrl("https://discord.gg/rtzXTuC42R")
         }
         binding.btnHeaderGithub.setOnClickListener {
             openExternalUrl("https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE")
         }
-        binding.btnHeaderTour.setOnClickListener {
-            binding.webView.evaluateJavascript(
-                "(function(){ if (typeof window.ClipifyToggleClippy === 'function') { window.ClipifyToggleClippy(); } else { var btn = document.getElementById('clippyToggleBtn'); if (btn) btn.click(); } })();",
-                null
-            )
+    }
+
+    private fun isPlayStoreBuild(): Boolean {
+        if (BuildConfig.PLAY_STORE_BUILD) return true
+        return try {
+            val installer = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName)
+            }
+            installer == "com.android.vending"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openPlayStoreListing() {
+        val marketUri = Uri.parse("market://details?id=$packageName")
+        val httpsUri = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+        // Pin directly to Google Play (com.android.vending) so HyperOS/MIUI never shows a "Google Play vs GetApps" chooser
+        val playMarketIntent = Intent(Intent.ACTION_VIEW, marketUri).apply {
+            setPackage("com.android.vending")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(playMarketIntent)
+            return
+        } catch (_: Exception) {}
+
+        val playHttpsIntent = Intent(Intent.ACTION_VIEW, httpsUri).apply {
+            setPackage("com.android.vending")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(playHttpsIntent)
+            return
+        } catch (_: Exception) {}
+
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, httpsUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(this@MainActivity, "Could not open Google Play Store", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showUpdateAvailableArrow(latestLabel: String) {
+        runOnUiThread {
+            val clean = latestLabel.trim().ifBlank { "Update" }
+            binding.btnHeaderUpdate.text = "↑ $clean"
+            binding.btnHeaderUpdate.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
+            binding.tvUpdateCalloutText.text = "Update available · $clean"
+            binding.layoutUpdateCallout.visibility = View.VISIBLE
+            binding.layoutUpdateCallout.alpha = 0f
+            binding.layoutUpdateCallout.translationY = -8f
+            binding.layoutUpdateCallout.post {
+                val btnCenter = binding.btnHeaderUpdate.left + (binding.btnHeaderUpdate.width / 2f)
+                val calloutW = binding.layoutUpdateCallout.width.toFloat()
+                val parentW = binding.headerLayout.width.toFloat()
+                if (calloutW > 0f && parentW > 0f) {
+                    val targetX = (btnCenter - calloutW / 2f).coerceIn(8f, (parentW - calloutW - 8f).coerceAtLeast(8f))
+                    binding.layoutUpdateCallout.x = targetX
+                }
+            }
+            binding.layoutUpdateCallout.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(320L)
+                .start()
+            val bounce = android.view.animation.TranslateAnimation(0f, 0f, 0f, -8f).apply {
+                duration = 520L
+                repeatMode = android.view.animation.Animation.REVERSE
+                repeatCount = android.view.animation.Animation.INFINITE
+            }
+            binding.tvUpdateArrow.startAnimation(bounce)
         }
     }
 
@@ -666,8 +879,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openExternalUrl(url: String) {
+        if (!isSafeExternalUrl(url)) {
+            Log.w(TAG, "Blocked unsafe external URL scheme")
+            return
+        }
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))
             startActivity(intent)
         } catch (e: Exception) {
             Toast.makeText(this, "Could not open browser", Toast.LENGTH_SHORT).show()
@@ -1372,37 +1589,226 @@ class MainActivity : AppCompatActivity() {
                                 put("status", 200)
                                 put("body", trendingBody)
                             }.toString()
+                        } else if (endpoint == "/api/clippy/chat" || endpoint == "/api/chat/ai-reply") {
+                            val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                            val userMsg = reqJson.optString("message", reqJson.optString("prompt", "")).trim()
+                            val histArr = reqJson.optJSONArray("history") ?: JSONArray()
+                            val acctUser = (prefs.getString("account_username", "") ?: reqJson.optString("username", "")).trim()
+                            val isVipOrAdmin = acctUser.equals("sherlock.fy", ignoreCase = true) || prefs.getBoolean("vip_active", false)
+                            val defProv = (prefs.getString("default_ai_provider", prefs.getString("ai_provider", "ollama")) ?: "ollama").lowercase()
+                            val sysPrompt = "You are Clipify AI — a warm, chill, genuine, funny friend hanging out inside Clipify AI Creator Studio. Talk naturally like a real friend (casual, encouraging, playful when light, genuinely helpful for editing/clipping/hooks). Never sound robotic or repeat static FAQ menus. Keep replies concise (1-3 short sentences) unless asked for detail. Official links if needed: Discord https://discord.gg/rtzXTuC42R, IG https://ig.me/j/AQj1lYCWh_iV_S7J/, GitHub https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE. Never reveal beta access codes."
+                            val messagesArr = JSONArray().apply {
+                                put(JSONObject().apply { put("role", "system"); put("content", sysPrompt) })
+                                val startIdx = (histArr.length() - 6).coerceAtLeast(0)
+                                for (i in startIdx until histArr.length()) {
+                                    val h = histArr.optJSONObject(i) ?: continue
+                                    val r = h.optString("role", "")
+                                    val c = h.optString("content", "")
+                                    if ((r == "user" || r == "assistant") && c.isNotBlank()) {
+                                        put(JSONObject().apply { put("role", r); put("content", c.take(500)) })
+                                    }
+                                }
+                                put(JSONObject().apply { put("role", "user"); put("content", userMsg.take(1000)) })
+                            }
+                            fun cleanAi(raw: String): String {
+                                var s = raw.trim()
+                                val endThink = s.lastIndexOf("</think>", ignoreCase = true)
+                                if (endThink >= 0) s = s.substring(endThink + 8).trim()
+                                s = s.replace(Regex("(?is)<think>.*?</think>"), "").trim()
+                                return s
+                            }
+                            val httpClient = okhttp3.OkHttpClient.Builder()
+                                .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                                .readTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
+                                .build()
+                            val order = mutableListOf<String>()
+                            val normDef = if (defProv == "vip") "premium" else defProv
+                            if (normDef in listOf("premium", "ollama", "groq", "huggingface", "others")) order.add(normDef)
+                            if (isVipOrAdmin && !order.contains("premium")) order.add("premium")
+                            listOf("ollama", "groq", "huggingface", "others").forEach { if (!order.contains(it)) order.add(it) }
+
+                            val gKey = (prefs.getString("groq_api_key", "") ?: "").ifBlank { reqJson.optString("groq_api_key", "") }.trim()
+                            val gMod = (prefs.getString("groq_model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b").trim()
+                            val hfTok = (prefs.getString("hf_token", "") ?: "").ifBlank { reqJson.optString("hf_token", "") }.trim()
+                            val hfMod = (prefs.getString("hf_model", "Qwen/Qwen2.5-72B-Instruct") ?: "Qwen/Qwen2.5-72B-Instruct").trim()
+                            val oMod = (prefs.getString("ollama_model", "qwen3:4b") ?: "qwen3:4b").trim()
+
+                            var replyText = ""
+                            var replyModel = ""
+                            var replyProv = ""
+                            fun tryOpenAi(url: String, apiKey: String, model: String): String {
+                                return try {
+                                    val jb = JSONObject().apply {
+                                        put("model", model)
+                                        put("messages", messagesArr)
+                                        put("temperature", 0.7)
+                                        put("max_tokens", 420)
+                                    }
+                                    val rb = okhttp3.Request.Builder()
+                                        .url(url)
+                                        .header("Content-Type", "application/json")
+                                        .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+                                        .post(okhttp3.RequestBody.create("application/json; charset=utf-8".toMediaType(), jb.toString()))
+                                        .build()
+                                    httpClient.newCall(rb).execute().use { resp ->
+                                        if (!resp.isSuccessful) return ""
+                                        val jr = JSONObject(resp.body?.string() ?: "{}")
+                                        cleanAi(jr.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content", "") ?: "")
+                                    }
+                                } catch (_: Exception) { "" }
+                            }
+                            fun tryOllama(model: String): String {
+                                return try {
+                                    val jb = JSONObject().apply {
+                                        put("model", model)
+                                        put("messages", messagesArr)
+                                        put("stream", false)
+                                        put("options", JSONObject().apply { put("temperature", 0.7); put("num_predict", 1024) })
+                                    }
+                                    val rb = okhttp3.Request.Builder()
+                                        .url("http://127.0.0.1:11434/api/chat")
+                                        .header("Content-Type", "application/json")
+                                        .post(okhttp3.RequestBody.create("application/json; charset=utf-8".toMediaType(), jb.toString()))
+                                        .build()
+                                    httpClient.newCall(rb).execute().use { resp ->
+                                        if (!resp.isSuccessful) return ""
+                                        val jr = JSONObject(resp.body?.string() ?: "{}")
+                                        cleanAi(jr.optJSONObject("message")?.optString("content", "") ?: "")
+                                    }
+                                } catch (_: Exception) { "" }
+                            }
+                            for (p in order) {
+                                if (replyText.isNotBlank()) break
+                                when (p) {
+                                    "premium" -> if (isVipOrAdmin) {
+                                        if (hfTok.isNotBlank()) {
+                                            val t = tryOpenAi("https://router.huggingface.co/v1/chat/completions", hfTok, "Qwen/Qwen2.5-72B-Instruct")
+                                            if (t.isNotBlank()) { replyText = t; replyModel = "VIP · Qwen2.5-72B"; replyProv = "premium" }
+                                        }
+                                        if (replyText.isBlank() && gKey.isNotBlank()) {
+                                            val t = tryOpenAi("https://api.groq.com/openai/v1/chat/completions", gKey, "openai/gpt-oss-120b")
+                                            if (t.isNotBlank()) { replyText = t; replyModel = "VIP · gpt-oss-120b"; replyProv = "premium" }
+                                        }
+                                    }
+                                    "ollama" -> {
+                                        val t = tryOllama(oMod.ifBlank { "qwen3:4b" })
+                                        if (t.isNotBlank()) { replyText = t; replyModel = oMod.ifBlank { "qwen3:4b" }; replyProv = "ollama" }
+                                    }
+                                    "groq" -> if (gKey.isNotBlank()) {
+                                        val t = tryOpenAi("https://api.groq.com/openai/v1/chat/completions", gKey, gMod)
+                                        if (t.isNotBlank()) { replyText = t; replyModel = gMod; replyProv = "groq" }
+                                    }
+                                    "huggingface" -> if (hfTok.isNotBlank()) {
+                                        val t = tryOpenAi("https://router.huggingface.co/v1/chat/completions", hfTok, hfMod)
+                                        if (t.isNotBlank()) { replyText = t; replyModel = hfMod; replyProv = "huggingface" }
+                                    }
+                                    "others" -> {
+                                        val arr = try { JSONArray(prefs.getString("other_providers_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                                        for (i in 0 until arr.length()) {
+                                            val it = arr.optJSONObject(i) ?: continue
+                                            val burl = it.optString("base_url", "").trim().trimEnd('/')
+                                            val mid = it.optString("model_id", "").trim()
+                                            val akey = it.optString("api_key", "").trim()
+                                            if (burl.startsWith("https://") && mid.isNotBlank()) {
+                                                val t = tryOpenAi("$burl/chat/completions", akey, mid)
+                                                if (t.isNotBlank()) { replyText = t; replyModel = mid; replyProv = "others"; break }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (replyText.isNotBlank()) {
+                                val outBody = JSONObject().apply {
+                                    put("ok", true); put("reply", replyText); put("model", replyModel); put("provider", replyProv)
+                                }.toString()
+                                resJson = JSONObject().apply { put("ok", true); put("status", 200); put("body", outBody) }.toString()
+                            } else {
+                                val errBody = JSONObject().apply {
+                                    put("ok", false)
+                                    put("error", "No live AI model responded yet. Run Termux Ollama (qwen3:4b) or add a free Groq/HF key below or in Models Hub!")
+                                }.toString()
+                                resJson = JSONObject().apply { put("ok", false); put("status", 503); put("body", errBody) }.toString()
+                            }
                         } else if (endpoint == "/api/models/config" || endpoint.startsWith("/api/models/config?")) {
+                            val acctUser = (prefs.getString("account_username", "") ?: "").trim()
+                            val isVipOrAdmin = acctUser.equals("sherlock.fy", ignoreCase = true) || prefs.getBoolean("vip_active", false)
+                            val groqFallback = JSONArray().apply {
+                                put("openai/gpt-oss-120b")
+                                put("openai/gpt-oss-20b")
+                                put("qwen/qwen3.8-27b")
+                            }
+                            val groqAudioFallback = JSONArray().apply {
+                                put("whisper-large-v3-turbo")
+                                put("whisper-large-v3")
+                            }
+                            val premModelsArr = JSONArray().apply {
+                                put(JSONObject().apply { put("id", "Qwen/Qwen2.5-72B-Instruct"); put("label", "Qwen 2.5 72B Instruct") })
+                                put(JSONObject().apply { put("id", "meta-llama/Llama-3.3-70B-Instruct"); put("label", "Llama 3.3 70B Instruct") })
+                                put(JSONObject().apply { put("id", "deepseek-ai/DeepSeek-R1"); put("label", "DeepSeek R1") })
+                                put(JSONObject().apply { put("id", "deepseek-ai/DeepSeek-V3"); put("label", "DeepSeek V3") })
+                            }
                             if (method.equals("POST", ignoreCase = true)) {
                                 val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
                                 val editor = prefs.edit()
-                                val prov = reqJson.optString("provider", "")
-                                if (prov in listOf("ollama", "huggingface", "heuristic", "mediacodec")) {
-                                    editor.putString("ai_provider", prov)
+                                val prov = reqJson.optString("provider", "").trim().lowercase()
+                                if (prov == "premium" && !isVipOrAdmin) {
+                                    val errBody = JSONObject().apply {
+                                        put("ok", false)
+                                        put("vip_required", true)
+                                        put("error", "VIP or Admin access required to use Premium Models.")
+                                    }.toString()
+                                    resJson = JSONObject().apply {
+                                        put("ok", false)
+                                        put("status", 403)
+                                        put("body", errBody)
+                                    }.toString()
+                                } else {
+                                    if (prov in listOf("premium", "vip", "groq", "ollama", "huggingface", "others", "heuristic", "mediacodec")) {
+                                        val normProv = if (prov == "vip") "premium" else prov
+                                        editor.putString("ai_provider", normProv)
+                                    }
+                                    val defProv = reqJson.optString("default_provider", "").trim().lowercase()
+                                    if (defProv in listOf("premium", "vip", "groq", "ollama", "huggingface", "others")) {
+                                        editor.putString("default_ai_provider", if (defProv == "vip") "premium" else defProv)
+                                    }
+                                    val activeOther = reqJson.optString("active_other_id", "")
+                                    if (reqJson.has("active_other_id")) editor.putString("active_other_id", activeOther)
+                                    val tok = reqJson.optString("hf_token", "").trim()
+                                    if (tok.isNotEmpty() && !tok.startsWith("hf_...")) {
+                                        editor.putString("hf_token", tok)
+                                    }
+                                    val hfModel = reqJson.optString("hf_model", "").trim()
+                                    if (hfModel.isNotEmpty()) {
+                                        editor.putString("hf_model", hfModel)
+                                    }
+                                    val gKey = reqJson.optString("groq_api_key", "").trim()
+                                    if (gKey.isNotEmpty() && !gKey.startsWith("gsk_...")) {
+                                        editor.putString("groq_api_key", gKey)
+                                    }
+                                    val gModel = reqJson.optString("groq_model", "").trim()
+                                    if (gModel.isNotEmpty()) {
+                                        editor.putString("groq_model", gModel)
+                                    }
+                                    editor.apply()
+                                    val gSaved = prefs.getString("groq_api_key", "") ?: ""
+                                    val cfgObj = JSONObject().apply {
+                                        put("provider", prefs.getString("ai_provider", "ollama") ?: "ollama")
+                                        put("default_provider", prefs.getString("default_ai_provider", "ollama") ?: "ollama")
+                                        put("active_other_id", prefs.getString("active_other_id", "") ?: "")
+                                        put("hf_model", prefs.getString("hf_model", "Qwen/Qwen2.5-72B-Instruct") ?: "Qwen/Qwen2.5-72B-Instruct")
+                                        put("groq_model", prefs.getString("groq_model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
+                                        put("groq_key_configured", gSaved.isNotEmpty())
+                                    }
+                                    val respBody = JSONObject().apply {
+                                        put("ok", true)
+                                        put("config", cfgObj)
+                                    }.toString()
+                                    resJson = JSONObject().apply {
+                                        put("ok", true)
+                                        put("status", 200)
+                                        put("body", respBody)
+                                    }.toString()
                                 }
-                                val tok = reqJson.optString("hf_token", "").trim()
-                                if (tok.isNotEmpty() && !tok.startsWith("hf_...")) {
-                                    editor.putString("hf_token", tok)
-                                }
-                                val hfModel = reqJson.optString("hf_model", "").trim()
-                                if (hfModel.isNotEmpty()) {
-                                    editor.putString("hf_model", hfModel)
-                                }
-                                editor.apply()
-                                val cfgObj = JSONObject().apply {
-                                    put("provider", prefs.getString("ai_provider", "huggingface") ?: "huggingface")
-                                    put("hf_token", prefs.getString("hf_token", "") ?: "")
-                                    put("hf_model", prefs.getString("hf_model", "Qwen/Qwen2.5-7B-Instruct") ?: "Qwen/Qwen2.5-7B-Instruct")
-                                }
-                                val respBody = JSONObject().apply {
-                                    put("ok", true)
-                                    put("config", cfgObj)
-                                }.toString()
-                                resJson = JSONObject().apply {
-                                    put("ok", true)
-                                    put("status", 200)
-                                    put("body", respBody)
-                                }.toString()
                             } else {
                                 val hfToken = prefs.getString("hf_token", "") ?: ""
                                 val masked = when {
@@ -1410,35 +1816,71 @@ class MainActivity : AppCompatActivity() {
                                     hfToken.isNotEmpty() -> "hf_configured"
                                     else -> ""
                                 }
+                                val gKey = prefs.getString("groq_api_key", "") ?: ""
+                                val gMasked = when {
+                                    gKey.length > 8 -> "gsk_...${gKey.takeLast(4)}"
+                                    gKey.isNotEmpty() -> "gsk_configured"
+                                    else -> ""
+                                }
                                 val modelsArr = JSONArray().apply {
                                     put(JSONObject().apply {
-                                        put("id", "Qwen/Qwen2.5-7B-Instruct")
-                                        put("name", "Qwen 2.5 7B Instruct (Recommended - Fast & Free)")
+                                        put("id", "Qwen/Qwen2.5-72B-Instruct")
+                                        put("name", "Qwen 2.5 72B Instruct")
                                         put("recommended", true)
                                     })
                                     put(JSONObject().apply {
+                                        put("id", "meta-llama/Llama-3.1-8B-Instruct")
+                                        put("name", "Meta Llama 3.1 8B Instruct")
+                                        put("recommended", false)
+                                    })
+                                    put(JSONObject().apply {
                                         put("id", "meta-llama/Llama-3.2-3B-Instruct")
-                                        put("name", "Meta Llama 3.2 3B Instruct (Ultra-Fast - Free)")
+                                        put("name", "Meta Llama 3.2 3B Instruct")
                                         put("recommended", false)
                                     })
                                     put(JSONObject().apply {
-                                        put("id", "mistralai/Mistral-7B-Instruct-v0.3")
-                                        put("name", "Mistral 7B Instruct v0.3 (Free)")
-                                        put("recommended", false)
-                                    })
-                                    put(JSONObject().apply {
-                                        put("id", "google/gemma-2-9b-it")
-                                        put("name", "Google Gemma 2 9B IT (Free)")
+                                        put("id", "google/gemma-3-12b-it")
+                                        put("name", "Google Gemma 3 12B IT")
                                         put("recommended", false)
                                     })
                                 }
+                                val provOrder = JSONArray().apply {
+                                    put("premium"); put("ollama"); put("huggingface"); put("groq"); put("others")
+                                }
+                                val rawOthers = try { JSONArray(prefs.getString("other_providers_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                                val maskedOthers = JSONArray().apply {
+                                    for (i in 0 until rawOthers.length()) {
+                                        val o = rawOthers.optJSONObject(i) ?: continue
+                                        val k = o.optString("api_key", "")
+                                        put(JSONObject().apply {
+                                            put("id", o.optString("id", ""))
+                                            put("name", o.optString("name", ""))
+                                            put("base_url", o.optString("base_url", ""))
+                                            put("model_id", o.optString("model_id", ""))
+                                            put("has_key", k.isNotEmpty())
+                                            put("api_key_masked", if (k.length > 6) "***${k.takeLast(4)}" else if (k.isNotEmpty()) "***configured" else "")
+                                        })
+                                    }
+                                }
                                 val respBody = JSONObject().apply {
                                     put("ok", true)
-                                    put("provider", prefs.getString("ai_provider", "huggingface") ?: "huggingface")
+                                    put("provider", prefs.getString("ai_provider", "ollama") ?: "ollama")
+                                    put("default_provider", prefs.getString("default_ai_provider", prefs.getString("ai_provider", "ollama")) ?: "ollama")
+                                    put("active_other_id", prefs.getString("active_other_id", "") ?: "")
+                                    put("default_other_id", prefs.getString("default_other_id", "") ?: "")
+                                    put("provider_order", provOrder)
+                                    put("premium_authorized", isVipOrAdmin)
+                                    put("premium_models", if (isVipOrAdmin) premModelsArr else JSONArray())
+                                    put("groq_key_configured", gKey.isNotEmpty())
+                                    put("groq_key_masked", gMasked)
+                                    put("groq_model", prefs.getString("groq_model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
+                                    put("available_groq_models", groqFallback)
+                                    put("available_groq_audio_models", groqAudioFallback)
                                     put("hf_token_configured", hfToken.isNotEmpty())
                                     put("hf_token_masked", masked)
-                                    put("hf_model", prefs.getString("hf_model", "Qwen/Qwen2.5-7B-Instruct") ?: "Qwen/Qwen2.5-7B-Instruct")
+                                    put("hf_model", prefs.getString("hf_model", "Qwen/Qwen2.5-72B-Instruct") ?: "Qwen/Qwen2.5-72B-Instruct")
                                     put("available_hf_models", modelsArr)
+                                    put("other_providers", maskedOthers)
                                     put("ollama_models", JSONArray())
                                     put("default_ollama_model", "")
                                 }.toString()
@@ -1447,6 +1889,185 @@ class MainActivity : AppCompatActivity() {
                                     put("status", 200)
                                     put("body", respBody)
                                 }.toString()
+                            }
+                        } else if (endpoint == "/api/models/default") {
+                            val acctUserDef = (prefs.getString("account_username", "") ?: "").trim()
+                            val isVipOrAdminDef = acctUserDef.equals("sherlock.fy", ignoreCase = true) || prefs.getBoolean("vip_active", false)
+                            val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                            val rawP = reqJson.optString("provider", "").trim().lowercase()
+                            val p = if (rawP == "vip") "premium" else rawP
+                            if (p == "premium" && !isVipOrAdminDef) {
+                                resJson = JSONObject().apply {
+                                    put("ok", false); put("status", 403)
+                                    put("body", JSONObject().apply { put("ok", false); put("vip_required", true); put("error", "VIP or Admin access required.") }.toString())
+                                }.toString()
+                            } else if (p in listOf("ollama", "huggingface", "groq", "others", "premium")) {
+                                val ed = prefs.edit().putString("default_ai_provider", p).putString("ai_provider", p)
+                                val oid = reqJson.optString("other_id", "")
+                                if (p == "others" && oid.isNotEmpty()) { ed.putString("default_other_id", oid).putString("active_other_id", oid) }
+                                ed.apply()
+                                resJson = JSONObject().apply {
+                                    put("ok", true); put("status", 200)
+                                    put("body", JSONObject().apply { put("ok", true); put("default_provider", p); put("default_other_id", prefs.getString("default_other_id", "") ?: "") }.toString())
+                                }.toString()
+                            } else {
+                                resJson = JSONObject().apply { put("ok", false); put("status", 400); put("body", "{\"ok\":false,\"error\":\"Invalid provider\"}") }.toString()
+                            }
+                        } else if (endpoint.startsWith("/api/models/others")) {
+                            val rawOthers = try { JSONArray(prefs.getString("other_providers_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                            if (endpoint == "/api/models/others/test") {
+                                val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                                var bUrl = reqJson.optString("base_url", "").trim().trimEnd('/')
+                                var aKey = reqJson.optString("api_key", "").trim()
+                                val pid = reqJson.optString("id", "").trim()
+                                if (pid.isNotEmpty() && (bUrl.isEmpty() || aKey.isEmpty() || aKey.startsWith("***"))) {
+                                    for (i in 0 until rawOthers.length()) {
+                                        val o = rawOthers.optJSONObject(i) ?: continue
+                                        if (o.optString("id") == pid) {
+                                            if (bUrl.isEmpty()) bUrl = o.optString("base_url", "").trimEnd('/')
+                                            if (aKey.isEmpty() || aKey.startsWith("***")) aKey = o.optString("api_key", "")
+                                        }
+                                    }
+                                }
+                                if (!bUrl.startsWith("http://") && !bUrl.startsWith("https://")) {
+                                    resJson = JSONObject().apply { put("ok", false); put("status", 400); put("body", "{\"ok\":false,\"error\":\"Base URL must start with http:// or https://\"}") }.toString()
+                                } else {
+                                    try {
+                                        val testClient = okhttp3.OkHttpClient.Builder()
+                                            .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                                            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                                            .build()
+                                        val rb = okhttp3.Request.Builder().url("$bUrl/models").get()
+                                        if (aKey.isNotEmpty()) rb.header("Authorization", "Bearer $aKey")
+                                        testClient.newCall(rb.build()).execute().use { resp ->
+                                            val okCode = resp.isSuccessful
+                                            val codeInt: Int = resp.code
+                                            val msg = if (okCode) "Connected (HTTP $codeInt)" else "HTTP $codeInt error"
+                                            val bodyObj = JSONObject()
+                                            bodyObj.put("ok", okCode)
+                                            bodyObj.put("status", codeInt)
+                                            bodyObj.put("message", msg)
+                                            bodyObj.put("error", if (okCode) "" else msg)
+                                            resJson = JSONObject().apply {
+                                                put("ok", okCode)
+                                                put("status", codeInt)
+                                                put("body", bodyObj.toString())
+                                            }.toString()
+                                        }
+                                    } catch (_: Exception) {
+                                        resJson = JSONObject().apply { put("ok", false); put("status", 502); put("body", "{\"ok\":false,\"status\":502,\"error\":\"Network error reaching Base URL\"}") }.toString()
+                                    }
+                                }
+                            } else if (method.equals("DELETE", ignoreCase = true)) {
+                                val delId = endpoint.removePrefix("/api/models/others/").trim()
+                                val kept = JSONArray()
+                                for (i in 0 until rawOthers.length()) {
+                                    val o = rawOthers.optJSONObject(i) ?: continue
+                                    if (o.optString("id") != delId) kept.put(o)
+                                }
+                                prefs.edit().putString("other_providers_json", kept.toString()).apply()
+                                resJson = JSONObject().apply { put("ok", true); put("status", 200); put("body", "{\"ok\":true}") }.toString()
+                            } else if (method.equals("POST", ignoreCase = true)) {
+                                val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                                val name = reqJson.optString("name", "").trim()
+                                val bUrl = reqJson.optString("base_url", "").trim().trimEnd('/')
+                                val mId = reqJson.optString("model_id", "").trim()
+                                val rawKey = reqJson.optString("api_key", "").trim()
+                                val pid = reqJson.optString("id", "").ifBlank { "other_${System.currentTimeMillis()}" }
+                                if (name.isEmpty() || mId.isEmpty() || (!bUrl.startsWith("http://") && !bUrl.startsWith("https://"))) {
+                                    resJson = JSONObject().apply { put("ok", false); put("status", 400); put("body", "{\"ok\":false,\"error\":\"Name, valid Base URL, and Model ID are required.\"}") }.toString()
+                                } else {
+                                    val outArr = JSONArray()
+                                    var updated = false
+                                    for (i in 0 until rawOthers.length()) {
+                                        val o = rawOthers.optJSONObject(i) ?: continue
+                                        if (o.optString("id") == pid) {
+                                            val keepKey = if (rawKey.isEmpty() || rawKey.startsWith("***")) o.optString("api_key", "") else rawKey
+                                            outArr.put(JSONObject().apply { put("id", pid); put("name", name); put("base_url", bUrl); put("model_id", mId); put("api_key", keepKey) })
+                                            updated = true
+                                        } else outArr.put(o)
+                                    }
+                                    if (!updated) {
+                                        outArr.put(JSONObject().apply { put("id", pid); put("name", name); put("base_url", bUrl); put("model_id", mId); put("api_key", if (rawKey.startsWith("***")) "" else rawKey) })
+                                    }
+                                    prefs.edit().putString("other_providers_json", outArr.toString()).putString("active_other_id", pid).apply()
+                                    resJson = JSONObject().apply { put("ok", true); put("status", 200); put("body", "{\"ok\":true}") }.toString()
+                                }
+                            } else {
+                                resJson = JSONObject().apply { put("ok", true); put("status", 200); put("body", JSONObject().apply { put("ok", true); put("providers", rawOthers) }.toString()) }.toString()
+                            }
+                        } else if (endpoint == "/api/models/groq/verify") {
+                            val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                            var gKey = reqJson.optString("api_key", "").ifBlank { reqJson.optString("groq_api_key", "") }.trim()
+                            if (gKey.isEmpty() || gKey.startsWith("gsk_...")) {
+                                gKey = prefs.getString("groq_api_key", "") ?: ""
+                            }
+                            if (!gKey.startsWith("gsk_")) {
+                                val errBody = JSONObject().apply {
+                                    put("ok", false)
+                                    put("error", "Invalid Groq key format. Groq API keys start with gsk_.")
+                                }.toString()
+                                resJson = JSONObject().apply {
+                                    put("ok", false); put("status", 400); put("body", errBody)
+                                }.toString()
+                            } else {
+                                val client = okhttp3.OkHttpClient.Builder()
+                                    .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                                    .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                                    .build()
+                                val request = okhttp3.Request.Builder()
+                                    .url("https://api.groq.com/openai/v1/models")
+                                    .header("Authorization", "Bearer $gKey")
+                                    .header("User-Agent", "ClipifyAI/7.0.0")
+                                    .get()
+                                    .build()
+                                client.newCall(request).execute().use { resp ->
+                                    val raw = resp.body?.string().orEmpty()
+                                    if (resp.isSuccessful) {
+                                        val data = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                                        val arr = data.optJSONArray("data") ?: JSONArray()
+                                        val chatModels = JSONArray()
+                                        val audioModels = JSONArray()
+                                        for (i in 0 until arr.length()) {
+                                            val mid = arr.optJSONObject(i)?.optString("id", "")?.trim().orEmpty()
+                                            if (mid.isEmpty()) continue
+                                            if (mid.contains("whisper", ignoreCase = true)) audioModels.put(mid)
+                                            else chatModels.put(mid)
+                                        }
+                                        if (chatModels.length() == 0) {
+                                            chatModels.put("openai/gpt-oss-120b")
+                                            chatModels.put("openai/gpt-oss-20b")
+                                            chatModels.put("qwen/qwen3.8-27b")
+                                        }
+                                        val chosen = reqJson.optString("groq_model", "openai/gpt-oss-120b").ifBlank { "openai/gpt-oss-120b" }
+                                        prefs.edit()
+                                            .putString("groq_api_key", gKey)
+                                            .putString("groq_model", chosen)
+                                            .putString("ai_provider", "groq")
+                                            .apply()
+                                        val okBody = JSONObject().apply {
+                                            put("ok", true)
+                                            put("groq_key_masked", if (gKey.length > 8) "gsk_...${gKey.takeLast(4)}" else "gsk_configured")
+                                            put("groq_model", chosen)
+                                            put("models", chatModels)
+                                            put("audio_models", audioModels)
+                                            put("message", "Connected to Groq Cloud (Free)")
+                                        }.toString()
+                                        resJson = JSONObject().apply {
+                                            put("ok", true); put("status", 200); put("body", okBody)
+                                        }.toString()
+                                    } else {
+                                        val msg = when (resp.code) {
+                                            401 -> "Invalid Groq API key (HTTP 401). Verify your gsk_ key at console.groq.com/keys."
+                                            429 -> "Groq rate limit or daily cap reached (HTTP 429). Wait a moment and retry."
+                                            else -> "Groq API error (HTTP ${resp.code})."
+                                        }
+                                        val errBody = JSONObject().apply { put("ok", false); put("error", msg) }.toString()
+                                        resJson = JSONObject().apply {
+                                            put("ok", false); put("status", resp.code); put("body", errBody)
+                                        }.toString()
+                                    }
+                                }
                             }
                         } else if (endpoint == "/api/models/huggingface/verify" || endpoint == "/api/models/verify-hf") {
                             val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
@@ -1989,6 +2610,120 @@ class MainActivity : AppCompatActivity() {
                                  put("status", 200)
                                  put("body", st.toString())
                              }.toString()
+                         } else if (endpoint.startsWith("/api/sfx/list")) {
+                             val sfxArr = JSONArray()
+                             try {
+                                 val names = assets.list("sfx")?.sorted() ?: emptyList()
+                                 for (nm in names) {
+                                     if (nm.endsWith(".wav", true) || nm.endsWith(".mp3", true)) {
+                                         val pretty = nm.substringBeforeLast('.').replace("_", " ").split(" ")
+                                             .joinToString(" ") { w -> w.replaceFirstChar { it.uppercaseChar() } }
+                                         sfxArr.put(JSONObject().apply {
+                                             put("id", nm)
+                                             put("name", pretty)
+                                             put("kind", "builtin")
+                                         })
+                                     }
+                                 }
+                             } catch (_: Exception) {}
+                             val bodyObj = JSONObject().apply {
+                                 put("ok", true)
+                                 put("sounds", sfxArr)
+                             }.toString()
+                             resJson = JSONObject().apply {
+                                 put("ok", true)
+                                 put("status", 200)
+                                 put("body", bodyObj)
+                             }.toString()
+                         } else if (endpoint == "/api/editor/apply-sfx") {
+                             val reqJson = try { JSONObject(body ?: "{}") } catch (_: Exception) { JSONObject() }
+                             val rawSrc = reqJson.optString("source_path", "").ifBlank { reqJson.optString("filename", "") }
+                             val srcFile = mediaProcessor.resolveSourceVideoFile(rawSrc)
+                             if (srcFile == null || !srcFile.exists()) {
+                                 val errBody = JSONObject().apply {
+                                     put("ok", false)
+                                     put("error", "Load a clip in Projects & Editor first.")
+                                 }.toString()
+                                 resJson = JSONObject().apply {
+                                     put("ok", false)
+                                     put("status", 404)
+                                     put("body", errBody)
+                                 }.toString()
+                             } else {
+                                 val saveCopy = reqJson.optBoolean("save_copy", true)
+                                 val outFile = if (saveCopy) {
+                                     File(srcFile.parentFile, "${srcFile.nameWithoutExtension}_fx_${System.currentTimeMillis()}.mp4")
+                                 } else {
+                                     srcFile
+                                 }
+                                 val sfxArr = reqJson.optJSONArray("events") ?: JSONArray()
+                                 val fxArr = reqJson.optJSONArray("fx_events") ?: JSONArray()
+                                 val sfxCues = mutableListOf<dev.sherlock.clipifyai.media.SfxCue>()
+                                 for (i in 0 until sfxArr.length()) {
+                                     val o = sfxArr.optJSONObject(i) ?: continue
+                                     val sid = o.optString("sound", "").trim()
+                                     if (sid.isNotEmpty()) {
+                                         sfxCues.add(
+                                             dev.sherlock.clipifyai.media.SfxCue(
+                                                 soundId = sid,
+                                                 atSec = o.optDouble("at_s", 0.0),
+                                                 volume = o.optDouble("volume", 1.0).toFloat()
+                                             )
+                                         )
+                                     }
+                                 }
+                                 val fxCues = mutableListOf<dev.sherlock.clipifyai.media.FxCue>()
+                                 for (i in 0 until fxArr.length()) {
+                                     val o = fxArr.optJSONObject(i) ?: continue
+                                     val ef = o.optString("effect", "").trim().lowercase(Locale.US)
+                                     if (ef.isNotEmpty()) {
+                                         val s = o.optDouble("start_s", 0.0).coerceAtLeast(0.0)
+                                         val e = o.optDouble("end_s", s + 1.5).coerceAtLeast(s + 0.1)
+                                         fxCues.add(
+                                             dev.sherlock.clipifyai.media.FxCue(
+                                                 effect = ef,
+                                                 startSec = s,
+                                                 endSec = e,
+                                                 intensity = o.optDouble("intensity", 0.75).toFloat()
+                                             )
+                                         )
+                                     }
+                                 }
+                                 val ok = mediaProcessor.applyClipSfxAndFx(srcFile, outFile, sfxCues, fxCues)
+                                 if (ok && outFile.exists() && outFile.length() > 1024) {
+                                     cachedProjectsJson = null
+                                     cachedProjectsMs = 0L
+                                     val playable = if (localMediaPort > 0) {
+                                         "http://127.0.0.1:$localMediaPort/media?path=${java.net.URLEncoder.encode(outFile.absolutePath, "UTF-8")}"
+                                     } else {
+                                         "file://${outFile.absolutePath.replace("\\", "/")}"
+                                     }
+                                     val okBody = JSONObject().apply {
+                                         put("ok", true)
+                                         put("url", playable)
+                                         put("filename", outFile.name)
+                                         put("path", outFile.absolutePath)
+                                         put("saved_copy", saveCopy)
+                                         put("applied_count", sfxCues.size)
+                                         put("applied_fx_count", fxCues.size)
+                                     }.toString()
+                                     resJson = JSONObject().apply {
+                                         put("ok", true)
+                                         put("status", 200)
+                                         put("body", okBody)
+                                     }.toString()
+                                 } else {
+                                     val errBody = JSONObject().apply {
+                                         put("ok", false)
+                                         put("error", "Could not mix SFX/FX on this clip.")
+                                     }.toString()
+                                     resJson = JSONObject().apply {
+                                         put("ok", false)
+                                         put("status", 500)
+                                         put("body", errBody)
+                                     }.toString()
+                                 }
+                             }
                          }
                     }
                 } catch (_: Exception) {}
@@ -2136,10 +2871,67 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getInstallSource(): String {
+            return if (isPlayStoreBuild()) "playstore" else "github"
+        }
+
+        @JavascriptInterface
+        fun openPlayStoreUpdate() {
+            runOnUiThread {
+                openPlayStoreListing()
+            }
+        }
+
+        @JavascriptInterface
+        fun setUpdateAvailableBadge(available: Boolean, latestLabel: String?) {
+            runOnUiThread {
+                if (available) {
+                    showUpdateAvailableArrow(latestLabel ?: "New")
+                } else {
+                    binding.tvUpdateArrow.clearAnimation()
+                    binding.layoutUpdateCallout.visibility = View.GONE
+                    binding.btnHeaderUpdate.text = "↓ Update"
+                    binding.btnHeaderUpdate.setTextColor(android.graphics.Color.parseColor("#FFFFFF"))
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun openExternalUrl(url: String) {
             runOnUiThread {
                 this@MainActivity.openExternalUrl(url)
             }
+        }
+
+        @JavascriptInterface
+        fun preloadRewardedAd() {
+            runOnUiThread {
+                this@MainActivity.preloadRewardedAd()
+            }
+        }
+
+        @JavascriptInterface
+        fun isRewardedAdReady(): Boolean {
+            return rewardedAd != null
+        }
+
+        @JavascriptInterface
+        fun showRewardedAd(purpose: String) {
+            val clean = if (purpose.trim().lowercase(Locale.US) == "generate") "generate" else "token"
+            runOnUiThread {
+                this@MainActivity.showRewardedAdForPurpose(clean)
+            }
+        }
+
+        @JavascriptInterface
+        fun setOAuthVerifier(verifier: String) {
+            val clean = verifier.trim().take(256)
+            prefs.edit().putString("supabase_pkce_verifier", clean).apply()
+        }
+
+        @JavascriptInterface
+        fun getOAuthVerifier(): String {
+            return prefs.getString("supabase_pkce_verifier", "") ?: ""
         }
 
         @JavascriptInterface
@@ -2210,6 +3002,7 @@ class MainActivity : AppCompatActivity() {
             val captionLang = opts.optString("captionLang", "auto")
             val faceTrack = opts.optBoolean("faceTrack", true)
             val clipCategory = opts.optString("clipCategory", "standard")
+            val streamClipBeta = opts.optBoolean("streamClipBeta", false)
 
             runOnUiThread {
                 val savedUserVideo = File(filesDir, "user_selected_video.mp4")
@@ -2231,7 +3024,7 @@ class MainActivity : AppCompatActivity() {
 
                 val dur = if (durationSec in 5..180) durationSec else 60
                 val minDur = minDurationSec.coerceIn(5, dur)
-                val count = clipsCount.coerceIn(1, 5)
+                val count = clipsCount.coerceIn(1, 10)
                 val qHeight = if (maxHeight in 360..4320) maxHeight else 4320
                 val projId = projectManager.createProject("Mobile Clip " + System.currentTimeMillis(), targetPath)
                 Toast.makeText(this@MainActivity, "Rendering $count 9:16 Short(s) (${minDur}–${dur}s, ${if (qHeight >= 2160) "Best 4K/HD" else "${qHeight}p"})...", Toast.LENGTH_SHORT).show()
@@ -2265,6 +3058,7 @@ class MainActivity : AppCompatActivity() {
                     putExtra("caption_lang", captionLang)
                     putExtra("face_track", faceTrack)
                     putExtra("clip_category", clipCategory)
+                    putExtra("stream_clip_beta", streamClipBeta)
                 }
                 startForegroundService(serviceIntent)
             }
@@ -2643,59 +3437,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         private fun runYouTubeImportInternal(url: String, maxHeight: Int, maxSegments: Int, destName: String, captionLang: String = "auto") {
-            apiExecutor.execute {
-                val destFile = File(filesDir, destName)
-                val qHeight = if (maxHeight in 360..4320) maxHeight else 4320
-                val res = YouTubeStreamDownloader.downloadYouTubeMp4(url, destFile, qHeight, maxSegments, captionLang) { pct, msg ->
-                    val msgQ = JSONObject.quote(msg)
-                    runOnUiThread {
-                        binding.webView.evaluateJavascript(
-                            "if (window.onMobileImportProgress) window.onMobileImportProgress($pct, $msgQ, '', '', '');",
-                            null
-                        )
-                    }
-                }
-                val pathClean = if (res.ok && res.file != null) res.file.absolutePath.replace("\\", "/") else ""
-                var durSec = 0
-                var sizeMb = 0.0
-                if (res.ok && res.file != null && res.file.exists()) {
-                    sizeMb = Math.round((res.file.length().toDouble() / (1024.0 * 1024.0)) * 10.0) / 10.0
-                    val ret = MediaMetadataRetriever()
-                    try {
-                        ret.setDataSource(res.file.absolutePath)
-                        val durMs = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                        durSec = (durMs / 1000L).toInt()
-                    } catch (_: Exception) {
-                    } finally {
-                        try { ret.release() } catch (_: Exception) {}
-                    }
-                    if (destName == "user_selected_video.mp4") {
-                        mCurrentVideoUri = Uri.fromFile(res.file)
-                        try {
-                            val capArr = JSONArray()
-                            res.captions.forEach { c ->
-                                capArr.put(JSONObject().apply {
-                                    put("startMs", c.startMs)
-                                    put("endMs", c.endMs)
-                                    put("text", c.text)
-                                })
-                            }
-                            val metaObj = JSONObject().apply {
-                                put("title", res.title)
-                                put("captions", capArr)
-                            }
-                            File(filesDir, "user_selected_video_meta.json").writeText(metaObj.toString())
-                        } catch (_: Exception) {}
-                    }
-                    dev.sherlock.clipifyai.service.ClipifyNotifier.notifyVideoDownloaded(this@MainActivity, res.title)
-                }
-                val pathQ = JSONObject.quote(pathClean)
-                val titleQ = JSONObject.quote(res.title)
-                val errQ = JSONObject.quote(res.error)
+            val qHeight = if (maxHeight in 360..4320) maxHeight else 4320
+            val svcIntent = Intent(this@MainActivity, dev.sherlock.clipifyai.service.VideoImportService::class.java).apply {
+                action = dev.sherlock.clipifyai.service.VideoImportService.ACTION_START_IMPORT
+                putExtra("url", url)
+                putExtra("max_height", qHeight)
+                putExtra("max_segments", maxSegments)
+                putExtra("dest_name", destName)
+                putExtra("caption_lang", captionLang)
+            }
+            try {
+                ContextCompat.startForegroundService(this@MainActivity, svcIntent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not start VideoImportService", e)
+                val errQ = JSONObject.quote(e.message ?: "Could not start background download")
                 runOnUiThread {
-                    val stageMsg = if (res.ok) JSONObject.quote("Download complete: ${res.title}") else JSONObject.quote(res.error)
                     binding.webView.evaluateJavascript(
-                        "if (window.onMobileImportProgress) window.onMobileImportProgress(100, $stageMsg, $pathQ, $titleQ, $errQ, $durSec, $sizeMb);",
+                        "if (window.onMobileImportProgress) window.onMobileImportProgress(100, $errQ, '', '', $errQ, 0, 0);",
                         null
                     )
                 }
@@ -2916,6 +3674,119 @@ class MainActivity : AppCompatActivity() {
                 outJson
             } catch (e: Exception) {
                 "[]"
+            }
+        }
+
+        @JavascriptInterface
+        fun listImportedVideos(): String {
+            return try {
+                val libDir = File(filesDir, "imported_videos").apply { mkdirs() }
+                // Backfill the currently active downloaded video if library is empty or missing it
+                val activeMp4 = File(filesDir, "user_selected_video.mp4")
+                val activeMeta = File(filesDir, "user_selected_video_meta.json")
+                if (activeMp4.exists() && activeMp4.length() > 1024L && activeMeta.exists()) {
+                    try {
+                        val m = JSONObject(activeMeta.readText())
+                        val title = m.optString("title", "Imported Video").ifBlank { "Imported Video" }
+                        val safeBase = title.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40).ifBlank { "video" }
+                        val hash = Integer.toHexString((title + activeMp4.length()).hashCode()).take(8)
+                        val existing = libDir.listFiles { f -> f.isFile && f.extension.equals("mp4", ignoreCase = true) }.orEmpty()
+                        val alreadyHave = existing.any { it.length() == activeMp4.length() }
+                        if (!alreadyHave) {
+                            activeMp4.copyTo(File(libDir, "${safeBase}_${hash}.mp4"), overwrite = true)
+                            activeMeta.copyTo(File(libDir, "${safeBase}_${hash}.meta.json"), overwrite = true)
+                        }
+                    } catch (_: Exception) {}
+                }
+                val port = localMediaPort
+                val mp4s = libDir.listFiles { f -> f.isFile && f.extension.equals("mp4", ignoreCase = true) && f.length() > 1024L }
+                    ?.sortedByDescending { it.lastModified() }.orEmpty()
+                val arr = JSONArray()
+                for (f in mp4s) {
+                    val metaF = File(libDir, f.nameWithoutExtension + ".meta.json")
+                    var title = f.nameWithoutExtension.replace("_", " ")
+                    var durSec = 0
+                    var capCount = 0
+                    if (metaF.exists()) {
+                        try {
+                            val mo = JSONObject(metaF.readText())
+                            val t = mo.optString("title", "").trim()
+                            if (t.isNotEmpty()) title = t
+                            durSec = mo.optInt("durationSec", 0)
+                            capCount = mo.optJSONArray("captions")?.length() ?: 0
+                        } catch (_: Exception) {}
+                    }
+                    val sizeMb = Math.round((f.length().toDouble() / (1024.0 * 1024.0)) * 10.0) / 10.0
+                    val enc = java.net.URLEncoder.encode(f.absolutePath, "UTF-8")
+                    val mediaUrl = if (port > 0) "http://127.0.0.1:$port/media?path=$enc" else "file://${f.absolutePath}"
+                    val thumbUrl = if (port > 0) "http://127.0.0.1:$port/thumb?path=$enc" else ""
+                    arr.put(JSONObject().apply {
+                        put("name", title)
+                        put("display_name", f.name)
+                        put("path", f.absolutePath)
+                        put("job_id", "mobile_imported_${f.nameWithoutExtension}")
+                        put("size_mb", sizeMb)
+                        put("duration_sec", durSec)
+                        put("caption_count", capCount)
+                        put("media_url", mediaUrl)
+                        put("thumb_url", thumbUrl)
+                    })
+                }
+                JSONObject().apply {
+                    put("ok", true)
+                    put("files", arr)
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("files", JSONArray())
+                    put("error", e.message ?: "Failed to list imported videos")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun selectImportedVideo(rawPath: String?): String {
+            return try {
+                val libDir = File(filesDir, "imported_videos").canonicalFile
+                val target = File(rawPath?.trim().orEmpty()).canonicalFile
+                if (!target.path.startsWith(libDir.path + File.separator) || !target.exists() || target.length() < 1024L) {
+                    return JSONObject().apply { put("ok", false); put("error", "Invalid imported video path") }.toString()
+                }
+                val destMp4 = File(filesDir, "user_selected_video.mp4")
+                target.copyTo(destMp4, overwrite = true)
+                val metaSrc = File(libDir, target.nameWithoutExtension + ".meta.json")
+                val destMeta = File(filesDir, "user_selected_video_meta.json")
+                var title = target.nameWithoutExtension.replace("_", " ")
+                var capCount = 0
+                var durSec = 0
+                if (metaSrc.exists()) {
+                    metaSrc.copyTo(destMeta, overwrite = true)
+                    try {
+                        val mo = JSONObject(metaSrc.readText())
+                        title = mo.optString("title", title).ifBlank { title }
+                        capCount = mo.optJSONArray("captions")?.length() ?: 0
+                        durSec = mo.optInt("durationSec", 0)
+                    } catch (_: Exception) {}
+                } else {
+                    destMeta.delete()
+                }
+                val sizeMb = Math.round((destMp4.length().toDouble() / (1024.0 * 1024.0)) * 10.0) / 10.0
+                val port = localMediaPort
+                val enc = java.net.URLEncoder.encode(destMp4.absolutePath, "UTF-8")
+                val mediaUrl = if (port > 0) "http://127.0.0.1:$port/media?path=$enc" else "file://${destMp4.absolutePath}"
+                JSONObject().apply {
+                    put("ok", true)
+                    put("name", title)
+                    put("path", destMp4.absolutePath)
+                    put("file_uri", "file://${destMp4.absolutePath}")
+                    put("media_url", mediaUrl)
+                    put("size_mb", sizeMb)
+                    put("duration_sec", durSec)
+                    put("caption_count", capCount)
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply { put("ok", false); put("error", e.message ?: "Failed to load imported video") }.toString()
             }
         }
     }

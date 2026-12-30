@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='auto_clip.css', v='6.0.27') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='sludge.css', v='7.0.0.1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='v7_features.css', v='7.0.0') }}">
+  <script>window.__CLIPIFY_AUTH_CONFIG__ = { apiBase: {{ cf_api_base | tojson }} };</script>
 </head>
 
 <body>
@@ -66,19 +67,14 @@
     {% with active_nav='create', nav_prefix='' %}{% include '_sidebar_nav.html' %}{% endwith %}
     <div class="side-spacer"></div>
     <div class="sidebar-creature-card" id="sidebarCreatureCard" role="button" tabindex="0"
-      title="Click to play Forest Runner!">
-      <svg class="sidebar-creature-mascot" viewBox="0 0 184 96" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      title="Click to play Clipify Mini-Games!">
+      <svg class="sidebar-creature-mascot" viewBox="0 0 184 96" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
-          <linearGradient id="forestMistSky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#283b32" />
-            <stop offset="58%" stop-color="#486656" />
-            <stop offset="100%" stop-color="#2c3e34" />
+          <linearGradient id="stiltSkyGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c2f5ea" />
+            <stop offset="48%" stop-color="#6bb6c2" />
+            <stop offset="100%" stop-color="#2d6570" />
           </linearGradient>
-          <radialGradient id="forestSunGlow" cx="80%" cy="18%" r="44%">
-            <stop offset="0%" stop-color="rgba(255,240,185,0.42)" />
-            <stop offset="60%" stop-color="rgba(220,235,180,0.12)" />
-            <stop offset="100%" stop-color="rgba(220,235,180,0)" />
-          </radialGradient>
           <linearGradient id="supportPoleGrad" x1="0" y1="0" x2="1" y2="0">
             <stop offset="0%" stop-color="#85511f" />
             <stop offset="45%" stop-color="#dfaa67" />
@@ -93,127 +89,131 @@
             <stop offset="100%" stop-color="rgba(255,226,140,0)" />
           </radialGradient>
           <filter id="boardShadow" x="-20%" y="-20%" width="140%" height="150%">
-            <feDropShadow dx="0" dy="1.8" stdDeviation="1.5" flood-color="#000" flood-opacity="0.55" />
+            <feDropShadow dx="0" dy="1.8" stdDeviation="1.4" flood-color="#000" flood-opacity="0.48" />
           </filter>
         </defs>
 
-        <!-- Lush Misty Forest Sky & Warm Sun Glow -->
-        <rect x="0" y="0" width="184" height="96" fill="url(#forestMistSky)" />
-        <rect x="0" y="0" width="184" height="96" fill="url(#forestSunGlow)" />
+        <!-- Stilt Walker Mint-to-Teal Forest Sky -->
+        <rect x="0" y="0" width="184" height="96" fill="url(#stiltSkyGrad)" />
 
-        <!-- Distant Parallax Forest Trees (Authentic layered translucent round canopies) -->
-        <g opacity="0.42">
-          <polygon points="10,80 13,80 12,32 11,32" fill="#1e2d23" />
-          <circle cx="9" cy="30" r="10" fill="#3a5e44" opacity="0.72" />
-          <circle cx="16" cy="33" r="9" fill="#477052" opacity="0.68" />
-          <circle cx="12" cy="22" r="9.5" fill="#52805e" opacity="0.68" />
-
-          <polygon points="50,80 53.5,80 52.3,28 51.2,28" fill="#1e2d23" />
-          <circle cx="48" cy="30" r="10.5" fill="#3a5e44" opacity="0.68" />
-          <circle cx="56" cy="28" r="10" fill="#477052" opacity="0.72" />
-          <circle cx="52" cy="20" r="9.5" fill="#52805e" opacity="0.68" />
-
-          <polygon points="124,80 127.5,80 126.3,27 125.2,27" fill="#1e2d23" />
-          <circle cx="122" cy="29" r="10.5" fill="#3a5e44" opacity="0.68" />
-          <circle cx="130" cy="31" r="9.5" fill="#477052" opacity="0.72" />
-          <circle cx="126" cy="19" r="10" fill="#52805e" opacity="0.68" />
-
-          <polygon points="168,80 171,80 170,31 169,31" fill="#1e2d23" />
-          <circle cx="165" cy="30" r="10" fill="#3a5e44" opacity="0.72" />
-          <circle cx="173" cy="32" r="9.5" fill="#477052" opacity="0.68" />
-          <circle cx="169" cy="22" r="9.5" fill="#52805e" opacity="0.68" />
+        <!-- Far Misty Pine Silhouettes -->
+        <g opacity="0.48" fill="#2e706d">
+          <polygon points="18,16 4,76 32,76" />
+          <polygon points="62,22 48,76 76,76" />
+          <polygon points="108,14 94,76 122,76" />
+          <polygon points="164,18 150,76 178,76" />
         </g>
 
-        <!-- Foreground Left Tree (Tall Tapered Trunk + Layered Translucent Canopies) -->
-        <g class="forest-tree tree-left">
-          <polygon points="26,80 31,80 29.5,28 27.5,28" fill="#1d2920" />
-          <path d="M28.5 44 L21 34 M29 40 L36 32" stroke="#1d2920" stroke-width="1.8" stroke-linecap="round" />
-          <circle cx="20" cy="32" r="12" fill="#2e4e37" opacity="0.82" />
-          <circle cx="36" cy="33" r="11.5" fill="#395f44" opacity="0.8" />
-          <circle cx="28" cy="22" r="13" fill="#467252" opacity="0.82" />
-          <circle cx="23" cy="17" r="9" fill="#548761" opacity="0.76" />
-          <circle cx="34" cy="20" r="8.5" fill="#62996f" opacity="0.72" />
+        <!-- Mid Rolling Ridge & Emerald Pines -->
+        <path d="M0 68 Q40 54 88 64 T184 62 L184 82 L0 82 Z" fill="#215548" />
+        <g fill="#1d4d37">
+          <polygon points="36,14 18,74 54,74" />
+          <polygon points="88,26 74,74 102,74" />
+          <polygon points="142,20 126,74 158,74" />
         </g>
 
-        <!-- Foreground Right Tree (Tall Tapered Trunk + Layered Translucent Canopies) -->
-        <g class="forest-tree tree-right">
-          <polygon points="148,80 153,80 151.5,26 149.5,26" fill="#1d2920" />
-          <path d="M150.5 42 L143 32 M151 38 L158 30" stroke="#1d2920" stroke-width="1.8" stroke-linecap="round" />
-          <circle cx="143" cy="31" r="11.5" fill="#2e4e37" opacity="0.82" />
-          <circle cx="158" cy="30" r="12" fill="#395f44" opacity="0.8" />
-          <circle cx="150" cy="20" r="13" fill="#467252" opacity="0.82" />
-          <circle cx="145" cy="15" r="8.5" fill="#548761" opacity="0.76" />
-          <circle cx="156" cy="18" r="9" fill="#62996f" opacity="0.72" />
+        <!-- Rustic Wooden Fence -->
+        <g fill="#6d4329">
+          <rect x="52" y="64" width="3.5" height="12" rx="0.8" />
+          <rect x="60" y="62" width="3.5" height="14" rx="0.8" />
+          <rect x="68" y="65" width="3.5" height="11" rx="0.8" />
+          <rect x="76" y="63" width="3.5" height="13" rx="0.8" />
+          <rect x="50" y="67.5" width="31" height="2.4" rx="0.8" />
         </g>
 
-        <!-- Authentic Forest Ground Track -->
-        <rect x="0" y="79" width="184" height="5" fill="#304033" />
-        <rect x="0" y="84" width="184" height="12" fill="#7d644c" />
-        <line x1="0" y1="79" x2="184" y2="79" stroke="#48614c" stroke-width="1.1" />
-        <path d="M12 89 h7 M38 92 h6 M70 88 h7 M110 91 h7 M142 88 h6 M166 92 h5" stroke="#997d61" stroke-width="1.2" stroke-linecap="round" opacity="0.75" />
+        <!-- Iconic Broken Dead Stump (Right Side) -->
+        <path d="M150 76 L154 32 L159 40 L164 26 L169 38 L175 28 L178 76 Z" fill="#4a2d1b" />
+        <path d="M158 76 L160 40 L164 30 L166 76 Z" fill="#2d1a0e" />
+        <path d="M153 50 L143 44 L141 37" fill="none" stroke="#3b2314" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
 
-        <!-- Grass Blades along ledge -->
-        <path d="M6 79 Q7 74 9 73 M14 79 Q13 74 12 73 M22 79 Q23 74 25 73 M42 79 Q43 74 45 73 M54 79 Q53 74 52 73 M66 79 Q67 74 69 73 M110 79 Q111 74 113 73 M122 79 Q121 74 120 73 M136 79 Q137 74 139 73 M162 79 Q163 74 165 73 M174 79 Q173 74 172 73"
-          fill="none" stroke="#5b8764" stroke-width="1.1" stroke-linecap="round" opacity="0.9" />
+        <!-- Bright Green Grass & Deep Earth Soil Cross-Section -->
+        <rect x="0" y="75" width="184" height="6" fill="#58a832" />
+        <rect x="0" y="75" width="184" height="2.4" fill="#79c947" />
+        <rect x="0" y="81" width="184" height="15" fill="#3d2112" />
+        <rect x="0" y="87" width="184" height="3.2" fill="#311a0d" />
+        <path d="M14 84 h6 M48 91 h8 M92 85 h7 M138 92 h6 M166 84 h5" stroke="#5b3520" stroke-width="1.3" stroke-linecap="round" opacity="0.6" />
 
-        <!-- Animated Floating Leaves -->
-        <g class="forest-leaf-drift-1">
-          <ellipse cx="46" cy="46" rx="2.8" ry="1.3" transform="rotate(-20 46 46)" fill="#6bc279" />
-          <ellipse cx="122" cy="52" rx="2.6" ry="1.2" transform="rotate(18 122 52)" fill="#5ba668" />
+        <!-- Wooden Log Bridge with Grey Metal Straps -->
+        <g transform="translate(56, 73.2)">
+          <rect x="0" y="0" width="46" height="5.5" rx="2" fill="#9e673b" />
+          <rect x="2" y="0.7" width="42" height="1.8" rx="0.8" fill="#c9935d" />
+          <rect x="6" y="-0.3" width="2.8" height="6.1" fill="#cbd5dc" />
+          <rect x="22" y="-0.3" width="2.8" height="6.1" fill="#cbd5dc" />
+          <rect x="37" y="-0.3" width="2.8" height="6.1" fill="#cbd5dc" />
         </g>
-        <g class="forest-leaf-drift-2">
-          <ellipse cx="64" cy="34" rx="2.4" ry="1.2" transform="rotate(28 64 34)" fill="#78d487" />
-          <ellipse cx="136" cy="28" rx="2.3" ry="1.1" transform="rotate(-24 136 28)" fill="#6bc279" />
-        </g>
 
-        <!-- Animated Authentic Forest Runner Bee -->
-        <g class="forest-bee-anim">
-          <g transform="translate(126, 46)">
-            <ellipse cx="4" cy="0" rx="2.6" ry="3.4" transform="rotate(-15 4 0)" fill="rgba(255,255,255,0.82)" />
-            <ellipse cx="6.8" cy="0.5" rx="2.1" ry="2.9" transform="rotate(15 6.8 0.5)" fill="rgba(255,255,255,0.68)" />
-            <ellipse cx="5.2" cy="4.8" rx="5.2" ry="3.6" fill="#facc15" />
-            <path d="M4.1 1.4 v6.8 M7.0 1.6 v6.4" stroke="#18181b" stroke-width="1.4" />
-            <circle cx="2.3" cy="4.2" r="0.85" fill="#18181b" />
-            <path d="M10.4 4.8 l2.4 0" stroke="#18181b" stroke-width="0.95" stroke-linecap="round" />
+        <!-- Stilt Walker Hero: Pink Flamingo on Alternating Wooden Stilts -->
+        <g class="stilt-card-flamingo">
+          <!-- Planted Pivot Glow Ring -->
+          <circle cx="38" cy="75.5" r="4.2" fill="rgba(255,255,255,0.34)" />
+          <!-- Back Walnut Stilt -->
+          <line x1="48" y1="42" x2="62" y2="73" stroke="#ad611c" stroke-width="2.5" stroke-linecap="round" />
+          <rect x="53.5" y="54" width="2.6" height="2" fill="#3d2112" transform="rotate(66 54.8 55)" />
+          <!-- Flamingo Body, Wing, Tail & S-Neck -->
+          <g transform="translate(46, 48)">
+            <polygon points="-6,-1 -12,-4 -10,1" fill="#ff4d94" />
+            <ellipse cx="0" cy="0" rx="8.5" ry="5.6" transform="rotate(-6)" fill="#ff66a3" />
+            <ellipse cx="-1.5" cy="-1.5" rx="5.2" ry="3.0" transform="rotate(-14)" fill="#ff4d94" />
+            <path d="M5 -2 C10 -4 4 -12 8 -16" fill="none" stroke="#ff66a3" stroke-width="3.2" stroke-linecap="round" />
+            <circle cx="8.4" cy="-16.2" r="4" fill="#ff66a3" />
+            <path d="M11.5 -17.2 Q16.8 -16.8 17.2 -12.4 L12 -14.2 Z" fill="#ffd1dc" />
+            <path d="M14.6 -15.4 Q16.9 -14.8 17.2 -12.2 L13.8 -13.6 Z" fill="#1e1e24" />
+            <!-- Cartoon Eyes -->
+            <circle cx="7.4" cy="-19.2" r="2.1" fill="#fff" stroke="#18181b" stroke-width="0.6" />
+            <circle cx="10.2" cy="-19.2" r="2.1" fill="#fff" stroke="#18181b" stroke-width="0.6" />
+            <circle cx="8.0" cy="-18.9" r="0.9" fill="#18181b" />
+            <circle cx="10.8" cy="-18.9" r="0.9" fill="#18181b" />
           </g>
+          <!-- Front Amber Stilt -->
+          <line x1="46" y1="41" x2="38" y2="75.5" stroke="#e08b32" stroke-width="2.6" stroke-linecap="round" />
+          <line x1="44.8" y1="48" x2="41.2" y2="62" stroke="#f8f3e3" stroke-width="0.9" stroke-dasharray="2.5 20" />
+          <circle cx="38" cy="75.5" r="1.4" fill="#2e180c" />
         </g>
 
-        <!-- Center Monster (Authentic Forest Runner Sprite, Animated) -->
-        <g transform="translate(30, 21)">
+        <!-- Forest Runner Bug (Right Side, Holding Clickable "need help?" Support Sign!) -->
+        <g transform="translate(72, 23)">
           <g class="creature-runner-sprite" id="centerMonster">
-            <ellipse cx="60" cy="58" rx="13" ry="2.4" fill="rgba(8,14,10,0.55)" />
-            <path d="M57 48 L57 56.5 L61 56.5" fill="none" stroke="#ece7d0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M63 48 L63 56.5 L67 56.5" fill="none" stroke="#ece7d0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
-            <ellipse cx="50" cy="32" rx="4.5" ry="7.2" transform="rotate(-25 50 32)" fill="rgba(205,226,202,0.68)" stroke="#c5d8bd" stroke-width="1" />
-            <ellipse cx="70" cy="32" rx="4.5" ry="7.2" transform="rotate(25 70 32)" fill="rgba(205,226,202,0.68)" stroke="#c5d8bd" stroke-width="1" />
-            <path d="M57 26 Q54 18 51 16" fill="none" stroke="#c5d8bd" stroke-width="1.6" stroke-linecap="round" />
-            <path d="M63 26 Q66 18 69 16" fill="none" stroke="#c5d8bd" stroke-width="1.6" stroke-linecap="round" />
-            <ellipse cx="60" cy="27" rx="8.8" ry="7.8" fill="#82a37d" />
-            <ellipse cx="60" cy="37" rx="10.8" ry="13.5" fill="#4c6b4f" stroke="#c5d8bd" stroke-width="1.4" />
-            <ellipse cx="60" cy="38" rx="8.2" ry="11.2" fill="#3c5740" />
-            <circle cx="60" cy="43" r="9.5" fill="url(#bellyGlow)" />
-            <ellipse cx="60" cy="43" rx="6.2" ry="5.0" fill="#e8bf78" />
-            <ellipse cx="60" cy="42" rx="4.2" ry="3.0" fill="#f7da9c" />
-            <circle cx="56.5" cy="30" r="1.5" fill="#f8f2e2" />
-            <circle cx="63.5" cy="30" r="1.5" fill="#f8f2e2" />
+            <ellipse cx="60" cy="53" rx="10" ry="2" fill="rgba(8,14,10,0.45)" />
+            <path d="M57.5 45 L57.5 52 L60.8 52" fill="none" stroke="#ece7d0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M62.5 45 L62.5 52 L65.8 52" fill="none" stroke="#ece7d0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <ellipse cx="51.5" cy="31" rx="3.8" ry="6.2" transform="rotate(-24 51.5 31)" fill="rgba(215,236,212,0.72)" stroke="#c5d8bd" stroke-width="0.9" />
+            <ellipse cx="68.5" cy="31" rx="3.8" ry="6.2" transform="rotate(24 68.5 31)" fill="rgba(215,236,212,0.72)" stroke="#c5d8bd" stroke-width="0.9" />
+            <path d="M57 26 Q55 19 52.5 17" fill="none" stroke="#c5d8bd" stroke-width="1.4" stroke-linecap="round" />
+            <path d="M63 26 Q65 19 67.5 17" fill="none" stroke="#c5d8bd" stroke-width="1.4" stroke-linecap="round" />
+            <ellipse cx="60" cy="27" rx="7.6" ry="6.8" fill="#82a37d" />
+            <ellipse cx="60" cy="36" rx="9.2" ry="11.5" fill="#4c6b4f" stroke="#c5d8bd" stroke-width="1.2" />
+            <ellipse cx="60" cy="36.5" rx="7" ry="9.5" fill="#3c5740" />
+            <circle cx="60" cy="40.5" r="8" fill="url(#bellyGlow)" />
+            <ellipse cx="60" cy="40.5" rx="5.2" ry="4.2" fill="#e8bf78" />
+            <circle cx="57" cy="29.5" r="1.35" fill="#f8f2e2" />
+            <circle cx="63" cy="29.5" r="1.35" fill="#f8f2e2" />
           </g>
         </g>
 
-        <!-- Raised Arm & Clearly Visible Animated "need help?" Signboard -->
+        <!-- Small Animated Golden Bee -->
+        <g class="forest-bee-anim">
+          <g transform="translate(96, 36)">
+            <ellipse cx="3.2" cy="0" rx="2.1" ry="2.8" transform="rotate(-15 3.2 0)" fill="rgba(255,255,255,0.85)" />
+            <ellipse cx="4.2" cy="4" rx="4.2" ry="2.9" fill="#facc15" />
+            <path d="M3.2 1.2 v5.5 M5.6 1.3 v5.2" stroke="#18181b" stroke-width="1.2" />
+            <circle cx="1.9" cy="3.5" r="0.7" fill="#18181b" />
+          </g>
+        </g>
+
+        <!-- Clickable "need help?" Signboard Preserved -->
         <a href="https://ig.me/j/AQj1lYCWh_iV_S7J/" target="_blank" rel="noopener noreferrer"
           class="creature-support-board-link" id="creatureSupportLink"
           title="Need help? Click to chat with support on Instagram!"
           aria-label="Need help? Open support chat on Instagram">
-          <g transform="translate(30, 17)">
+          <g transform="translate(72, 16)">
             <g class="support-board-group" filter="url(#boardShadow)">
-              <rect x="69.5" y="1" width="2.4" height="25" rx="1.1" fill="url(#supportPoleGrad)" stroke="#59340e" stroke-width="0.5" />
-              <rect x="31" y="-5" width="58" height="17" rx="4.5" fill="url(#placardGrad)" stroke="#1e293b" stroke-width="1.1" />
-              <rect x="33" y="-3.2" width="54" height="13.4" rx="3" fill="none" stroke="#cbd5e1" stroke-width="0.6" />
-              <text x="60" y="6.2" text-anchor="middle"
-                font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif" font-size="8.2"
+              <rect x="68" y="3" width="2.2" height="23" rx="1" fill="url(#supportPoleGrad)" stroke="#59340e" stroke-width="0.5" />
+              <rect x="33" y="-3" width="54" height="16" rx="4.2" fill="url(#placardGrad)" stroke="#1e293b" stroke-width="1.05" />
+              <text x="60" y="7.4" text-anchor="middle"
+                font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif" font-size="7.8"
                 font-weight="900" fill="#0f172a" letter-spacing="0.2">need help?</text>
-              <path d="M68 39 Q72 32 71 24" fill="none" stroke="#4c6b4f" stroke-width="2.6" stroke-linecap="round" />
-              <ellipse cx="71" cy="23.5" rx="3.0" ry="2.4" fill="#82a37d" stroke="#c5d8bd" stroke-width="0.8" />
+              <path d="M67 39 Q70 32 69.2 25" fill="none" stroke="#4c6b4f" stroke-width="2.3" stroke-linecap="round" />
+              <ellipse cx="69.2" cy="24.5" rx="2.7" ry="2.1" fill="#82a37d" stroke="#c5d8bd" stroke-width="0.75" />
             </g>
           </g>
         </a>
@@ -398,10 +398,64 @@
                     Integration</strong>
                 </div>
                 <div class="provider-tabs">
-                  <button type="button" class="prov-tab active" id="provTabOllama" data-prov="ollama">🖥 Local
-                    Ollama</button>
-                  <button type="button" class="prov-tab" id="provTabHuggingFace" data-prov="huggingface">☁ Free Hugging
-                    Face API</button>
+                  <button type="button" class="prov-tab prov-tab-premium" id="provTabPremium" data-prov="premium">★ VIP Models <span class="vip-lock-pill" id="provPremiumPill">VIP 🔒</span></button>
+                  <button type="button" class="prov-tab active" id="provTabOllama" data-prov="ollama">🖥 Local Ollama</button>
+                  <button type="button" class="prov-tab" id="provTabHuggingFace" data-prov="huggingface">☁ Hugging Face</button>
+                  <button type="button" class="prov-tab" id="provTabGroq" data-prov="groq">⚡ Groq</button>
+                  <button type="button" class="prov-tab" id="provTabOthers" data-prov="others">⚙ Others</button>
+                </div>
+              </div>
+              <div class="hf-config-panel" id="othersConfigPanel" style="display:none;margin-top:14px;">
+                <div class="two">
+                  <label>Custom OpenAI-Compatible Provider
+                    <select id="othersProviderSelect">
+                      <option value="">No custom providers yet — add in Models Hub</option>
+                    </select>
+                  </label>
+                  <div style="display:flex;align-items:flex-end;gap:8px;padding-bottom:2px;">
+                    <button type="button" class="ghost" id="btnManageOthersInHub" style="height:40px;padding:0 14px;font-size:0.8rem;font-weight:600;white-space:nowrap;">Manage Custom APIs →</button>
+                    <button type="button" class="ghost" id="btnSetDefaultProvider" style="height:40px;padding:0 14px;font-size:0.8rem;font-weight:600;white-space:nowrap;">Set as Default</button>
+                  </div>
+                </div>
+                <div style="margin-top:6px;font-size:0.74rem;color:rgba(255,255,255,0.58);" id="othersStatusMsg">Configure custom OpenAI-compatible free or paid APIs under Models → Others.</div>
+              </div>
+              <div class="hf-config-panel" id="groqConfigPanel" style="display:none;margin-top:14px;">
+                <div class="two">
+                  <label>Groq Cloud Model (Free · No Card)
+                    <select id="groqModelSelect">
+                      <option value="openai/gpt-oss-120b" selected>openai/gpt-oss-120b</option>
+                      <option value="openai/gpt-oss-20b">openai/gpt-oss-20b</option>
+                      <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b</option>
+                    </select>
+                  </label>
+                  <label>Groq API Key (gsk_...)
+                    <div class="token-input-row" style="display:flex;gap:6px;align-items:center;">
+                      <input type="password" id="groqKeyInput" name="groq_api_key_secret"
+                        placeholder="gsk_xxxxxxxxxxxxxxxxxxxx" autocomplete="new-password" autocorrect="off"
+                        autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
+                        data-form-type="other" style="flex:1;min-width:0;height:40px;" />
+                      <button type="button" class="ghost" id="btnToggleGroqKeyVis" title="Show/Hide Key"
+                        style="height:40px;padding:0 10px;font-size:0.78rem;white-space:nowrap;flex-shrink:0;">Show</button>
+                      <button type="button" class="ghost" id="btnVerifyGroqKey"
+                        style="height:40px;padding:0 14px;font-size:0.8rem;font-weight:600;white-space:nowrap;flex-shrink:0;">Connect</button>
+                    </div>
+                  </label>
+                </div>
+                <div class="hf-token-status"
+                  style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:0.75rem;color:rgba(255,255,255,0.58);">
+                  <span id="groqStatusMsg">Free tier (no credit card). Audio models available: whisper-large-v3-turbo, whisper-large-v3.</span>
+                  <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer"
+                    style="color:#ffffff;text-decoration:underline;white-space:nowrap;">Get free gsk_ key ↗</a>
+                </div>
+              </div>
+              <div class="hf-config-panel" id="premiumConfigPanel" style="display:none;margin-top:14px;">
+                <div class="two">
+                  <label>★ Premium Model (VIP)
+                    <select id="premiumModelSelect"></select>
+                  </label>
+                  <div style="display:flex;align-items:flex-end;font-size:0.76rem;color:#c7d2fe;padding-bottom:10px;">
+                    <span id="premiumStatusMsg">Unlocked for VIP &amp; Admin accounts.</span>
+                  </div>
                 </div>
               </div>
               <div class="hf-config-panel" id="hfConfigPanel" style="display:none;margin-top:14px;">
@@ -931,6 +985,12 @@
                   <option value="2" selected>2 Shorts</option>
                   <option value="3">3 Shorts</option>
                   <option value="4">4 Shorts</option>
+                  <option value="5">5 Shorts</option>
+                  <option value="6">6 Shorts</option>
+                  <option value="7">7 Shorts</option>
+                  <option value="8">8 Shorts</option>
+                  <option value="9">9 Shorts</option>
+                  <option value="10">10 Shorts</option>
                 </select>
               </label>
               <label>Composition Layout
@@ -2032,34 +2092,92 @@
         </div>
       </div>
 
-      <!-- MEME & SOUND EFFECTS TIMELINE PANEL -->
-      <div style="background:#121215;border:1px solid #27272a;border-radius:14px;padding:16px;margin-bottom:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <!-- SFX & VIDEO EFFECTS STUDIO PANEL -->
+      <div id="sfxFxStudio" class="sfx-fx-studio">
+        <div class="sfx-fx-head">
           <div>
-            <h3 style="margin:0;font-size:0.98rem;font-weight:700;color:#fafafa;">Meme &amp; Sound Effects</h3>
-            <small style="color:#a1a1aa;font-size:0.78rem;">Drop meme sounds at exact timestamps on the loaded clip.</small>
+            <h3>SFX &amp; Video Effects</h3>
+            <small>Select any region on the timeline below, preview live, and add sounds or visual effects.</small>
           </div>
-          <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#fafafa;font-size:0.78rem;font-weight:600;cursor:pointer;">
+          <label class="sfx-fx-upload-btn">
             + Upload Sound
             <input type="file" id="editorSfxUploadInput" accept="audio/*,.mp3,.wav,.ogg,.m4a" style="display:none;">
           </label>
         </div>
-        <div style="display:grid;grid-template-columns:2fr auto 1fr auto 1fr auto;gap:8px;align-items:center;">
-          <select id="editorSfxSelect" style="height:36px;padding:0 10px;border-radius:8px;background:#09090b;border:1px solid #27272a;color:#fafafa;font-size:0.82rem;"></select>
-          <button type="button" id="editorSfxPreviewBtn" style="height:36px;padding:0 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#fafafa;font-size:0.8rem;font-weight:600;cursor:pointer;">▶ Preview</button>
-          <div style="display:flex;gap:4px;align-items:center;">
-            <input type="number" id="editorSfxTime" min="0" step="0.1" value="0.0" placeholder="Sec" style="width:74px;height:36px;padding:0 8px;border-radius:8px;background:#09090b;border:1px solid #27272a;color:#fafafa;font-size:0.82rem;">
-            <button type="button" id="editorSfxUseTimeBtn" title="Use current video playhead" style="height:36px;padding:0 9px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#a1a1aa;font-size:0.75rem;cursor:pointer;">Playhead</button>
+
+        <!-- Interactive Range Timeline -->
+        <div class="sfx-fx-timeline-card">
+          <div class="sfx-fx-tl-meta">
+            <span>Selected: <strong id="sfxFxRangeLabel">00:00.0 – 00:02.0 (2.0s)</strong></span>
+            <span>Length: <strong id="sfxFxDurLabel">00:10.0</strong></span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;padding:0 6px;">
-            <input type="range" id="editorSfxVol" min="10" max="150" value="100" style="width:76px;accent-color:#fafafa;">
-            <span id="editorSfxVolOut" style="font-size:0.76rem;color:#a1a1aa;min-width:34px;">100%</span>
+          <div id="sfxFxTimelineTrack" class="sfx-fx-tl-track" title="Tap to seek · drag purple handles to choose region">
+            <div id="sfxFxTimelineCues" class="sfx-fx-tl-cues"></div>
+            <div id="sfxFxSelection" class="sfx-fx-tl-selection"></div>
+            <div id="sfxFxHandleStart" class="sfx-fx-handle" title="Drag start time"></div>
+            <div id="sfxFxHandleEnd" class="sfx-fx-handle" title="Drag end time"></div>
+            <div id="sfxFxPlayhead" class="sfx-fx-playhead"></div>
           </div>
-          <button type="button" id="editorSfxAddBtn" style="height:36px;padding:0 12px;border-radius:8px;background:#27272a;border:none;color:#fafafa;font-size:0.8rem;font-weight:600;cursor:pointer;">+ Queue</button>
-          <button type="button" id="editorApplySfxBtn" style="height:36px;padding:0 14px;border-radius:8px;background:#fafafa;border:none;color:#09090b;font-size:0.8rem;font-weight:700;cursor:pointer;">Apply Sounds to Clip</button>
+          <div class="sfx-fx-presets">
+            <button type="button" class="sfx-fx-chip" data-range-preset="full">Full Clip</button>
+            <button type="button" class="sfx-fx-chip" data-range-preset="first3">First 3s</button>
+            <button type="button" class="sfx-fx-chip" data-range-preset="playhead2">At Playhead (2s)</button>
+            <button type="button" class="sfx-fx-chip" data-range-preset="last3">Last 3s</button>
+          </div>
         </div>
-        <div id="editorSfxQueue" style="display:flex;flex-direction:column;gap:6px;margin-top:10px;"></div>
-        <div id="editorSfxStatus" style="margin-top:6px;font-size:0.78rem;color:#a1a1aa;"></div>
+
+        <!-- Tabs -->
+        <div class="sfx-fx-tabs">
+          <button type="button" id="sfxFxTabSfx" class="sfx-fx-tab active">Sounds (SFX)</button>
+          <button type="button" id="sfxFxTabFx" class="sfx-fx-tab">Effects (FX)</button>
+        </div>
+
+        <!-- Sounds Pane -->
+        <div id="sfxFxPaneSfx">
+          <div id="editorSfxPadGrid" class="sfx-fx-pad-grid"></div>
+          <div class="sfx-fx-controls-row">
+            <div class="sfx-fx-slider-group">
+              <span>At <strong id="sfxFxAtReadout" style="color:#fafafa;">0.0s</strong></span>
+              <span>· Vol</span>
+              <input type="range" id="editorSfxVol" min="10" max="150" value="100">
+              <span id="editorSfxVolOut" style="min-width:36px;color:#fafafa;font-weight:600;">100%</span>
+            </div>
+            <div class="sfx-fx-btn-row">
+              <button type="button" id="editorSfxPreviewBtn" class="sfx-fx-btn">▶ Preview</button>
+              <button type="button" id="editorSfxAddBtn" class="sfx-fx-btn">+ Add Sound</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Visual Effects Pane -->
+        <div id="sfxFxPaneFx" style="display:none;">
+          <div id="editorFxPadGrid" class="sfx-fx-pad-grid"></div>
+          <div class="sfx-fx-controls-row">
+            <div class="sfx-fx-slider-group">
+              <span>Range <strong id="sfxFxFxRangeReadout" style="color:#fafafa;">0.0s – 2.0s</strong></span>
+              <span>· Power</span>
+              <input type="range" id="editorFxIntensity" min="20" max="100" value="75">
+              <span id="editorFxIntensityOut" style="min-width:36px;color:#fafafa;font-weight:600;">75%</span>
+            </div>
+            <div class="sfx-fx-btn-row">
+              <button type="button" id="editorFxPreviewBtn" class="sfx-fx-btn">▶ Preview FX</button>
+              <button type="button" id="editorFxAddBtn" class="sfx-fx-btn">+ Add Effect</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unified Queue -->
+        <div id="editorSfxQueue" class="sfx-fx-queue"></div>
+
+        <!-- Action Footer -->
+        <div class="sfx-fx-footer">
+          <label class="sfx-fx-copy-toggle">
+            <input type="checkbox" id="editorSfxSaveCopy" checked>
+            <span>Save as new copy (keep original safe)</span>
+          </label>
+          <button type="button" id="editorApplySfxBtn" class="sfx-fx-btn primary">Apply Sounds &amp; FX</button>
+        </div>
+        <div id="editorSfxStatus" style="margin-top:8px;font-size:0.78rem;color:#a1a1aa;"></div>
       </div>
 
       <!-- CLIPPED SHORTS GALLERY / FILMSTRIP TRAY -->
@@ -2215,6 +2333,20 @@
                     style="width:100px;padding:5px 8px;">
                 </label>
               </div>
+            </div>
+
+            <!-- BETA: Clip Without Downloading Full YT Video -->
+            <div class="instant-control-group" style="margin-top:4px;">
+              <label for="instantStreamClipToggle" class="instant-stream-beta-row">
+                <div class="instant-stream-beta-copy">
+                  <span class="instant-stream-beta-title">
+                    Clip Without Full Download
+                    <span class="instant-beta-pill">BETA</span>
+                  </span>
+                  <small>Streams only the selected window(s) directly from YouTube without downloading the whole video.</small>
+                </div>
+                <input type="checkbox" id="instantStreamClipToggle" class="instant-beta-switch">
+              </label>
             </div>
 
             <!-- Launch Button -->
@@ -2414,8 +2546,11 @@
               <div>
                 <label for="storyProviderSelect" style="display:block;font-size:0.72rem;font-weight:700;color:#a1a1aa;margin-bottom:4px;letter-spacing:0.04em;">AI PROVIDER</label>
                 <select id="storyProviderSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.82rem;">
-                  <option value="ollama">Local Ollama</option>
-                  <option value="huggingface">Hugging Face Cloud</option>
+                  <option value="premium" class="prov-option-premium">★ VIP Models 🔒</option>
+                  <option value="ollama" selected>Local Ollama</option>
+                  <option value="huggingface">Hugging Face</option>
+                  <option value="groq">Groq (Free Cloud)</option>
+                  <option value="others">Others (Custom API)</option>
                 </select>
               </div>
               <div>
@@ -2553,9 +2688,18 @@
 
             <div style="width:100%;max-width:340px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <button type="button" id="storyGenerateBtn" class="primary" style="flex:1;min-width:170px;height:44px;background:#fafafa;color:#09090b;border:1px solid #fafafa;border-radius:10px;font-weight:700;font-size:0.92rem;cursor:pointer;">Generate video</button>
-              <div id="storyCooldownWrap" style="display:none;align-items:center;gap:10px;background:#121215;border:1px solid #3f3f46;border-radius:10px;padding:6px 10px;">
-                <span style="font-size:0.78rem;color:#d4d4d8;font-weight:600;">Unlock with VIP</span>
-                <button type="button" id="storyUnlockVipBtn" style="height:30px;padding:0 12px;background:#fafafa;color:#09090b;border:none;border-radius:7px;font-size:0.76rem;font-weight:800;cursor:pointer;">Get VIP ✦</button>
+              <div id="storyCooldownWrap" style="display:none;width:100%;box-sizing:border-box;flex-direction:column;gap:8px;background:#121215;border:1px solid #3f3f46;border-radius:10px;padding:8px 10px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap;">
+                  <span style="font-size:0.78rem;color:#d4d4d8;font-weight:600;">Unlock with VIP</span>
+                  <button type="button" id="storyUnlockVipBtn" style="height:30px;padding:0 12px;background:#fafafa;color:#09090b;border:none;border-radius:7px;font-size:0.76rem;font-weight:800;cursor:pointer;white-space:nowrap;">Get VIP ✦</button>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding-top:8px;border-top:1px solid #27272a;flex-wrap:wrap;">
+                  <span style="font-size:0.74rem;color:#c7d2fe;font-weight:600;">Be a Bug Hunter for 10x usage</span>
+                  <button type="button" id="storyBugHunterDiscordBtn" style="height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;background:rgba(99,102,241,0.18);color:#e0e7ff;border:1px solid #6366f1;border-radius:7px;font-size:0.74rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+                    <span>Discord</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -3616,37 +3760,79 @@
     <!-- Mini Game Modal Popup -->
     <div id="miniGameModal" class="mini-game-modal-overlay" hidden>
       <div class="mini-game-modal-content" role="dialog" aria-modal="true" aria-labelledby="miniGameTitle">
-        <div class="mini-game-header">
+        <div class="mini-game-header" style="flex-wrap:wrap;gap:10px;">
           <div class="mini-game-title-group">
-            <span class="mini-game-icon">🌲</span>
+            <span class="mini-game-icon" id="miniGameIcon">🦩</span>
             <div>
-              <h3 id="miniGameTitle">Clipify Forest Runner</h3>
-              <span class="mini-game-sub">Jump over woodland hazards · Spacebar or Up Arrow</span>
+              <h3 id="miniGameTitle">Clipify Stilt Walker</h3>
+              <span class="mini-game-sub" id="miniGameSub">Hold &amp; release (or drag right) to walk · Spacebar or Touch</span>
             </div>
           </div>
+          <div class="mg-switcher" role="tablist" aria-label="Switch mini-game">
+            <button type="button" class="mg-sw-btn active" id="mgSwitchStilt" data-mg="stilt" role="tab" aria-selected="true">Stilt Walker</button>
+            <button type="button" class="mg-sw-btn" id="mgSwitchForest" data-mg="forest" role="tab" aria-selected="false">Forest Runner</button>
+          </div>
           <div class="mini-game-hud">
-            <span class="hud-item"><small>SCORE</small> <b id="game-score-vis">0</b></span>
-            <span class="hud-item best"><small>BEST</small> <b id="game-best-vis">0</b></span>
+            <span class="hud-item"><small>SCORE</small> <b id="game-score-vis">0m</b></span>
+            <span class="hud-item best"><small>BEST</small> <b id="game-best-vis">0m</b></span>
           </div>
           <button type="button" class="mini-game-close-btn" id="btnCloseMiniGame"
             aria-label="Close Mini Game">✕</button>
         </div>
-        <div class="mini-game-canvas-wrap">
+        <div class="mini-game-canvas-wrap" style="position:relative;">
+          <canvas id="sidebar-stilt-game" width="880" height="270" tabindex="0"
+            style="display:block;width:100%;height:auto;aspect-ratio:880/270;touch-action:none;cursor:pointer;"
+            aria-label="Stilt Walker. Hold and release or drag right to walk."></canvas>
           <canvas id="sidebar-forest-game" width="880" height="270" tabindex="0"
+            style="display:none;"
             aria-label="Forest runner. Press Space or Up arrow to jump."></canvas>
           <span id="game-score" class="sr-only" style="display:none;" aria-hidden="true">0</span>
           <span id="game-best" class="sr-only" style="display:none;" aria-hidden="true">0</span>
           <span id="game-state" class="sr-only" style="display:none;" aria-hidden="true">ready</span>
         </div>
-        <div class="mini-game-footer" style="flex-wrap:wrap;gap:12px;">
-          <div class="mini-game-controls-hint">
-            <kbd>Space</kbd> or <kbd>↑</kbd> Jump &nbsp;•&nbsp; <kbd>P</kbd> Pause &nbsp;•&nbsp; <kbd>R</kbd> Restart
-            &nbsp;•&nbsp; Click / Tap screen to jump
+        <div class="mini-game-footer" style="flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+          <div class="mini-game-controls-hint" id="miniGameHint">
+            <kbd>Hold</kbd> / <kbd>Drag Right</kbd> Stride &nbsp;•&nbsp; <kbd>Space</kbd> Walk &nbsp;•&nbsp; <kbd>R</kbd> Restart
           </div>
-          <div style="display:flex;gap:8px;">
+          <div id="mgCharPicker" style="display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:999px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);">
+            <button type="button" class="mg-char-btn active" data-stilt-char="flamingo">Flamingo</button>
+            <button type="button" class="mg-char-btn" data-stilt-char="goat">Goat</button>
+            <button type="button" class="mg-char-btn" data-stilt-char="duck">Duck</button>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="mini-game-btn" id="btnShareGameScore" style="background:rgba(99,102,241,0.18);border-color:rgba(129,140,248,0.42);color:#e0e7ff;">Share Score</button>
             <button type="button" class="mini-game-btn" id="btnRestartGame">Restart Run</button>
           </div>
         </div>
+        <style>
+          .mg-switcher {
+            display: inline-flex; align-items: center; gap: 3px; padding: 3px;
+            border-radius: 999px; background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.14);
+          }
+          .mg-sw-btn {
+            height: 26px; padding: 0 11px; border-radius: 999px; border: none;
+            background: transparent; color: #a1a1aa; font-size: 0.72rem; font-weight: 700;
+            cursor: pointer; transition: background 0.14s, color 0.14s; white-space: nowrap;
+          }
+          .mg-sw-btn.active { background: #f4f4f5; color: #09090b; }
+          .mg-char-btn {
+            height: 24px; padding: 0 9px; border-radius: 999px; border: none;
+            background: transparent; color: #a1a1aa; font-size: 0.68rem; font-weight: 700; cursor: pointer;
+          }
+          .mg-char-btn.active { background: rgba(121,201,71,0.24); color: #d9f99d; border: 1px solid rgba(121,201,71,0.45); }
+          @media (max-width: 768px) {
+            #miniGameModal .mini-game-modal-content { width: 96vw !important; max-width: 96vw !important; max-height: 92dvh; overflow-y: auto; }
+            #miniGameModal .mini-game-canvas-wrap { height: 220px !important; min-height: 220px !important; flex-shrink: 0 !important; }
+            #miniGameModal #sidebar-stilt-game { width: 100% !important; height: 220px !important; aspect-ratio: auto !important; }
+            #miniGameModal .clipify-fx-bar,
+            #miniGameModal .mini-game-companion-bar { display: none !important; }
+          }
+          body.is-android-app #miniGameModal .clipify-fx-bar,
+          body.is-android-app #miniGameModal .mini-game-companion-bar,
+          html.is-android #miniGameModal .clipify-fx-bar,
+          html.is-android #miniGameModal .mini-game-companion-bar { display: none !important; }
+        </style>
         <style>
           .clipify-fx-bar {
             display: flex;
@@ -4143,6 +4329,8 @@
               </div>
             </div>
           </div>
+          <!-- Models Hub: Groq + Others + Set as Default mount point -->
+          <div id="modelHubProvidersMount" style="margin-top:20px;"></div>
         </div>
       </div>
     </div>
@@ -4249,10 +4437,11 @@
   </main>
   <script src="{{ url_for('static', filename='pipeline_status.js', v='4.0.12') }}"></script>
   <script src="{{ url_for('static', filename='review_player.js', v='4.0.12') }}"></script>
-  <script src="{{ url_for('static', filename='forest_game.js', v='7.0.0.1') }}"></script>
-  <script src="{{ url_for('static', filename='updater.js', v='7.0.0.1') }}"></script>
+  <script src="{{ url_for('static', filename='stilt_walker.js', v='1.0.0') }}"></script>
+  <script src="{{ url_for('static', filename='forest_game.js', v='7.1.0') }}"></script>
+  <script src="{{ url_for('static', filename='updater.js', v='7.0.0.2') }}"></script>
   <script src="{{ url_for('static', filename='model_hub.js', v='6.0.17.3') }}"></script>
-  <script src="{{ url_for('static', filename='android_bridge.js', v='6.0.15.2') }}"></script>
+  <script src="{{ url_for('static', filename='android_bridge.js', v='7.0.1') }}"></script>
   <script src="{{ url_for('static', filename='app.js', v='6.0.52') }}"></script>
   <script src="{{ url_for('static', filename='beta_matrix.js', v='7.0.0.1') }}"></script>
   <script src="{{ url_for('static', filename='tour.js', v='7.0.0.1') }}"></script>
@@ -4261,11 +4450,14 @@
   <script src="{{ url_for('static', filename='clippy.js', v='6.0.22') }}"></script>
   <script src="{{ url_for('static', filename='trending.js', v='6.0.20') }}"></script>
   <script src="{{ url_for('static', filename='auto_clip.js', v='6.0.27') }}"></script>
-  <script src="{{ url_for('static', filename='promote_clips.js', v='7.0.0.1') }}"></script>
+  <script src="{{ url_for('static', filename='promote_clips.js', v='7.0.1') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='sfx_fx_studio.css', v='1.0.1') }}">
+  <script src="{{ url_for('static', filename='sfx_fx_studio.js', v='1.0.0') }}"></script>
   <script src="{{ url_for('static', filename='caption_playground.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='gpu_selector.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='pro_editor.js', v='7.0.0.1') }}"></script>
-  <script src="{{ url_for('static', filename='account_tokens.js', v='7.0.0.1') }}"></script>
+  <script src="{{ url_for('static', filename='supabase_auth.js', v='1.0.0') }}"></script>
+  <script src="{{ url_for('static', filename='account_tokens.js', v='7.0.7') }}"></script>
   <script src="{{ url_for('static', filename='sludge.js', v='7.0.0') }}"></script>
   <script src="{{ url_for('static', filename='animated_stories.js', v='6.0.52') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='story_captions.css', v='1.0.0') }}">
@@ -4282,5 +4474,7 @@
   </script>
 </body>
 <script src="{{ url_for('static', filename='v7_features.js', v='7.0.0') }}"></script>
+<script src="{{ url_for('static', filename='ai_engine_bar.js', v='7.0.2') }}"></script>
+<script src="{{ url_for('static', filename='global_chat.js', v='7.1.8') }}"></script>
 
 </html>

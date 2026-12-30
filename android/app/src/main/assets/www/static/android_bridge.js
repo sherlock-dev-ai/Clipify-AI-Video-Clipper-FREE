@@ -134,6 +134,21 @@
         endpoint = '/api/' + endpoint.split('/api/')[1];
       }
 
+      // Standalone mobile Previously Imported Videos library (preserves saved YouTube captions)
+      if (endpoint.startsWith('/api/open-downloaded-videos')) {
+        if (window.AndroidBridge && window.AndroidBridge.listImportedVideos) {
+          const raw = window.AndroidBridge.listImportedVideos();
+          return new Response(raw || '{"ok":true,"files":[]}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, files: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
       // Try desktop bridge connection asynchronously if available (skip standalone mobile-handled Stories & VIP routes)
       if (!endpoint.startsWith('/api/stories') && !endpoint.startsWith('/api/vip/') && window.AndroidBridge && (window.AndroidBridge.callApiAsync || window.AndroidBridge.callApi)) {
         try {
@@ -163,9 +178,15 @@
       // Real Mobile Render Progress Listener (driven by RenderForegroundService -> AndroidMediaProcessor)
       function appendMobileLog(jobObj, line) {
         if (!jobObj || !line) return;
+        const msg = String(line).trim();
+        if (!msg) return;
         if (!Array.isArray(jobObj.logs)) jobObj.logs = [];
-        if (jobObj.logs[jobObj.logs.length - 1] !== line) {
-          jobObj.logs.push(line);
+        if (!Array.isArray(jobObj.events)) jobObj.events = [];
+        if (jobObj.logs[jobObj.logs.length - 1] !== msg) {
+          jobObj.logs.push(msg);
+          jobObj.events.push({ kind: 'log', message: msg });
+          if (jobObj.logs.length > 150) jobObj.logs.splice(0, jobObj.logs.length - 150);
+          if (jobObj.events.length > 150) jobObj.events.splice(0, jobObj.events.length - 150);
         }
       }
 
@@ -290,7 +311,10 @@
             window._activeMobileRenderJob.clips = clipsArr;
           } else if (pct >= 100 && !hasOutput) {
             window._activeMobileRenderJob.status = 'error';
-            window._activeMobileRenderJob.error = stage || 'Render failed';
+            const errMsg = stage || 'Render failed';
+            window._activeMobileRenderJob.error = errMsg;
+            window._activeMobileRenderJob.detail = errMsg;
+            appendMobileLog(window._activeMobileRenderJob, `[Error] ${errMsg}`);
           }
         }
         if (window._activeSludgeJob) {
@@ -466,7 +490,7 @@
         const isSplit = reqBody.layout === 'split' || reqBody.split_screen === '1' || reqBody.gaming_split === '1';
         const layoutMode = isSplit ? 'split' : 'center';
         const captionsOn = reqBody.captions !== 'no' && reqBody.disable_captions !== '1' && reqBody.captions_enabled !== '0';
-        const count = Math.max(1, Math.min(5, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
+        const count = Math.max(1, Math.min(10, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
 
         window._activeMobileRenderJob = {
           ok: true,
@@ -477,6 +501,7 @@
           stage: 'Initializing hardware Media3 HD engine...',
           detail: 'Preparing real MP4 render...',
           logs: [`[Media3] Starting ${layoutMode} HD render (${minDur}–${dur}s, ${count} clip(s), captions=${captionsOn})...`],
+          events: [{ kind: 'log', message: `[Media3] Starting ${layoutMode} HD render (${minDur}–${dur}s, ${count} clip(s), captions=${captionsOn})...` }],
           outputs: [],
           candidates: [],
           output_metadata: {}
@@ -484,7 +509,9 @@
 
         const maxHeight = parseInt(window._mobileSelectedImportQuality || document.querySelector('.mobile-import-quality-select')?.value || '4320', 10) || 4320;
         const pgState = window.captionPlaygroundState || {};
-        const captionStyle = reqBody.caption_accent || pgState.styleId || 'dynamic';
+        // Ensure default mobile caption design respects user selection (HTML default: dynamic)
+        const activeCapSel = document.getElementById('betaCaptionAccent')?.value || document.getElementById('captionAccentSelect')?.value || '';
+        const captionStyle = reqBody.caption_accent || activeCapSel || pgState.styleId || 'dynamic';
         const captionFont = reqBody.font || document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold';
         const captionSize = Number(reqBody.caption_font_size || pgState.fontSize || 44) || 44;
         const captionYPct = Number(reqBody.caption_y_pct || pgState.yPercent || 75) || 75;
@@ -568,7 +595,7 @@
           clips: []
         };
 
-        const count = Math.max(1, Math.min(5, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
+        const count = Math.max(1, Math.min(10, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
         const pgState = window.captionPlaygroundState || {};
         const rawCreateFont = window._mobileInstantFont || document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold';
         const instantFont = (rawCreateFont && rawCreateFont !== 'none') ? rawCreateFont : 'Montserrat Extra Bold';
@@ -589,7 +616,8 @@
             captionMinWords: instantMinWords,
             captionMaxWords: instantMaxWords,
             captionLang: reqBody.caption_lang || document.getElementById('instantCaptionLang')?.value || 'auto',
-            faceTrack: typeof reqBody.face_track === 'boolean' ? reqBody.face_track : (window._mobileFaceTrack !== false)
+            faceTrack: typeof reqBody.face_track === 'boolean' ? reqBody.face_track : (window._mobileFaceTrack !== false),
+            streamClipBeta: !!reqBody.stream_clip_beta
           }));
         } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
           window.AndroidBridge.startRenderWithCount(srcUri, dur, reqBody.layout || 'center', reqBody.captions !== 'no', count);
@@ -628,6 +656,23 @@
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
+      }
+
+      // 5c. SFX Library & Timed SFX/FX Export (on-device Media3 Transformer)
+      if (endpoint.startsWith('/api/sfx/list') || endpoint === '/api/editor/apply-sfx') {
+        const bodyStr = endpoint === '/api/editor/apply-sfx'
+          ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body || {}))
+          : null;
+        const nativeRes = await callDesktopBridgeAsync(options.method || 'GET', endpoint, bodyStr, null);
+        if (nativeRes) {
+          try {
+            const parsed = JSON.parse(nativeRes);
+            return new Response(parsed.body || JSON.stringify(parsed), {
+              status: parsed.status || (parsed.ok ? 200 : 500),
+              headers: { 'Content-Type': 'application/json' }
+            });
+          } catch (_) { }
+        }
       }
 
       // 5b. Pro Video Editor Export & Status (routed to native Media3 Transformer via callApiAsync)
@@ -677,51 +722,13 @@
         });
       }
 
-      if (endpoint.includes('/api/clippy/chat')) {
-        let prompt = "";
-        try {
-          const b = JSON.parse(options.body || "{}");
-          prompt = (b.message || "").toLowerCase();
-        } catch (_) { }
-
-        let reply = "I'm **Clipify AI 7 (`v7.0.0`)** Assistant! Ask me about **VIP**, **Animated Stories**, **AI Video**, **Sludge Clips**, **Projects & Editor**, **Promote Clips**, **Auto Clipping**, **Instant Clipping**, **Master Fix Files**, **My PC / Tailscale pairing**, or **Trending**.";
-        if (prompt.includes("vip") || prompt.includes("perk") || prompt.includes("2500") || prompt.includes("2,500") || prompt.includes("bug hunter") || prompt.includes("10x") || prompt.includes("cooldown")) {
-          reply = "**Clipify VIP Studio (`v7.0.0` — open More → VIP):**\n- **UNLIMITED AI Video generation** (zero 1-hr cooldown)\n- **UNLIMITED Animated Stories generation** (zero 1-hr cooldown)\n- **Top 10 Cloud AI Models** toggle & model dropdown\n- **Following Animal & Cursor FX** (43 styles; locked for non-VIPs, saved choice preserved)\n- **24-hour VIP Indigo Glow Top Pin** in Promote Clips\n\n**Quotas:** Normal `1/hr`, **Bug Hunter** `10x/hr` + badge (report bugs on Discord!), **VIP** unlimited.\nActivate with a single-use VIP code or **Buy VIP · 2,500 Tokens**.";
-        } else if (prompt.includes("stor") || prompt.includes("2.5d") || prompt.includes("2d") || prompt.includes("kokoro") || prompt.includes("mood")) {
-          reply = "[NAVIGATE:stories]\n**Animated Stories (`NEW` in v7.0.0):**\n- **2D default + `2.5D BETA` toggle**.\n- **16 script-matched locations & 26 props** match your narration automatically.\n- **8 caption presets**, 12 text + 8 outline swatches, **11 bundled OFL fonts**, live 9:16 preview & drag positioning.\n- Bundled example video with poster frame right in the studio.\n- **Quota:** Free `1/hr`, Bug Hunter `10x/hr`, **VIP unlimited**.";
-        } else if (prompt.includes("ai video") || prompt.includes("wan") || prompt.includes("agnes") || prompt.includes("tailscale") || prompt.includes("my pc") || prompt.includes("pair")) {
-          reply = "[NAVIGATE:ai-video]\n**AI Video Creation (`BETA` — unlock with Discord beta code):**\n- **My PC (Paired) vs Cloud (BYOK)** toggle: connect your phone to your PC backend via LAN (`http://<LAN-IP>:5000`) or private VPN (**Tailscale**) + pairing token and tap **Test**.\n- Supports **Wan 2.1 / 2.2** & **Agnes BYOK** multi-shot shot-planning.\n- Note: No free unlimited cloud Wan 2.x GPU API exists; local Wan needs CUDA + 8–24 GB VRAM on your PC.";
-        } else if (prompt.includes("promote") || prompt.includes("coin") || prompt.includes("0.2") || prompt.includes("indigo") || prompt.includes("expiry")) {
-          reply = "[NAVIGATE:promote]\n**Promote Clips (Unlocked — No BETA):**\n- Cost: **`1.0 Coin`** per video on the shared cloud feed (**7-day auto-expiry**).\n- Reward: Tap **Watch / See Video** and like externally on YouTube/Instagram/TikTok for **`0.2 Coins`** (`15 / 15` active cap).\n- **VIP clips** glow indigo and stay **pinned at the top for 24 hours**!";
-        } else if (prompt.includes("auto clip") || prompt.includes("autoclip") || prompt.includes("b3ta") || prompt.includes("beta code")) {
-          reply = "[NAVIGATE:autoclip]\n**Auto Clipping (`BETA` — Discord code):**\n- Connect **YouTube**, **Instagram**, or **TikTok** using direct `@handle` or URL inputs.\n- Hands-free discovery, 9:16 clipping, branding, and scheduled publishing.";
-        } else if (prompt.includes("sludge") || prompt.includes("gameplay")) {
-          reply = "[NAVIGATE:sludge]\n**Sludge Clips 9:16 Studio:**\n- Pair any video or YouTube URL with 1-hour background gameplay, drag the split divider, swap Top/Bottom panels, pick 8 caption styles, and export variable-length (`20–60s`) highlights!";
-        } else if (prompt.includes("instant")) {
-          reply = "[NAVIGATE:instant]\n**Instant Clipping (Unlocked — No BETA):**\n- Fast 9:16 exports skipping heavy LLM transcription. Choose 15s, 30s, or 60s target duration, framing presets, and kinetic captions!";
-        } else if (prompt.includes("update") || prompt.includes("master fix") || prompt.includes("stale") || prompt.includes("repair")) {
-          reply = "**Updater & Master Fix Files (`v7.0.0`):**\n- Tap **↓ Update** at the top to check releases and read the full scrollable changelog.\n- Open **Master Fix Files** to audit all `113` core files (`MISSING` / `CORRUPTED` / `STALE`) and safely repair in 1 click without losing your projects or settings!";
-        } else if (prompt.includes("new") || prompt.includes("7.0.0") || prompt.includes("latest") || prompt.includes("feature")) {
-          reply = "**What's New in Clipify AI ELITE 7 (`v7.0.0`):**\n1. **Animated Stories (`NEW`):** 2D default + `2.5D BETA`, 11 local OFL fonts, 16 locations, example video + poster.\n2. **AI Video (`BETA`):** Wan 2.1/2.2, Agnes BYOK, **My PC (Paired)** / **Cloud (BYOK)** toggle.\n3. **Promote Clips (Unlocked):** No BETA, 1 coin cost, `0.2` coin reward (`15/15` cap), 24h VIP indigo top pin.\n4. **Auto Clipping (`BETA`):** Direct YouTube/Instagram/TikTok links.\n5. **Instant Clipping:** Unlocked (no BETA tag!).\n6. **Projects & Editor:** 6 responsive 9:16 category tiles + full Pro Editor below.\n7. **VIP (inside More):** UNLIMITED AI Video & Animated Stories + locked non-VIP companion/cursor dropdowns.";
-        } else if (prompt.includes("pro") || prompt.includes("editor") || prompt.includes("project") || prompt.includes("crop") || prompt.includes("filter") || prompt.includes("trim") || prompt.includes("split")) {
-          reply = "[NAVIGATE:projects]\nI've opened **Projects & Editor**! Browse 6 responsive 9:16 category tiles and use the full **Pro Video Editor** below (trim, split, crop, filters, Meme SFX, captions, and export).";
-        } else if (prompt.includes("font") || prompt.includes("style") || prompt.includes("color") || prompt.includes("multi-color")) {
-          reply = "[NAVIGATE:create]\nIn **Create Studio**, choose from **8 caption designs** and thick viral fonts (`Montserrat Extra Bold`, `Anton`, `Bebas Neue`, `Poppins Black`, `Archivo Black`, `Bangers`, or `No Captions`).";
-        } else if (prompt.includes("campaign") || prompt.includes("bount") || prompt.includes("earn")) {
-          reply = "[NAVIGATE:campaigns]\nTop clipper bounty picks:\n1. **Content Rewards** (India + Global)\n2. **Vyro** (Major creators)\n3. **Clipster** (Streamers & gaming)";
-        } else if (prompt.includes("trend")) {
-          reply = "[NAVIGATE:trending]\nIn **Trending**, browse live streams and viral gameplay across YouTube, Twitch, and Kick, then tap **Clip This** to import directly!";
-        } else if (prompt.includes("github") || prompt.includes("discord") || prompt.includes("support") || prompt.includes("bug")) {
-          reply = "Tap the **GitHub icon** at top-right for source & releases, or **Discord** to report bugs (earns **Bug Hunter `10x` usage**!), request beta codes, and get live help.";
-        }
-
+      // /api/clippy/chat and /api/chat/ai-reply are handled live by paired PC backend or native MainActivity.kt (VIP -> Ollama -> Groq -> HF -> Others)
+      if (endpoint.includes('/api/clippy/chat') || endpoint.includes('/api/chat/ai-reply')) {
         return new Response(JSON.stringify({
-          ok: true,
-          reply: reply,
-          model: "qwen3:4b (Mobile AI)",
-          provider: "builtin"
+          ok: false,
+          error: 'No live AI model responded yet. Start Termux Ollama (qwen3:4b) or add a free Groq/HF key in Models Hub.'
         }), {
-          status: 200,
+          status: 503,
           headers: { 'Content-Type': 'application/json' }
         });
       }
@@ -1555,8 +1562,61 @@
         }
         return new Response(JSON.stringify({ ok: true, freed_mb: '0.0 MB' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
+      // Pass Global Chat & Account Profile API routes straight through to live backend (LAN / adb reverse)
+      if (endpoint.includes('/api/chat/') || endpoint.includes('/api/account/')) {
+        return await originalFetch(url, options);
+      }
       if (endpoint.includes('/api/updater/check')) {
-        return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: 'v7.0.0', current_version: 'v7.0.0' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        const curVer = (window.AndroidBridge && window.AndroidBridge.getAppVersionName)
+          ? ('v' + String(window.AndroidBridge.getAppVersionName()).replace(/^v/i, ''))
+          : 'v7.0.0';
+        const src = (window.AndroidBridge && window.AndroidBridge.getInstallSource)
+          ? String(window.AndroidBridge.getInstallSource() || 'github')
+          : 'github';
+        if (src === 'playstore') {
+          return new Response(JSON.stringify({
+            ok: true,
+            update_source: 'playstore',
+            current_version: curVer,
+            latest_version: curVer,
+            update_available: false,
+            release_url: 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify',
+            fallback_url: 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify',
+            release_name: 'Google Play Store Update'
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        try {
+          const gh = await originalFetch('https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest', { cache: 'no-store' });
+          if (gh.ok) {
+            const rel = await gh.json();
+            const latestTag = String(rel.tag_name || curVer).trim();
+            const norm = (v) => String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+            const c = norm(curVer), l = norm(latestTag);
+            let avail = false;
+            for (let i = 0; i < Math.max(c.length, l.length); i++) {
+              if ((l[i] || 0) > (c[i] || 0)) { avail = true; break; }
+              if ((l[i] || 0) < (c[i] || 0)) break;
+            }
+            return new Response(JSON.stringify({
+              ok: true,
+              update_source: 'github',
+              current_version: curVer,
+              latest_version: latestTag,
+              update_available: avail,
+              release_url: rel.html_url || 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest',
+              release_name: rel.name || latestTag,
+              body: rel.body || ''
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+        } catch (_) {}
+        return new Response(JSON.stringify({
+          ok: true,
+          update_source: 'github',
+          current_version: curVer,
+          latest_version: curVer,
+          update_available: false,
+          release_url: 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/updater/master-audit')) {
         return new Response(JSON.stringify({ ok: true, version: 'v7.0.0', checked_count: 112, healthy_count: 112, issue_count: 0, issues: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -2006,7 +2066,7 @@
           // Support user-selected min/max clip lengths up to 180s
           const minDur = Math.max(5, Math.min(180, Number(reqBody.min_duration || 20) || 20));
           const dur = Math.max(minDur, Math.min(180, Number(reqBody.max_duration || 45) || 45));
-          const count = Math.max(1, Math.min(5, Number(reqBody.clip_count || 1) || 1));
+          const count = Math.max(1, Math.min(10, Number(reqBody.clip_count || 1) || 1));
           const captionsOn = reqBody.caption_enabled !== 'false' && reqBody.caption_enabled !== '0';
           window._activeSludgeJob = {
             ok: true,
@@ -2483,9 +2543,33 @@
   window.openClipifyMobileUpdate = async function () {
     const currentVerRaw = (window.AndroidBridge && window.AndroidBridge.getAppVersionName)
       ? window.AndroidBridge.getAppVersionName()
-      : '5.0.7';
+      : '7.0.0';
     const norm = (v) => String(v || '').replace(/^v/i, '').split('-')[0].trim();
     const currentNorm = norm(currentVerRaw);
+    const installSrc = (window.AndroidBridge && window.AndroidBridge.getInstallSource)
+      ? String(window.AndroidBridge.getInstallSource() || 'github')
+      : 'github';
+
+    // Strict Play Store separation for AAB / Play Store installs: NEVER redirect Play Store users to GitHub!
+    if (installSrc === 'playstore') {
+      const playUrl = 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify';
+      if (window.AndroidBridge && window.AndroidBridge.openPlayStoreUpdate) {
+        window.AndroidBridge.openPlayStoreUpdate();
+        return;
+      }
+      showMobileUpdateModal({
+        title: 'Update on Google Play',
+        bodyHtml: `Installed version: <b>v${currentNorm}</b><br><br>Tap below to check for and install the latest Clipify AI update directly from Google Play.`,
+        actionHtml: `<button type="button" id="mUpdPlayBtn" style="padding:10px 16px;border-radius:10px;background:#22c55e;color:#052e16;border:none;font-weight:800;">Open Play Store</button>`,
+        onMount: (ov) => {
+          ov.querySelector('#mUpdPlayBtn').onclick = () => {
+            if (window.AndroidBridge && window.AndroidBridge.openExternalUrl) window.AndroidBridge.openExternalUrl(playUrl);
+            else window.open(playUrl, '_blank');
+          };
+        }
+      });
+      return;
+    }
 
     showMobileUpdateModal({
       title: 'Checking for Updates...',
@@ -2564,17 +2648,22 @@
   };
   window.openClipifyUpdate = window.openClipifyMobileUpdate;
 
-  // Ensure default mobile caption design in Create/Beta is White & Yellow (gold_yellow)
-  // and inject a Download Quality selector before YouTube importing
+  // Keep default mobile caption design aligned with HTML (dynamic multi-color) without overwriting user choices
   document.addEventListener('DOMContentLoaded', () => {
     ['#captionAccentSelect', '#betaCaptionAccent'].forEach(sel => {
       const el = document.querySelector(sel);
-      if (el && !el.dataset.userChanged) {
-        el.value = 'gold_yellow';
+      if (el) {
+        el.addEventListener('change', () => {
+          el.dataset.userChanged = '1';
+          if (window.captionPlaygroundState) {
+            window.captionPlaygroundState.styleId = el.value;
+          }
+        });
       }
     });
     if (window.captionPlaygroundState && !window.captionPlaygroundState.styleId) {
-      window.captionPlaygroundState.styleId = 'gold_yellow';
+      const curSel = document.getElementById('betaCaptionAccent')?.value || document.getElementById('captionAccentSelect')?.value || 'dynamic';
+      window.captionPlaygroundState.styleId = curSel;
     }
 
     // Sync mobile version badges & show "Updated to vX" confirmation once after upgrade
@@ -2592,6 +2681,30 @@
     const topVer = document.querySelector('#topBrandVersionBadge .version-num');
     if (sbBadge) sbBadge.textContent = 'v' + curVer;
     if (navTag) navTag.textContent = 'v' + curVer;
+
+    // Silently check for updates & show cool bouncing arrow pointing at Update button when newer release exists
+    setTimeout(async () => {
+      try {
+        const cmpVer = (a, b) => {
+          const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+          const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+          for (let i = 0; i < 3; i++) {
+            if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+          }
+          return 0;
+        };
+        const resp = await originalFetch('https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest', {
+          headers: { 'Accept': 'application/vnd.github.v3+json' }
+        });
+        if (!resp.ok) return;
+        const rel = await resp.json();
+        const latestTag = String(rel.tag_name || '').trim();
+        const hasNew = latestTag && cmpVer(latestTag, curVer) > 0;
+        if (window.AndroidBridge && window.AndroidBridge.setUpdateAvailableBadge) {
+          window.AndroidBridge.setUpdateAvailableBadge(Boolean(hasNew), hasNew ? latestTag : '');
+        }
+      } catch (_) { }
+    }, 2200);
     if (topVer) topVer.textContent = 'v' + curVer;
 
     // Inject Download Quality dropdown before YouTube importing across Create, Instant, and Beta
@@ -4544,9 +4657,7 @@
         };
       };
 
-      // Never hold the user on a splash screen:
-      // - Repeat opens / already booted / deferred / installed -> 0ms (no splash at all!)
-      // - First launch after install & model missing -> instant background check + brief 0.35s fade-out (never 10s!)
+      // Show "Setting up Clipify Engine 7" visual for 3 seconds once per app session
       const alreadyBootedThisSession = (() => {
         try {
           if (window.AndroidBridge && window.AndroidBridge.hasSessionBooted && window.AndroidBridge.hasSessionBooted()) return true;
@@ -4569,7 +4680,7 @@
       try { sessionStorage.setItem('clipify_e7_session_booted', '1'); } catch (_) { }
       try { window.AndroidBridge?.markSessionBooted?.(); } catch (_) { }
 
-      if (!shouldOfferDownload) {
+      if (alreadyBootedThisSession) {
         bindGlobalProgress(null, null);
         if (bootState.downloading && !document.getElementById('models')?.classList.contains('visible')) {
           const pill = ensureBgPullPill();
@@ -4589,20 +4700,29 @@
         '  CLIPIFY AI   '
       ].join('\n');
 
-      // Ultra-brief 0.4s first-launch flash only; download proceeds cleanly in background notification
+      // Show sleek "Setting up Clipify Engine 7" visual for 3 seconds on first start of session
       splash.innerHTML = `
         <pre class="e7-symbol-logo" aria-hidden="true">${symbolArt}</pre>
         <div class="e7-title">Setting up Clipify Engine 7</div>
         <div class="e7-track" style="width:min(220px,68vw);height:4px;margin-top:14px;"><div class="e7-bar"></div></div>
       `;
       (document.body || document.documentElement).appendChild(splash);
-      bindGlobalProgress(null, null);
+      bindGlobalProgress(splash, null);
 
       const dismissNow = () => {
         splash.classList.add('is-done');
-        setTimeout(() => splash.remove(), 180);
+        setTimeout(() => splash.remove(), 260);
       };
-      setTimeout(dismissNow, 380);
+      setTimeout(dismissNow, 3000);
+
+      if (!shouldOfferDownload) {
+        if (bootState.downloading && !document.getElementById('models')?.classList.contains('visible')) {
+          const pill = ensureBgPullPill();
+          pill.classList.add('is-visible');
+          pill.textContent = `[↓] qwen3:4b · ${bootState.dl_progress || 0}%`;
+        }
+        return;
+      }
 
       const startPull = () => {
         try { localStorage.setItem('clipify_e7_first_boot_done', '1'); } catch (_) { }

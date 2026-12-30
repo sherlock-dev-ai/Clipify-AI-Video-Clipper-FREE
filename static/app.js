@@ -57,7 +57,7 @@ $('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
             <div style="font-size:0.76rem;color:rgba(255,255,255,0.52);margin-top:2px;">Hover any video to preview · click to load into Create</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
-            <button type="button" id="openDlFolderExplorerBtn" class="ghost" style="padding:6px 12px;font-size:0.78rem;">📁 Open Folder</button>
+            <button type="button" id="openDlFolderExplorerBtn" class="ghost" style="padding:6px 12px;font-size:0.78rem;${window.AndroidBridge ? 'display:none;' : ''}">📁 Open Folder</button>
             <button type="button" id="closeDlModalBtn" class="ghost" style="padding:6px 11px;">✕</button>
           </div>
         </div>
@@ -65,13 +65,11 @@ $('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
           ${items.length ? items.map((f, idx) => `
             <div class="dl-video-card" data-idx="${idx}" style="position:relative;border-radius:12px;overflow:hidden;background:#050608;border:1px solid rgba(255,255,255,0.1);cursor:pointer;transition:transform 0.16s ease,border-color 0.16s ease;">
               <div style="position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;">
-                <video class="dl-preview-vid" muted loop playsinline preload="none"
-                  src="/api/downloads-media/${encodeURIComponent(f.display_name)}"
-                  style="width:100%;height:100%;object-fit:cover;display:block;"></video>
+                ${f.thumb_url ? `<img src="${f.thumb_url}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none'">` : `<video class="dl-preview-vid" muted loop playsinline preload="none" src="${f.media_url || `/api/downloads-media/${encodeURIComponent(f.display_name)}`}" style="width:100%;height:100%;object-fit:cover;display:block;"></video>`}
                 <div class="dl-play-badge" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.22);pointer-events:none;transition:opacity 0.15s ease;">
                   <span style="width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.9);color:#09090b;display:grid;place-items:center;font-size:0.85rem;font-weight:800;padding-left:2px;">▶</span>
                 </div>
-                <span style="position:absolute;top:8px;right:8px;padding:2px 7px;border-radius:6px;background:rgba(0,0,0,0.72);color:#e4e4e7;font-size:0.7rem;font-weight:600;">${f.size_mb} MB</span>
+                <span style="position:absolute;top:8px;right:8px;padding:2px 7px;border-radius:6px;background:rgba(0,0,0,0.72);color:#e4e4e7;font-size:0.7rem;font-weight:600;">${f.size_mb} MB${f.caption_count ? ` · ${f.caption_count} caps` : ''}</span>
               </div>
               <div style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
                 <div style="font-size:0.8rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;" title="${f.name}">${f.name}</div>
@@ -112,13 +110,35 @@ $('#openDownloadedVideosBtn')?.addEventListener('click', async (e) => {
       card.addEventListener('click', () => {
         const f = items[Number(card.dataset.idx)];
         if (!f || !f.job_id) return;
+        if (window.AndroidBridge && window.AndroidBridge.selectImportedVideo && f.path) {
+          try {
+            const res = JSON.parse(window.AndroidBridge.selectImportedVideo(f.path) || '{}');
+            if (!res.ok) {
+              alert(res.error || 'Could not load imported video.');
+              return;
+            }
+            window._lastAndroidUri = res.file_uri || ('file://' + res.path);
+            state.jobId = f.job_id;
+            state.filename = res.name || f.name;
+            if (nameEl) nameEl.textContent = res.name || f.name;
+            if (sizeEl) sizeEl.textContent = `${res.size_mb || f.size_mb} MB${res.caption_count ? ` · ${res.caption_count} captions ready` : ''}`;
+            if (chip) chip.hidden = false;
+            if (create) create.disabled = false;
+            if (typeof setPreviewVideo === 'function') {
+              setPreviewVideo(res.media_url || f.media_url || res.file_uri, res.name || f.name);
+            }
+            if (typeof toast === 'function') toast(`Loaded "${res.name || f.name}"`);
+            modal.remove();
+            return;
+          } catch (_) {}
+        }
         state.jobId = f.job_id;
         state.filename = f.name;
         if (nameEl) nameEl.textContent = f.name;
         if (sizeEl) sizeEl.textContent = `${f.size_mb} MB`;
         if (chip) chip.hidden = false;
         if (create) create.disabled = false;
-        const vidSrc = `/api/downloads-media/${encodeURIComponent(f.display_name)}`;
+        const vidSrc = f.media_url || `/api/downloads-media/${encodeURIComponent(f.display_name)}`;
         if (typeof setPreviewVideo === 'function') {
           setPreviewVideo(vidSrc, f.name);
         }
@@ -1606,6 +1626,45 @@ async function loadOptions() {
       if (cfgRes.ok) aiCfg = await cfgRes.json();
     } catch (_) {}
 
+    if (aiCfg && aiCfg.provider === 'groq') {
+      const gModel = aiCfg.groq_model || 'openai/gpt-oss-120b';
+      const gList = Array.isArray(aiCfg.available_groq_models) && aiCfg.available_groq_models.length
+        ? aiCfg.available_groq_models
+        : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+      state.modelsAvailable = true;
+      state.model = gModel;
+      modelSelect.disabled = false;
+      create.disabled = !state.source;
+      if (scanModelsBtn) scanModelsBtn.style.display = 'none';
+      modelSelect.innerHTML = gList.map(m => `<option value="${escapeHtml(m)}">⚡ ${escapeHtml(m)} (Groq Free)</option>`).join('');
+      modelSelect.value = gModel;
+      $('#healthDot')?.classList.add('online');
+      if ($('#healthText')) $('#healthText').textContent = `Groq Cloud: ${gModel}`;
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Groq Cloud (Free)';
+      modelRetries = MODEL_RETRY_LIMIT;
+      if (modelRetryTimer) { clearTimeout(modelRetryTimer); modelRetryTimer = null; }
+      return;
+    }
+
+    if (aiCfg && aiCfg.provider === 'premium' && aiCfg.premium_authorized) {
+      const pModels = Array.isArray(aiCfg.premium_models) && aiCfg.premium_models.length
+        ? aiCfg.premium_models
+        : [{ id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B Instruct' }];
+      const pId = pModels[0].id || pModels[0];
+      state.modelsAvailable = true;
+      state.model = pId;
+      modelSelect.disabled = false;
+      create.disabled = !state.source;
+      if (scanModelsBtn) scanModelsBtn.style.display = 'none';
+      modelSelect.innerHTML = `<optgroup label="★ Premium Models (VIP)">` + pModels.map(m => `<option value="${escapeHtml(m.id || m)}">★ ${escapeHtml(m.label || m.id || m)}</option>`).join('') + `</optgroup>`;
+      $('#healthDot')?.classList.add('online');
+      if ($('#healthText')) $('#healthText').textContent = `Premium VIP: ${pId}`;
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Premium Models (VIP)';
+      modelRetries = MODEL_RETRY_LIMIT;
+      if (modelRetryTimer) { clearTimeout(modelRetryTimer); modelRetryTimer = null; }
+      return;
+    }
+
     if (aiCfg && aiCfg.provider === 'huggingface') {
       const hfModel = aiCfg.hf_model || 'Qwen/Qwen2.5-7B-Instruct';
       state.modelsAvailable = true;
@@ -1694,7 +1753,46 @@ async function loadOptions() {
         if (cfgRes.ok) aiCfg = await cfgRes.json();
       } catch (_) {}
 
-      if (aiCfg && aiCfg.provider === 'huggingface') {
+      if (aiCfg && aiCfg.provider === 'groq') {
+      const gModel = aiCfg.groq_model || 'openai/gpt-oss-120b';
+      const gList = Array.isArray(aiCfg.available_groq_models) && aiCfg.available_groq_models.length
+        ? aiCfg.available_groq_models
+        : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+      state.modelsAvailable = true;
+      state.model = gModel;
+      modelSelect.disabled = false;
+      create.disabled = !state.source;
+      if (scanModelsBtn) scanModelsBtn.style.display = 'none';
+      modelSelect.innerHTML = gList.map(m => `<option value="${escapeHtml(m)}">⚡ ${escapeHtml(m)} (Groq Free)</option>`).join('');
+      modelSelect.value = gModel;
+      $('#healthDot')?.classList.add('online');
+      if ($('#healthText')) $('#healthText').textContent = `Groq Cloud: ${gModel}`;
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Groq Cloud (Free)';
+      modelRetries = MODEL_RETRY_LIMIT;
+      if (modelRetryTimer) { clearTimeout(modelRetryTimer); modelRetryTimer = null; }
+      return;
+    }
+
+    if (aiCfg && aiCfg.provider === 'premium' && aiCfg.premium_authorized) {
+      const pModels = Array.isArray(aiCfg.premium_models) && aiCfg.premium_models.length
+        ? aiCfg.premium_models
+        : [{ id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B Instruct' }];
+      const pId = pModels[0].id || pModels[0];
+      state.modelsAvailable = true;
+      state.model = pId;
+      modelSelect.disabled = false;
+      create.disabled = !state.source;
+      if (scanModelsBtn) scanModelsBtn.style.display = 'none';
+      modelSelect.innerHTML = `<optgroup label="★ Premium Models (VIP)">` + pModels.map(m => `<option value="${escapeHtml(m.id || m)}">★ ${escapeHtml(m.label || m.id || m)}</option>`).join('') + `</optgroup>`;
+      $('#healthDot')?.classList.add('online');
+      if ($('#healthText')) $('#healthText').textContent = `Premium VIP: ${pId}`;
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Premium Models (VIP)';
+      modelRetries = MODEL_RETRY_LIMIT;
+      if (modelRetryTimer) { clearTimeout(modelRetryTimer); modelRetryTimer = null; }
+      return;
+    }
+
+    if (aiCfg && aiCfg.provider === 'huggingface') {
         const hfModel = aiCfg.hf_model || 'Qwen/Qwen2.5-7B-Instruct';
         state.modelsAvailable = true;
         state.model = hfModel;
@@ -2160,10 +2258,8 @@ async function start() {
     $('#betaCaptionPreset')?.value || $('#captionPresetSelect')?.value || 'center_seam'
   );
 
-  form.append(
-    'caption_accent',
-    $('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value || 'dynamic'
-  );
+  const selectedCapAccent = $('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value || 'dynamic';
+  form.set('caption_accent', selectedCapAccent);
 
   const minW = Math.max(1, Math.min(8, parseInt($('#captionMinWords')?.value || 2, 10) || 2));
   const maxW = Math.max(minW, Math.min(12, parseInt($('#captionMaxWords')?.value || 4, 10) || 4));
@@ -2205,8 +2301,10 @@ async function start() {
     if (window.captionPlaygroundState.fontSize) {
       form.append('caption_font_size', String(window.captionPlaygroundState.fontSize));
     }
-    if (window.captionPlaygroundState.styleId) {
-      form.append('caption_accent', window.captionPlaygroundState.styleId);
+    if (window.captionPlaygroundState.styleId && !$('#betaCaptionAccent')?.dataset.userChanged && !$('#captionAccentSelect')?.dataset.userChanged) {
+      form.set('caption_accent', window.captionPlaygroundState.styleId);
+    } else if ($('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value) {
+      form.set('caption_accent', $('#betaCaptionAccent')?.value || $('#captionAccentSelect')?.value || 'dynamic');
     }
   }
 
@@ -2364,6 +2462,7 @@ async function watchJob(jobId) {
   // Dual-track resilient status polling fallback:
   // If EventSource drops, hangs, or runs in a restricted mobile WebView without SSE,
   // this polling loop queries /api/status/:id every 800ms to drive progress smoothly to 100%.
+  const _seenPollLogs = new Set();
   const pollInterval = setInterval(async () => {
     if (terminal) {
       clearInterval(pollInterval);
@@ -2380,7 +2479,17 @@ async function watchJob(jobId) {
       }
       if (d && Array.isArray(d.events)) {
         d.events.forEach(evt => {
-          if (evt && evt.kind === 'log' && evt.message) addLog(evt.message);
+          if (evt && evt.kind === 'log' && evt.message && !_seenPollLogs.has(evt.message)) {
+            _seenPollLogs.add(evt.message);
+            addLog(evt.message);
+          }
+        });
+      } else if (d && Array.isArray(d.logs)) {
+        d.logs.forEach(msg => {
+          if (msg && !_seenPollLogs.has(msg)) {
+            _seenPollLogs.add(msg);
+            addLog(msg);
+          }
         });
       }
 
@@ -4259,11 +4368,27 @@ function initSocialPublishing() {
 initSocialPublishing();
 
 
-// --- AI Model & Cloud Integration (Hugging Face + Ollama) ---
+// --- AI Model & Cloud Integration (Premium VIP + Groq Free + Ollama + Hugging Face) ---
 function initAIModelManagement() {
+  const tabPremium = $('#provTabPremium');
+  const tabGroq = $('#provTabGroq');
   const tabOllama = $('#provTabOllama');
   const tabHf = $('#provTabHuggingFace');
+  const tabOthers = $('#provTabOthers');
+  const premPanel = $('#premiumConfigPanel');
+  const premSelect = $('#premiumModelSelect');
+  const premPill = $('#provPremiumPill');
+  const groqPanel = $('#groqConfigPanel');
+  const groqKeyInput = $('#groqKeyInput');
+  const groqModelSelect = $('#groqModelSelect');
+  const btnVerifyGroq = $('#btnVerifyGroqKey');
+  const groqStatusMsg = $('#groqStatusMsg');
   const hfPanel = $('#hfConfigPanel');
+  const othersPanel = $('#othersConfigPanel');
+  const othersSelect = $('#othersProviderSelect');
+  const othersStatusMsg = $('#othersStatusMsg');
+  const btnManageOthers = $('#btnManageOthersInHub');
+  const btnSetDefProv = $('#btnSetDefaultProvider');
   const ollamaRow = $('#ollamaDownloadRow');
   const hfTokenInput = $('#hfTokenInput');
   const hfModelSelect = $('#hfModelSelect');
@@ -4276,35 +4401,223 @@ function initAIModelManagement() {
   const dlText = $('#dlStatusText');
 
   let currentProvider = 'ollama';
+  let premiumAuthorized = false;
+
+  function openVipUpgrade() {
+    if (typeof window.showToast === 'function') window.showToast('VIP required to use Premium Models.');
+    const vipNav = document.querySelector('[data-nav="vip"]');
+    if (vipNav) vipNav.click();
+    else if (typeof window.navigateTo === 'function') window.navigateTo('vip');
+  }
 
   async function loadConfig() {
     try {
       const res = await fetch('/api/models/config');
       const data = await res.json();
       if (data.ok) {
+        premiumAuthorized = !!data.premium_authorized;
         currentProvider = data.provider || 'ollama';
+        if (currentProvider === 'premium' && !premiumAuthorized) currentProvider = 'ollama';
+        if (premPill) premPill.textContent = premiumAuthorized ? 'VIP' : 'VIP 🔒';
+        if (premSelect && Array.isArray(data.premium_models) && data.premium_models.length) {
+          premSelect.innerHTML = '';
+          data.premium_models.forEach((m) => premSelect.add(new Option(`★ ${m.label || m.id}`, m.id)));
+        }
+        if (groqModelSelect && Array.isArray(data.available_groq_models)) {
+          groqModelSelect.innerHTML = '';
+          data.available_groq_models.forEach((m) => groqModelSelect.add(new Option(m, m)));
+          if (data.groq_model) groqModelSelect.value = data.groq_model;
+        }
+        if (groqKeyInput && data.groq_key_masked) groqKeyInput.value = data.groq_key_masked;
         if (hfModelSelect && data.hf_model) hfModelSelect.value = data.hf_model;
         if (hfTokenInput && data.hf_token_masked) hfTokenInput.value = data.hf_token_masked;
+        if (othersSelect) {
+          othersSelect.innerHTML = '';
+          const list = Array.isArray(data.other_providers) ? data.other_providers : [];
+          if (!list.length) {
+            othersSelect.add(new Option('No custom providers yet — add in Models Hub', ''));
+          } else {
+            list.forEach((p) => othersSelect.add(new Option(`${p.name} · ${p.model_id}`, p.id)));
+            if (data.active_other_id) othersSelect.value = data.active_other_id;
+          }
+        }
         updateUI();
       }
     } catch (_) { }
   }
 
   function updateUI() {
-    if (currentProvider === 'huggingface') {
+    [tabPremium, tabGroq, tabOllama, tabHf, tabOthers].forEach((t) => t?.classList.remove('active'));
+    if (premPanel) premPanel.style.display = 'none';
+    if (groqPanel) groqPanel.style.display = 'none';
+    if (hfPanel) hfPanel.style.display = 'none';
+    if (othersPanel) othersPanel.style.display = 'none';
+    if (ollamaRow) ollamaRow.style.display = 'none';
+
+    if (currentProvider === 'premium' && premiumAuthorized) {
+      tabPremium?.classList.add('active');
+      if (premPanel) premPanel.style.display = 'block';
+      if ($('#healthText')) $('#healthText').textContent = 'VIP Models';
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> VIP Models';
+    } else if (currentProvider === 'groq') {
+      tabGroq?.classList.add('active');
+      if (groqPanel) groqPanel.style.display = 'block';
+      if ($('#healthText')) $('#healthText').textContent = 'Groq (Free Cloud)';
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Groq Cloud';
+    } else if (currentProvider === 'huggingface') {
       tabHf?.classList.add('active');
-      tabOllama?.classList.remove('active');
       if (hfPanel) hfPanel.style.display = 'block';
-      if (ollamaRow) ollamaRow.style.display = 'none';
-      if ($('#healthText')) $('#healthText').textContent = 'Hugging Face API (Cloud)';
+      if ($('#healthText')) $('#healthText').textContent = 'Hugging Face';
       if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> HF Cloud Mode';
+    } else if (currentProvider === 'others') {
+      tabOthers?.classList.add('active');
+      if (othersPanel) othersPanel.style.display = 'block';
+      if ($('#healthText')) $('#healthText').textContent = 'Custom API (Others)';
+      if ($('#statusPill')) $('#statusPill').innerHTML = '<span></span> Custom API';
     } else {
       tabOllama?.classList.add('active');
-      tabHf?.classList.remove('active');
-      if (hfPanel) hfPanel.style.display = 'none';
       if (ollamaRow) ollamaRow.style.display = 'block';
     }
   }
+
+  tabOthers?.addEventListener('click', async () => {
+    currentProvider = 'others';
+    updateUI();
+    try {
+      await fetch('/api/models/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'others', active_other_id: othersSelect?.value || '' })
+      });
+      window.dispatchEvent(new CustomEvent('clipify:aiConfigChanged', { detail: { provider: 'others' } }));
+      if (window.loadHealth) window.loadHealth();
+    } catch (_) { }
+  });
+  othersSelect?.addEventListener('change', async () => {
+    try {
+      await fetch('/api/models/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'others', active_other_id: othersSelect.value })
+      });
+      window.dispatchEvent(new CustomEvent('clipify:aiConfigChanged', { detail: { provider: 'others' } }));
+    } catch (_) { }
+  });
+  btnManageOthers?.addEventListener('click', () => {
+    const modelsNav = document.querySelector('[data-nav="models"]');
+    if (modelsNav) modelsNav.click();
+  });
+  btnSetDefProv?.addEventListener('click', async () => {
+    try {
+      const r = await fetch('/api/models/default', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: currentProvider, other_id: othersSelect?.value || '' })
+      });
+      const d = await r.json();
+      if (othersStatusMsg) {
+        othersStatusMsg.textContent = d.ok ? `✓ Default engine set to ${currentProvider}.` : (d.error || 'Could not save default.');
+      }
+      if (d.ok) window.dispatchEvent(new CustomEvent('clipify:aiConfigChanged', { detail: { default_provider: currentProvider } }));
+    } catch (_) { }
+  });
+  window.addEventListener('clipify:aiConfigChanged', () => { loadConfig(); });
+
+  tabPremium?.addEventListener('click', async () => {
+    if (!premiumAuthorized) {
+      openVipUpgrade();
+      return;
+    }
+    currentProvider = 'premium';
+    updateUI();
+    try {
+      const r = await fetch('/api/models/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'premium' })
+      });
+      if (r.status === 403) {
+        currentProvider = 'ollama';
+        updateUI();
+        openVipUpgrade();
+        return;
+      }
+      loadOptions();
+      if (window.loadHealth) window.loadHealth();
+    } catch (_) { }
+  });
+
+  tabGroq?.addEventListener('click', async () => {
+    currentProvider = 'groq';
+    updateUI();
+    try {
+      await fetch('/api/models/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'groq', groq_model: groqModelSelect?.value || 'openai/gpt-oss-120b' })
+      });
+      loadOptions();
+      if (window.loadHealth) window.loadHealth();
+    } catch (_) { }
+  });
+
+  const btnToggleGroqVis = $('#btnToggleGroqKeyVis');
+  btnToggleGroqVis?.addEventListener('click', () => {
+    if (!groqKeyInput) return;
+    const show = groqKeyInput.type === 'password';
+    groqKeyInput.type = show ? 'text' : 'password';
+    btnToggleGroqVis.textContent = show ? 'Hide' : 'Show';
+  });
+
+  groqModelSelect?.addEventListener('change', async () => {
+    try {
+      await fetch('/api/models/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'groq', groq_model: groqModelSelect.value })
+      });
+      if (typeof loadOptions === 'function') await loadOptions();
+    } catch (_) { }
+  });
+
+  btnVerifyGroq?.addEventListener('click', async () => {
+    const api_key = groqKeyInput?.value.trim();
+    if (!api_key) {
+      if (groqStatusMsg) groqStatusMsg.textContent = 'Please paste a Groq API key (starts with gsk_).';
+      return;
+    }
+    btnVerifyGroq.disabled = true;
+    btnVerifyGroq.textContent = 'Connecting…';
+    if (groqStatusMsg) groqStatusMsg.textContent = 'Validating key with api.groq.com…';
+    try {
+      const res = await fetch('/api/models/groq/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key, groq_model: groqModelSelect?.value || '' })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        if (groqModelSelect && Array.isArray(data.models) && data.models.length) {
+          groqModelSelect.innerHTML = '';
+          data.models.forEach((m) => groqModelSelect.add(new Option(m, m)));
+          if (data.groq_model) groqModelSelect.value = data.groq_model;
+        }
+        if (groqKeyInput && data.groq_key_masked) groqKeyInput.value = data.groq_key_masked;
+        if (groqStatusMsg) {
+          groqStatusMsg.innerHTML = `<span style="color:#4ade80;">✓ ${data.message || 'Connected to Groq Cloud (Free)'}</span>`;
+        }
+        if (typeof loadOptions === 'function') await loadOptions();
+        if (window.loadHealth) window.loadHealth();
+      } else if (groqStatusMsg) {
+        groqStatusMsg.innerHTML = `<span style="color:#fca5a5;">✗ ${data.error || 'Connection failed'}</span>`;
+      }
+    } catch (err) {
+      if (groqStatusMsg) groqStatusMsg.innerHTML = `<span style="color:#fca5a5;">✗ Network error: ${err.message}</span>`;
+    } finally {
+      btnVerifyGroq.disabled = false;
+      btnVerifyGroq.textContent = 'Connect';
+    }
+  });
 
   tabOllama?.addEventListener('click', async () => {
     currentProvider = 'ollama';
@@ -4372,7 +4685,11 @@ function initAIModelManagement() {
       if (data.ok) {
         if (hfModelSelect && data.hf_model) hfModelSelect.value = data.hf_model;
         if (hfStatusMsg) {
-          hfStatusMsg.innerHTML = `<span style="color:#4ade80;">✓ Connected as <b>${data.name}</b> • ${data.hf_model || 'HF Router'}</span>`;
+          if (data.billing_warning && data.warning) {
+            hfStatusMsg.innerHTML = `<span style="color:#fbbf24;">⚠ ${data.warning}</span>`;
+          } else {
+            hfStatusMsg.innerHTML = `<span style="color:#4ade80;">✓ Connected as <b>${data.name}</b> • ${data.hf_model || 'HF Router'}</span>`;
+          }
         }
         if ($('#healthDot')) $('#healthDot').classList.add('online');
         if ($('#healthText')) $('#healthText').textContent = `Cloud AI: ${data.hf_model || 'Hugging Face'}`;
@@ -6011,7 +6328,16 @@ function initInstantClippingSection() {
   }
 
   // --- Core Instant Clip Runner ---
-  async function runInstantClip(isAnother = false) {
+  async function runInstantClip(isAnother = false, skipGate = false) {
+    const bypassGate = skipGate === true;
+    if (!bypassGate && typeof window.clipifyRequireClipGate === 'function') {
+      window.clipifyRequireClipGate(() => runInstantClip(isAnother, true));
+      return;
+    }
+    if (!bypassGate && window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+      window.ClipifyAuth.requireAuth(() => runInstantClip(isAnother, false), 'Create or sign in to an account to generate instant clips.');
+      return;
+    }
     if (instantState.running) return;
 
     const currentYt = ytInput ? ytInput.value.trim() : '';
@@ -6058,6 +6384,7 @@ function initInstantClippingSection() {
     }
 
     try {
+      const streamToggleEl = document.getElementById('instantStreamClipToggle');
       const payload = {
         job_id: instantState.jobId,
         youtube_url: currentYt || instantState.youtubeUrl,
@@ -6067,7 +6394,8 @@ function initInstantClippingSection() {
         num_clips: instantState.numClips,
         start_mode: isAnother ? 'auto' : instantState.startMode,
         custom_start: customStartSec ? parseFloat(customStartSec.value) || 0 : 0,
-        iteration: instantState.clipIteration
+        iteration: instantState.clipIteration,
+        stream_clip_beta: !!(streamToggleEl && streamToggleEl.checked)
       };
 
       const res = await fetch('/api/instant/start', {

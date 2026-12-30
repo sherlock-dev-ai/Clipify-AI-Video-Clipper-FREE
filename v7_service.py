@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -25,11 +26,14 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 V7_DB_PATH = DATA_DIR / "v7_studio.db"
 PROMOTE_DB_PATH = DATA_DIR / "promote_clips.db"
 
-SUPABASE_URL = os.environ.get("CLIPIFY_SUPABASE_URL", "https://ssfhnidbfelpzwnmmjvu.supabase.co").rstrip("/")
-SUPABASE_KEY = os.environ.get("CLIPIFY_SUPABASE_ANON_KEY", "sb_publishable_IM_44J_6mPd8UeVu2gBDuQ_qYH-gm9k")
+CLOUD_API_BASE = os.environ.get("CLIPIFY_API_BASE", "https://db.projectclipzy.workers.dev").rstrip("/")
+SUPABASE_URL = CLOUD_API_BASE
+SUPABASE_KEY = ""
 DISCORD_URL = os.environ.get("CLIPIFY_DISCORD_URL", "https://discord.gg/rtzXTuC42R")
 
 ADMIN_USERNAME = "sherlock.fy"
+# SHA-256 hash of admin panel unlock password (never stored in plaintext in frontend JS/HTML)
+ADMIN_PASSWORD_HASH = "bb4d3bd125603e48cf30c795c427afd9da53f3a70482aa98ca3b8bbe1980d021"
 VALID_ROLES = ("normal", "bug_hunter", "vip")
 ROLE_LIMITS_PER_HOUR: dict[str, int | None] = {
     "normal": 1,
@@ -175,8 +179,67 @@ def is_windows_desktop(platform_hdr: str, user_agent: str) -> bool:
     return True
 
 
+def verify_admin_password(password: str) -> bool:
+    pw = str(password or "").strip().encode("utf-8")
+    if not pw:
+        return False
+    digest = hashlib.sha256(pw).hexdigest()
+    return hmac.compare_digest(digest, ADMIN_PASSWORD_HASH)
+
+
 def is_admin_allowed(username: str, platform_hdr: str, user_agent: str) -> bool:
     return clean_username(username).lower() == ADMIN_USERNAME and is_windows_desktop(platform_hdr, user_agent)
+
+
+def unlock_admin_panel(
+    admin_username: str,
+    admin_password: str,
+    platform_hdr: str,
+    user_agent: str,
+) -> tuple[int, dict[str, Any]]:
+    if not is_admin_allowed(admin_username, platform_hdr, user_agent):
+        return 403, {"ok": False, "error": "Unauthorized. Admin Panel is restricted to sherlock.fy on Windows."}
+    if not verify_admin_password(admin_password):
+        return 403, {"ok": False, "locked": True, "error": "Incorrect admin password."}
+    return 200, {"ok": True, "unlocked": True, "username": ADMIN_USERNAME}
+
+
+def list_privileged_roles(
+    admin_username: str,
+    platform_hdr: str,
+    user_agent: str,
+    admin_password: str = "",
+) -> tuple[int, dict[str, Any]]:
+    if not is_admin_allowed(admin_username, platform_hdr, user_agent):
+        return 403, {"ok": False, "error": "Unauthorized."}
+    if not verify_admin_password(admin_password):
+        return 403, {"ok": False, "locked": True, "error": "Admin password required."}
+    with _DB_LOCK:
+        conn = _v7_conn()
+        try:
+            rows = conn.execute(
+                "SELECT username, role, coins, updated_at, updated_by FROM user_roles WHERE lower(role) IN ('vip', 'bug_hunter') ORDER BY role DESC, username ASC"
+            ).fetchall()
+            users = [dict(r) for r in rows]
+        finally:
+            conn.close()
+    return 200, {"ok": True, "users": users}
+
+
+def reset_all_privileged_roles() -> int:
+    """Demote all existing VIP and Bug Hunter rows (excluding sherlock.fy) back to normal."""
+    now_ts = int(time.time())
+    with _DB_LOCK:
+        conn = _v7_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE user_roles SET role = 'normal', updated_at = ?, updated_by = ? WHERE lower(role) IN ('vip', 'bug_hunter') AND lower(username) != ?",
+                (now_ts, ADMIN_USERNAME, ADMIN_USERNAME),
+            )
+            conn.commit()
+            return int(cur.rowcount or 0)
+        finally:
+            conn.close()
 
 
 def get_user_role(username: str, is_vip_legacy: bool = False) -> str:
@@ -274,15 +337,80 @@ def _adjust_user_coins(username: str, delta: float) -> tuple[bool, float, str]:
 # ---------------------------------------------------------------------------
 # W5: Windows-Only Admin Role Assignment
 # ---------------------------------------------------------------------------
+ROLES_MANIFEST_URL = f"{SUPABASE_URL}/storage/v1/object/public/chat_media/roles_manifest.json"
+ROLES_MANIFEST_UPLOAD_URL = f"{SUPABASE_URL}/storage/v1/object/chat_media/roles_manifest.json"
+
+
+def _fetch_cloud_roles_map() -> dict[str, list[str]]:
+    try:
+        r = requests.get(f"{ROLES_MANIFEST_URL}?t={int(time.time())}", timeout=8)
+        if r.status_code == 200:
+            data = r.json()
+            raw_roles = data.get("roles") if isinstance(data, dict) else {}
+            if isinstance(raw_roles, dict):
+                out: dict[str, list[str]] = {}
+                for k, v in raw_roles.items():
+                    uk = str(k or "").strip().lower()
+                    if not uk:
+                        continue
+                    vals = v if isinstance(v, list) else str(v or "").replace(";", ",").split(",")
+                    clean = [str(x).strip().lower() for x in vals if str(x).strip().lower() in ("admin", "vip", "bug_hunter")]
+                    if clean:
+                        out[uk] = sorted(set(clean))
+                return out
+    except Exception:
+        pass
+    return {}
+
+
+def _sync_roles_manifest_cloud(target_user: str, new_role: str) -> bool:
+    """Sync role changes to Supabase Storage chat_media/roles_manifest.json so PC & mobile see badges immediately."""
+    try:
+        roles_map = _fetch_cloud_roles_map()
+        roles_map.setdefault(ADMIN_USERNAME.lower(), ["admin"])
+        if "admin" not in roles_map[ADMIN_USERNAME.lower()]:
+            roles_map[ADMIN_USERNAME.lower()].append("admin")
+        uk = target_user.strip().lower()
+        if new_role == "normal":
+            if uk == ADMIN_USERNAME.lower():
+                roles_map[uk] = ["admin"]
+            else:
+                roles_map.pop(uk, None)
+        else:
+            existing = set(roles_map.get(uk) or [])
+            if uk == ADMIN_USERNAME.lower():
+                existing.add("admin")
+            existing.add(new_role)
+            roles_map[uk] = sorted(existing)
+        payload = json.dumps({"updated_at": int(time.time()), "roles": roles_map}, indent=2).encode("utf-8")
+        up = requests.post(
+            ROLES_MANIFEST_UPLOAD_URL,
+            headers={
+                "apikey": SUPABASE_KEY,
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+                "Content-Type": "application/json",
+                "x-upsert": "true",
+            },
+            data=payload,
+            timeout=12,
+        )
+        return up.status_code in (200, 201)
+    except Exception:
+        return False
+
+
 def assign_role(
     admin_username: str,
     target_username: str,
     new_role: str,
     platform_hdr: str,
     user_agent: str,
+    admin_password: str = "",
 ) -> tuple[int, dict[str, Any]]:
     if not is_admin_allowed(admin_username, platform_hdr, user_agent):
         return 403, {"ok": False, "error": "Unauthorized."}
+    if not verify_admin_password(admin_password):
+        return 403, {"ok": False, "locked": True, "error": "Admin password required."}
 
     target = clean_username(target_username)
     role = str(new_role or "").strip().lower()
@@ -298,6 +426,9 @@ def assign_role(
         ok_upd, _, _ = _sb_req("PATCH", "clipify_accounts", params={"username": f"eq.{exact_name}"}, body={"role": role})
         cloud_synced = bool(ok_upd)
         _sb_req("POST", "clipify_admin_audit", body={"admin_username": ADMIN_USERNAME, "target_username": exact_name, "new_role": role})
+
+    manifest_ok = _sync_roles_manifest_cloud(target, role)
+    cloud_synced = bool(cloud_synced or manifest_ok)
 
     now_ts = int(time.time())
     with _DB_LOCK:
@@ -326,9 +457,11 @@ def assign_role(
     }
 
 
-def lookup_user_role(admin_username: str, target_username: str, platform_hdr: str, user_agent: str) -> tuple[int, dict[str, Any]]:
+def lookup_user_role(admin_username: str, target_username: str, platform_hdr: str, user_agent: str, admin_password: str = "") -> tuple[int, dict[str, Any]]:
     if not is_admin_allowed(admin_username, platform_hdr, user_agent):
         return 403, {"ok": False, "error": "Unauthorized."}
+    if not verify_admin_password(admin_password):
+        return 403, {"ok": False, "locked": True, "error": "Admin password required."}
     target = clean_username(target_username)
     if not target:
         return 400, {"ok": False, "error": "Username required."}

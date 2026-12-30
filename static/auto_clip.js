@@ -619,8 +619,19 @@
 
     // Controls: Start, Pause, Resume, Stop
     $('acBtnStartNow')?.addEventListener('click', async () => {
-      await apiJson('/api/autoclip/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      await loadFullState();
+      const startNow = async () => {
+        await apiJson('/api/autoclip/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        await loadFullState();
+      };
+      if (typeof window.clipifyRequireClipGate === 'function') {
+        window.clipifyRequireClipGate(startNow);
+        return;
+      }
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+        window.ClipifyAuth.requireAuth(startNow, 'Create or sign in to an account to start Auto Clipping.');
+        return;
+      }
+      await startNow();
     });
     $('acBtnPause')?.addEventListener('click', async () => {
       await apiJson('/api/autoclip/pause', { method: 'POST' });

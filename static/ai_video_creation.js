@@ -187,7 +187,16 @@
     }
   }
 
-  async function submitJob() {
+  async function submitJob(skipGate = false) {
+    const bypassGate = skipGate === true;
+    if (!bypassGate && typeof window.clipifyRequireClipGate === 'function') {
+      window.clipifyRequireClipGate(() => submitJob(true));
+      return;
+    }
+    if (!bypassGate && window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+      window.ClipifyAuth.requireAuth(() => submitJob(false), 'Create or sign in to an account to generate AI videos.');
+      return;
+    }
     const prompt = (el('aivPromptInput') && el('aivPromptInput').value.trim()) || '';
     if (prompt.length < 3) {
       setStatus('[ERR]', 'Enter a prompt of at least 3 characters.', 0);

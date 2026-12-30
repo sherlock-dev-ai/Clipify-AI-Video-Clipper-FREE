@@ -114,8 +114,10 @@
 
     const expBtn = $('#proExportBtn');
     const expCreateBtn = $('#proExportToCreateBtn');
+    const expSludgeBtn = $('#proExportToSludgeBtn');
     if (expBtn) expBtn.disabled = false;
     if (expCreateBtn) expCreateBtn.disabled = false;
+    if (expSludgeBtn) expSludgeBtn.disabled = false;
 
     video.onloadedmetadata = () => {
       state.duration = Math.max(0.5, video.duration || 10);
@@ -501,15 +503,31 @@
     } catch (_) {}
   }
 
-  async function runExport(sendToCreate = false) {
+  async function runExport(sendToCreate = false, sendToSludge = false, skipGate = false) {
     if (!state.jobId) return;
+    const bypassGate = skipGate === true;
+    if (!bypassGate && typeof window.clipifyRequireClipGate === 'function') {
+      window.clipifyRequireClipGate(() => runExport(sendToCreate, sendToSludge, true));
+      return;
+    }
+    if (!bypassGate && window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+      window.ClipifyAuth.requireAuth(() => runExport(sendToCreate, sendToSludge, false), 'Create or sign in to an account to export edited videos.');
+      return;
+    }
     const btn = $('#proExportBtn');
     const createBtn = $('#proExportToCreateBtn');
+    const sludgeBtn = $('#proExportToSludgeBtn');
     const dlLink = $('#proDownloadExportBtn');
     if (btn) btn.disabled = true;
     if (createBtn) createBtn.disabled = true;
+    if (sludgeBtn) sludgeBtn.disabled = true;
     if (dlLink) dlLink.style.display = 'none';
-    setStatus(sendToCreate ? 'Rendering & exporting to Create Studio...' : 'Starting Pro Editor render...', 6);
+    setStatus(
+      sendToCreate ? 'Rendering & exporting to Create Studio...' :
+      sendToSludge ? 'Rendering & exporting to Sludge Clips...' :
+      'Starting Pro Editor render...',
+      6
+    );
 
     try {
       const payload = {
@@ -563,7 +581,13 @@
             clearInterval(poll);
             if (btn) btn.disabled = false;
             if (createBtn) createBtn.disabled = false;
-            setStatus(sendToCreate ? `Sent to Create Studio: ${sd.filename}` : `Exported: ${sd.filename}`, 100);
+            if (sludgeBtn) sludgeBtn.disabled = false;
+            setStatus(
+              sendToCreate ? `Sent to Create Studio: ${sd.filename}` :
+              sendToSludge ? `Sent to Sludge Clips: ${sd.filename}` :
+              `Exported: ${sd.filename}`,
+              100
+            );
             if (dlLink && sd.output_url) {
               dlLink.href = `${sd.output_url}?download=1`;
               dlLink.download = sd.filename || 'edited_video.mp4';
@@ -572,10 +596,14 @@
             if (sendToCreate && sd.create_job_id && typeof window.loadProExportIntoCreate === 'function') {
               window.loadProExportIntoCreate(sd.create_job_id, sd.create_media_url, sd.filename);
             }
+            if (sendToSludge && sd.output_url && typeof window.loadProExportIntoSludge === 'function') {
+              window.loadProExportIntoSludge(sd.output_url, sd.filename);
+            }
           } else if (sd.status === 'error') {
             clearInterval(poll);
             if (btn) btn.disabled = false;
             if (createBtn) createBtn.disabled = false;
+            if (sludgeBtn) sludgeBtn.disabled = false;
             setStatus(`Export failed: ${sd.error || sd.stage}`, 0);
           }
         } catch (_) {}
@@ -583,6 +611,7 @@
     } catch (err) {
       if (btn) btn.disabled = false;
       if (createBtn) createBtn.disabled = false;
+      if (sludgeBtn) sludgeBtn.disabled = false;
       setStatus(`Error: ${err.message}`, 0);
     }
   }
@@ -999,8 +1028,9 @@
       if (proMusicAudio) proMusicAudio.volume = Math.min(1, Math.max(0, state.musicVolume / 100));
     });
 
-    $('#proExportBtn')?.addEventListener('click', () => runExport(false));
-    $('#proExportToCreateBtn')?.addEventListener('click', () => runExport(true));
+    $('#proExportBtn')?.addEventListener('click', () => runExport(false, false));
+    $('#proExportToCreateBtn')?.addEventListener('click', () => runExport(true, false));
+    $('#proExportToSludgeBtn')?.addEventListener('click', () => runExport(false, true));
   }
 
   if (document.readyState === 'loading') {

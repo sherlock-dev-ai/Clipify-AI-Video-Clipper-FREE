@@ -125,7 +125,7 @@
     }
   }
 
-  function showVideo(url, jobId) {
+  function showVideo(url, jobId, autoPlay = false) {
     const empty = $('storyEmptyPreview');
     const vid = $('storyVideoPreview');
     const dl = $('storyDownloadLink');
@@ -135,8 +135,21 @@
     if (vid) {
       vid.hidden = false;
       vid.style.display = 'block';
+      vid.preload = 'metadata';
+      vid.onerror = () => {
+        const msg = 'Could not play this animated story video. Try refreshing or downloading it.';
+        setStatus(msg, '', true, 100);
+        logConsole(`Error: ${msg}`);
+      };
       vid.src = url;
       vid.load();
+      if (autoPlay) {
+        try {
+          vid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (_) {}
+        const p = vid.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
     }
     if (dl) {
       dl.hidden = false;
@@ -209,22 +222,76 @@
       btn.style.color = '#a1a1aa';
       btn.style.borderColor = '#3f3f46';
       btn.style.cursor = 'not-allowed';
-      if (wrap) wrap.style.display = 'inline-flex';
+      if (wrap) wrap.style.display = 'flex';
       cooldownRemaining -= 1;
     };
     tick();
     cooldownTimer = setInterval(tick, 1000);
   }
 
+  let lastValidStoryProvider = 'ollama';
+
+  function isStoryPremiumAuthorized() {
+    if (modelsCache && typeof modelsCache.premium_authorized === 'boolean') return modelsCache.premium_authorized;
+    if (modelsCache && modelsCache.vip_active) return true;
+    return !!(typeof window.ClipifyIsVipActive === 'function' && window.ClipifyIsVipActive());
+  }
+
+  function syncStoryProviderOptions() {
+    const provSel = $('storyProviderSelect');
+    if (!provSel) return;
+    const premOk = isStoryPremiumAuthorized();
+    const premOpt = provSel.querySelector('option[value="premium"]');
+    if (premOpt) {
+      premOpt.textContent = premOk ? '★ Premium Models (VIP)' : '★ Premium Models (VIP) 🔒';
+      premOpt.style.color = premOk ? '#fde68a' : '#a5b4fc';
+      premOpt.style.fontWeight = '700';
+    }
+    provSel.style.borderColor = provSel.value === 'premium' ? 'rgba(251,191,36,0.65)' : '#27272a';
+  }
+
+  function openVipPromptFromStories() {
+    const msg = 'VIP required to use Premium Models.';
+    setStatus(msg, 'Get VIP', true, 10);
+    logConsole(`Locked: ${msg}`);
+    if (typeof window.showToast === 'function') window.showToast(msg);
+    const vipNav = document.querySelector('[data-nav="vip"]');
+    if (vipNav) vipNav.click();
+    else if (typeof window.navigateTo === 'function') window.navigateTo('vip');
+  }
+
   function populateModelOptions(provider) {
     const sel = $('storyModelSelect');
     if (!sel || !modelsCache) return;
     sel.innerHTML = '';
-    if (provider === 'huggingface') {
+    if (provider === 'premium') {
+      const vipModels = Array.isArray(modelsCache.premium_models) && modelsCache.premium_models.length
+        ? modelsCache.premium_models
+        : (modelsCache.available_hf_models || ['Qwen/Qwen2.5-72B-Instruct']);
+      const grp = document.createElement('optgroup');
+      grp.label = '★ Premium Models (VIP)';
+      vipModels.forEach((m) => grp.appendChild(new Option(`★ ${m}`, m)));
+      sel.appendChild(grp);
+      if (modelsCache.selected_cloud_model && vipModels.includes(modelsCache.selected_cloud_model)) {
+        sel.value = modelsCache.selected_cloud_model;
+      }
+      sel.style.borderColor = 'rgba(251,191,36,0.55)';
+    } else if (provider === 'groq') {
+      sel.style.borderColor = '#27272a';
+      const groqModels = Array.isArray(modelsCache.available_groq_models) && modelsCache.available_groq_models.length
+        ? modelsCache.available_groq_models
+        : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+      groqModels.forEach((m) => sel.add(new Option(m, m)));
+      if (modelsCache.groq_model && groqModels.includes(modelsCache.groq_model)) {
+        sel.value = modelsCache.groq_model;
+      }
+    } else if (provider === 'huggingface') {
+      sel.style.borderColor = '#27272a';
       const hfModels = modelsCache.available_hf_models || ['Qwen/Qwen2.5-72B-Instruct'];
       hfModels.forEach((m) => sel.add(new Option(m, m)));
       if (modelsCache.hf_model) sel.value = modelsCache.hf_model;
     } else {
+      sel.style.borderColor = '#27272a';
       const list = Array.isArray(modelsCache.ollama_models) && modelsCache.ollama_models.length
         ? modelsCache.ollama_models
         : [modelsCache.default_ollama_model || 'qwen3:4b'];
@@ -259,8 +326,16 @@
         }
         const provSel = $('storyProviderSelect');
         if (provSel) {
-          provSel.value = modelsCache.provider === 'huggingface' && modelsCache.hf_token_configured ? 'huggingface' : 'ollama';
+          syncStoryProviderOptions();
+          const premOk = isStoryPremiumAuthorized();
+          const cfgProv = modelsCache.provider || 'ollama';
+          if (cfgProv === 'premium' && premOk) provSel.value = 'premium';
+          else if (cfgProv === 'groq' && modelsCache.groq_key_configured) provSel.value = 'groq';
+          else if (cfgProv === 'huggingface' && modelsCache.hf_token_configured) provSel.value = 'huggingface';
+          else provSel.value = 'ollama';
+          lastValidStoryProvider = provSel.value;
           populateModelOptions(provSel.value);
+          syncStoryProviderOptions();
         }
         applyCooldownUI(modelsCache.cooldown_remaining || 0, !!modelsCache.vip_active);
       }
@@ -281,21 +356,32 @@
         grid.innerHTML = '<div style="font-size:0.82rem;color:#71717a;">No animated stories generated yet.</div>';
         return;
       }
-      grid.innerHTML = items.map((s) => `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:#09090b;border:1px solid #27272a;border-radius:10px;flex-wrap:wrap;">
+      grid.innerHTML = items.map((s) => {
+        const titleTxt = (s.title || s.idea || 'Untitled').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const ideaSub = s.idea && s.title && s.idea.trim().toLowerCase() !== s.title.trim().toLowerCase()
+          ? `"${s.idea.replace(/</g, '&lt;').replace(/>/g, '&gt;')}" · `
+          : '';
+        const vidUrl = String(s.video_url || '').replace(/"/g, '&quot;');
+        return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 12px;background:#09090b;border:1px solid #27272a;border-radius:10px;flex-wrap:wrap;">
+          <button type="button" data-play-id="${s.id}" data-play-url="${vidUrl}" aria-label="Play ${titleTxt}" style="position:relative;flex:0 0 54px;width:54px;aspect-ratio:9/16;border-radius:7px;overflow:hidden;border:1px solid #27272a;background:#000;padding:0;cursor:pointer;">
+            <video muted playsinline preload="metadata" src="${vidUrl}#t=0.5" style="width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;"></video>
+            <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.28);color:#fff;font-size:0.78rem;text-shadow:0 1px 4px #000;">▶</span>
+          </button>
           <div style="min-width:180px;flex:1;">
-            <div style="font-size:0.86rem;font-weight:700;color:#fafafa;">${(s.idea || 'Untitled').replace(/</g, '&lt;')}</div>
-            <div style="font-size:0.74rem;color:#a1a1aa;">${s.visual_style || 'auto'} · ${s.scene_count || 0} scenes · ${s.file_size_mb || 0} MB</div>
+            <div style="font-size:0.9rem;font-weight:700;color:#fafafa;">${titleTxt}</div>
+            <div style="font-size:0.74rem;color:#a1a1aa;margin-top:2px;">${ideaSub}${s.visual_style || s.mood || 'auto'} · ${s.scene_count || 0} scenes · ${s.file_size_mb || 0} MB</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button type="button" data-play-id="${s.id}" data-play-url="${s.video_url}" style="height:32px;padding:0 12px;background:#fafafa;color:#09090b;border:none;border-radius:7px;font-size:0.76rem;font-weight:700;cursor:pointer;">Play</button>
-            <a href="${s.video_url}&download=1" download="story.mp4" style="height:32px;padding:0 10px;display:inline-flex;align-items:center;background:#121215;color:#fafafa;border:1px solid #27272a;border-radius:7px;font-size:0.76rem;text-decoration:none;">↓</a>
+            <button type="button" data-play-id="${s.id}" data-play-url="${vidUrl}" style="height:32px;padding:0 12px;background:#fafafa;color:#09090b;border:none;border-radius:7px;font-size:0.76rem;font-weight:700;cursor:pointer;">Play</button>
+            <a href="${vidUrl}&download=1" download="story.mp4" style="height:32px;padding:0 10px;display:inline-flex;align-items:center;background:#121215;color:#fafafa;border:1px solid #27272a;border-radius:7px;font-size:0.76rem;text-decoration:none;">↓</a>
             <button type="button" data-del-id="${s.id}" style="height:32px;padding:0 10px;background:#121215;color:#fca5a5;border:1px solid #27272a;border-radius:7px;font-size:0.76rem;cursor:pointer;">Delete</button>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
       grid.querySelectorAll('[data-play-url]').forEach((b) => {
-        b.addEventListener('click', () => showVideo(b.getAttribute('data-play-url'), b.getAttribute('data-play-id')));
+        b.addEventListener('click', () => showVideo(b.getAttribute('data-play-url'), b.getAttribute('data-play-id'), true));
       });
       grid.querySelectorAll('[data-del-id]').forEach((b) => {
         b.addEventListener('click', async () => {
@@ -348,7 +434,7 @@
           setBusy(false);
           setStatus('', '', false, 100);
           logConsole(`Done: "${j.title || 'Story'}" (${j.mood || 'auto'}, ${j.style || '2d'}).`);
-          showVideo(`/api/stories/${encodeURIComponent(jobId)}/video?user=${encodeURIComponent(getStoryUserHeader())}`, jobId);
+          showVideo(`/api/stories/${encodeURIComponent(jobId)}/video?user=${encodeURIComponent(getStoryUserHeader())}`, jobId, false);
           loadStoryHistory();
           loadOptionsAndModels();
         } else if (j.status === 'error') {
@@ -370,7 +456,16 @@
     pollTimer = setInterval(check, 2000);
   }
 
-  async function startGenerate() {
+  async function startGenerate(skipGate = false) {
+    const bypassGate = skipGate === true;
+    if (!bypassGate && typeof window.clipifyRequireClipGate === 'function') {
+      window.clipifyRequireClipGate(() => startGenerate(true));
+      return;
+    }
+    if (!bypassGate && window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+      window.ClipifyAuth.requireAuth(() => startGenerate(false), 'Create or sign in to an account to generate animated stories.');
+      return;
+    }
     const idea = ($('storyIdeaInput') && $('storyIdeaInput').value.trim()) || '';
     if (idea.length < 3) {
       setStatus('Type at least 3 characters for your story idea.', '', true, 10);
@@ -379,13 +474,17 @@
     hideVideo();
     setStatus('Starting...', '', false, 8);
     logConsole(`Submitting story ("${idea.slice(0, 40)}")...`);
+    const selectedProvider = ($('storyProviderSelect') && $('storyProviderSelect').value) || 'ollama';
+    const selectedModel = ($('storyModelSelect') && $('storyModelSelect').value) || undefined;
     const body = {
       idea,
       mood: ($('storyStyleSelect') && $('storyStyleSelect').value) || 'auto',
       style: getLookStyle(),
       caption: getCaptionConfig(),
-      provider: ($('storyProviderSelect') && $('storyProviderSelect').value) || 'ollama',
-      model: ($('storyModelSelect') && $('storyModelSelect').value) || undefined,
+      provider: selectedProvider,
+      model: selectedModel,
+      hf_model: (selectedProvider === 'huggingface' || selectedProvider === 'premium') ? selectedModel : undefined,
+      groq_model: selectedProvider === 'groq' ? selectedModel : undefined,
       voice: ($('storyVoiceSelect') && $('storyVoiceSelect').value) || undefined,
       speed: Number(($('storySpeedSelect') && $('storySpeedSelect').value) || 0.92),
     };
@@ -414,6 +513,10 @@
 
   async function startRestyle() {
     if (!currentJobId) return;
+    if (window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+      window.ClipifyAuth.requireAuth(() => startRestyle(), 'Sign in with Google to restyle animated stories.');
+      return;
+    }
     setStatus('Re-rendering with new look & captions...', '', false, 10);
     logConsole(`Restyling ${currentJobId} (${getLookStyle()})...`);
     setBusy(true);
@@ -503,7 +606,18 @@
           }
         });
       });
-      $('storyProviderSelect')?.addEventListener('change', (e) => populateModelOptions(e.target.value));
+      $('storyProviderSelect')?.addEventListener('change', (e) => {
+        const next = e.target.value;
+        if (next === 'premium' && !isStoryPremiumAuthorized()) {
+          e.target.value = lastValidStoryProvider || 'ollama';
+          syncStoryProviderOptions();
+          openVipPromptFromStories();
+          return;
+        }
+        lastValidStoryProvider = next;
+        syncStoryProviderOptions();
+        populateModelOptions(next);
+      });
       $('storyStyleSelect')?.addEventListener('change', (e) => applyMoodDefaults(e.target.value));
       ['storyFontSelect', 'storyFontSizeRange', 'storyPosRange', 'storyWordsRange', 'storyBaseColor', 'storyStrokeColor', 'storyStrokeWidthRange', 'storyUppercaseChk', 'storyBoxChk'].forEach((id) => {
         $(id)?.addEventListener('input', updateCaptionPreview);
@@ -520,6 +634,11 @@
       $('storyUnlockVipBtn')?.addEventListener('click', () => {
         const vipNav = document.querySelector('[data-nav="vip"]');
         if (vipNav) vipNav.click();
+      });
+      $('storyBugHunterDiscordBtn')?.addEventListener('click', () => {
+        const url = 'https://discord.gg/rtzXTuC42R';
+        if (typeof window.openClipifyDiscordModal === 'function') window.openClipifyDiscordModal(url);
+        else window.open(url, '_blank', 'noopener,noreferrer');
       });
       bindDragPreview();
       updateCaptionPreview();

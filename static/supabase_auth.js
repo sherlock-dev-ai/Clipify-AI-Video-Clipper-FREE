@@ -93,9 +93,18 @@
     updateAuthIndicators();
   }
 
+  function sanitizeJwt(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^["']+|["']+$/g, '')
+      .replace(/^Bearer\s+/i, '')
+      .replace(/[^\x21-\x7E]/g, '')
+      .trim();
+  }
+
   function readStoredAuth() {
     try {
-      const jwt = localStorage.getItem(JWT_KEY) || '';
+      const jwt = sanitizeJwt(localStorage.getItem(JWT_KEY) || '');
       if (!jwt) return null;
       const rawUser = localStorage.getItem(USER_KEY);
       const user = rawUser ? JSON.parse(rawUser) : null;
@@ -143,19 +152,74 @@
     }
   }
 
-  async function hydrateFromToken(jwt) {
-    const clean = String(jwt || '').trim();
-    if (!clean || clean.length < 12) throw new Error('Invalid sign-in token.');
-    const r = await fetch(`${API_BASE}/api/me`, {
-      headers: { Authorization: `Bearer ${clean}` },
-      cache: 'no-store',
-    });
-    if (r.status === 401 || r.status === 403) {
-      persistAuth(null, 'SIGNED_OUT');
-      throw new Error('Sign-in token is invalid or expired.');
+  async function fetchMeWithRetry(cleanJwt, retries) {
+    const meUrl = `${API_BASE}/api/me`;
+    const maxAttempts = Math.max(1, (retries == null ? 2 : retries) + 1);
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const r = await fetch(meUrl, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${cleanJwt}`,
+            Accept: 'application/json',
+          },
+          cache: 'no-store',
+        });
+        if (r.ok) {
+          return { ok: true, response: r };
+        }
+        const rawBody = await r.text().catch(() => '');
+        const snippet = rawBody.replace(/\s+/g, ' ').trim().slice(0, 180);
+        console.error('[ClipifyAuth] /api/me failed', {
+          url: meUrl,
+          method: 'GET',
+          status: r.status,
+          attempt,
+          body: snippet,
+        });
+        if (r.status === 401 || r.status === 403) {
+          return { ok: false, status: r.status, snippet, unauthorized: true };
+        }
+        lastErr = { ok: false, status: r.status, snippet, unauthorized: false };
+        if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt < maxAttempts) {
+          await new Promise((res) => setTimeout(res, attempt * 600));
+          continue;
+        }
+        return lastErr;
+      } catch (netErr) {
+        console.error('[ClipifyAuth] /api/me network error', {
+          url: meUrl,
+          attempt,
+          error: (netErr && netErr.message) || String(netErr),
+        });
+        lastErr = { ok: false, status: 0, snippet: (netErr && netErr.message) || 'Network error', unauthorized: false };
+        if (attempt < maxAttempts) {
+          await new Promise((res) => setTimeout(res, attempt * 600));
+          continue;
+        }
+      }
     }
-    if (!r.ok) throw new Error(`Could not verify account (HTTP ${r.status}).`);
-    const d = await r.json();
+    return lastErr || { ok: false, status: 0, snippet: 'Network error', unauthorized: false };
+  }
+
+  async function hydrateFromToken(jwt) {
+    const clean = sanitizeJwt(jwt);
+    if (!clean || clean.length < 12) throw new Error('Invalid sign-in token.');
+    const res = await fetchMeWithRetry(clean, 2);
+    if (!res.ok) {
+      if (res.unauthorized) {
+        persistAuth(null, 'SIGNED_OUT');
+        throw new Error('Sign-in token is invalid or expired.');
+      }
+      const codeLabel = res.status ? `HTTP ${res.status}` : 'network error';
+      const detail = res.snippet ? ` — ${res.snippet}` : '';
+      throw new Error(`Could not verify account (${codeLabel})${detail}.`);
+    }
+    const d = await res.response.json().catch(() => null);
+    if (!d || typeof d !== 'object') {
+      throw new Error('Could not verify account (invalid JSON response).');
+    }
     const user = {
       id: String(d.id || ''),
       username: String(d.username || 'creator'),
@@ -293,28 +357,27 @@
   async function getSession() {
     if (!authState) authState = readStoredAuth();
     if (!authState || !authState.access_token) return null;
-    try {
-      const r = await fetch(`${API_BASE}/api/me`, {
-        headers: { Authorization: `Bearer ${authState.access_token}` },
-        cache: 'no-store',
-      });
-      if (r.status === 401 || r.status === 403) {
+    const res = await fetchMeWithRetry(authState.access_token, 1);
+    if (!res.ok) {
+      // Only wipe the saved token on explicit 401/403 — never on transient 503/network glitches
+      if (res.unauthorized) {
         persistAuth(null, 'SIGNED_OUT');
         return null;
       }
-      if (r.ok) {
-        const d = await r.json();
-        const user = {
-          id: String(d.id || authState.user.id || ''),
-          username: String(d.username || authState.user.username || 'creator'),
-          avatar: safeAvatar(d.avatar || authState.user.avatar),
-        };
-        persistAuth({
-          access_token: authState.access_token,
-          user,
-          profile: { id: user.id, nickname: user.username, avatar_url: user.avatar },
-        }, 'TOKEN_REFRESHED');
-      }
+      return authState;
+    }
+    try {
+      const d = await res.response.json();
+      const user = {
+        id: String(d.id || authState.user.id || ''),
+        username: String(d.username || authState.user.username || 'creator'),
+        avatar: safeAvatar(d.avatar || authState.user.avatar),
+      };
+      persistAuth({
+        access_token: authState.access_token,
+        user,
+        profile: { id: user.id, nickname: user.username, avatar_url: user.avatar },
+      }, 'TOKEN_REFRESHED');
     } catch (_) {}
     return authState;
   }
@@ -468,6 +531,30 @@
     });
   }
 
+  function waitForEngineBootDone() {
+    return new Promise((resolve) => {
+      if (!isAndroidApp) return resolve();
+      // Already finished (subsequent app launches or already dismissed)
+      if (window.__clipifyEngine7BootDone === true) return resolve();
+      // If first-boot setup is already saved as done and no overlay exists, don't stall
+      let firstBootDone = false;
+      try { firstBootDone = localStorage.getItem('clipify_e7_first_boot_done') === '1'; } catch (_) {}
+      const splashEl = document.getElementById('clipifyEngine7Boot');
+      if (firstBootDone && !splashEl) return resolve();
+
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('clipify:engine7BootDone', finish);
+        resolve();
+      };
+      window.addEventListener('clipify:engine7BootDone', finish);
+      // Safety ceiling so Sign-In can never hang forever if overlay was skipped
+      setTimeout(finish, firstBootDone ? 350 : 4200);
+    });
+  }
+
   async function init() {
     authState = readStoredAuth();
     if (authState && authState.access_token) {
@@ -479,8 +566,16 @@
       let dismissed = false;
       try { dismissed = sessionStorage.getItem(GUEST_DISMISSED_KEY) === '1'; } catch (_) {}
       if (!dismissed) {
-        startupShown = true;
-        openAuthModal({ startup: true });
+        // Never show Sign-In behind "Setting up Clipify Engine 7" — wait until it closes first
+        await waitForEngineBootDone();
+        if (!isSignedIn() && !startupShown) {
+          let dismissedAfter = false;
+          try { dismissedAfter = sessionStorage.getItem(GUEST_DISMISSED_KEY) === '1'; } catch (_) {}
+          if (!dismissedAfter) {
+            startupShown = true;
+            openAuthModal({ startup: true });
+          }
+        }
       }
     }
     updateAuthIndicators();

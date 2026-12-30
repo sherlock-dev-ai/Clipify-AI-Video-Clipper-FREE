@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="static/auto_clip.css?v=7.0.0">
   <link rel="stylesheet" href="static/sludge.css?v=7.0.0">
   <link rel="stylesheet" href="static/v7_features.css?v=7.0.0">
-  <script>window.__CLIPIFY_AUTH_CONFIG__ = { apiBase: {{ cf_api_base | tojson }} };</script>
+  <script>window.__CLIPIFY_AUTH_CONFIG__ = { apiBase: "https://db.projectclipzy.workers.dev" };</script>
   <meta name="clipify-asset-version" content="7.0.0">
   <link rel="stylesheet" href="static/mobile.css?v=7.0.0">
   <script>
@@ -235,7 +235,6 @@
     <span>Campaigns</span>
   </a>
 </nav>
-
     <div class="side-spacer"></div>
     <div class="sidebar-creature-card" id="sidebarCreatureCard" role="button" tabindex="0"
       title="Click to play Clipify Mini-Games!">
@@ -453,10 +452,28 @@
             <h2>Choose the way your Short should feel</h2>
           </div><span class="mode-strip-note">AI adapts the edit to your content</span>
         </div>
-        <div class="mode-grid top-mode-grid">{% for key, mode in modes.items() %}<button
-            class="mode-card {% if key == 'viral' %}selected{% endif %}" data-mode="{{ key }}"><span
-              class="mode-icon">{{ mode.icon }}</span><span class="mode-name">{{ mode.name }}</span><span
-              class="mode-desc">{{ mode.description }}</span></button>{% endfor %}</div>
+        <div class="mode-grid top-mode-grid"><button
+            class="mode-card " data-mode="gaming"><span
+              class="mode-icon">🎮</span><span class="mode-name">Gaming</span><span
+              class="mode-desc">Gameplay + facecam reactions with stable smart framing</span></button><button
+            class="mode-card selected" data-mode="viral"><span
+              class="mode-icon">✦</span><span class="mode-name">Viral</span><span
+              class="mode-desc">Hooks, curiosity, surprise &amp; payoff</span></button><button
+            class="mode-card " data-mode="funny"><span
+              class="mode-icon">😂</span><span class="mode-name">Funny</span><span
+              class="mode-desc">Punchlines, reactions &amp; comedic timing</span></button><button
+            class="mode-card " data-mode="dramatic"><span
+              class="mode-icon">⚡</span><span class="mode-name">Dramatic</span><span
+              class="mode-desc">Tension, reveals &amp; emotional moments</span></button><button
+            class="mode-card " data-mode="educational"><span
+              class="mode-icon">◈</span><span class="mode-name">Educational</span><span
+              class="mode-desc">Facts, explanations &amp; takeaways</span></button><button
+            class="mode-card " data-mode="story"><span
+              class="mode-icon">◉</span><span class="mode-name">Story</span><span
+              class="mode-desc">Setup → escalation → payoff</span></button><button
+            class="mode-card " data-mode="meme"><span
+              class="mode-icon">💀</span><span class="mode-name">Meme</span><span
+              class="mode-desc">Chaotic, absurd &amp; reaction-heavy</span></button></div>
       </div>
       <div class="workspace-grid">
         <div class="left-column">
@@ -804,10 +821,16 @@
                     class="ghost" type="button" id="clearLogo">Remove</button></div>
                 <label>Logo image / folder<input id="logoPath" value=""
                     placeholder="Uploaded logo or local folder path"></label>
-                <div class="two"><label>Position<select id="logoPosition">{% for p in
-                      ['top-left','top-center','top-right','center-left','center','center-right','bottom-left','bottom-center','bottom-right']
-                      %}<option value="{{p}}" {% if p=='top-right' %}selected{% endif %}>{{p|replace('-',' ')|title}}
-                      </option>{% endfor %}<option value="custom">
+                <div class="two"><label>Position<select id="logoPosition"><option value="top-left" >Top Left
+                      </option><option value="top-center" >Top Center
+                      </option><option value="top-right" selected>Top Right
+                      </option><option value="center-left" >Center Left
+                      </option><option value="center" >Center
+                      </option><option value="center-right" >Center Right
+                      </option><option value="bottom-left" >Bottom Left
+                      </option><option value="bottom-center" >Bottom Center
+                      </option><option value="bottom-right" >Bottom Right
+                      </option><option value="custom">
                         Custom / Drag in Preview</option></select></label><label>Margin<input id="logoMargin"
                       type="number" min="0" max="250" value="40"></label></div>
                 <div class="slider-row"><label>Logo size <output id="logoSizeOut">8%</output></label><input
@@ -884,9 +907,7 @@
                 Overlay</b></label>
             <div class="text-grid">
               <label>Text<textarea id="overlayText" maxlength="100" placeholder="e.g. THAT'S CRAZY!"></textarea></label>
-              <div class="text-controls"><label>Position<select id="textPosition">{% for p in
-                    ['top-left','top-center','top-right','center-left','center','center-right','bottom-left','bottom-center','bottom-right']
-                    %}<option value="{{p}}">{{p|replace('-',' ')|title}}</option>{% endfor %}<option value="custom">
+              <div class="text-controls"><label>Position<select id="textPosition"><option value="top-left">Top Left</option><option value="top-center">Top Center</option><option value="top-right">Top Right</option><option value="center-left">Center Left</option><option value="center">Center</option><option value="center-right">Center Right</option><option value="bottom-left">Bottom Left</option><option value="bottom-center">Bottom Center</option><option value="bottom-right">Bottom Right</option><option value="custom">
                       Custom / Drag in Preview</option></select></label><label>Font<select id="textFont">
                     <option value="Montserrat Extra Bold" selected>Montserrat Extra Bold</option>
                     <option value="Impact">Impact</option>
@@ -2096,12 +2117,34 @@
             <div class="two">
               <label>Position
                 <select id="editorLogoPosition">
-                  {% for p in
-                  ['top-left','top-center','top-right','center-left','center','center-right','bottom-left','bottom-center','bottom-right']
-                  %}
-                  <option value="{{ p }}" {% if p=='top-right' %}selected{% endif %}>{{ p|replace('-', ' ')|title }}
+                  
+                  <option value="top-left" >Top Left
                   </option>
-                  {% endfor %}
+                  
+                  <option value="top-center" >Top Center
+                  </option>
+                  
+                  <option value="top-right" selected>Top Right
+                  </option>
+                  
+                  <option value="center-left" >Center Left
+                  </option>
+                  
+                  <option value="center" >Center
+                  </option>
+                  
+                  <option value="center-right" >Center Right
+                  </option>
+                  
+                  <option value="bottom-left" >Bottom Left
+                  </option>
+                  
+                  <option value="bottom-center" >Bottom Center
+                  </option>
+                  
+                  <option value="bottom-right" >Bottom Right
+                  </option>
+                  
                   <option value="custom">Custom / Drag in Preview</option>
                 </select>
               </label>

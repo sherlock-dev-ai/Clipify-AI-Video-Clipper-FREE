@@ -51,56 +51,52 @@ def iter_shared_static():
         yield rel, f
 
 
+ANDROID_MODES = {
+    "gaming": {"name": "Gaming", "icon": "🎮", "description": "Gameplay + facecam reactions with stable smart framing"},
+    "viral": {"name": "Viral", "icon": "✦", "description": "Hooks, curiosity, surprise & payoff"},
+    "funny": {"name": "Funny", "icon": "😂", "description": "Punchlines, reactions & comedic timing"},
+    "dramatic": {"name": "Dramatic", "icon": "⚡", "description": "Tension, reveals & emotional moments"},
+    "educational": {"name": "Educational", "icon": "◈", "description": "Facts, explanations & takeaways"},
+    "story": {"name": "Story", "icon": "◉", "description": "Setup → escalation → payoff"},
+    "meme": {"name": "Meme", "icon": "💀", "description": "Chaotic, absurd & reaction-heavy"},
+}
+
+
 def render_android_index_html() -> str:
-    """Render templates/index.html (with _sidebar_nav.html expanded) for Android file:///assets WebView."""
-    idx_src = (DESKTOP_TEMPLATES / "index.html").read_text(encoding="utf-8")
-    side_src = (DESKTOP_TEMPLATES / "_sidebar_nav.html").read_text(encoding="utf-8")
+    """Render templates/index.html via real Jinja2 for Android file:///assets WebView (zero raw tags)."""
+    from jinja2 import Environment, FileSystemLoader
 
-    # Expand the shared _sidebar_nav.html partial cleanly (active_nav='create', nav_prefix='')
-    expanded_side = side_src
-    expanded_side = re.sub(r"\{#.*?#\}", "", expanded_side, flags=re.S)
-    expanded_side = re.sub(r"\{%\s*set\s+[^%]+%\}", "", expanded_side)
-    expanded_side = expanded_side.replace("{{ _pfx }}", "")
-    expanded_side = expanded_side.replace("{{ '/' if _pfx else '#create' }}", "#create")
-    expanded_side = expanded_side.replace("{{ 'active' if _act == 'create' else '' }}", "active")
-    expanded_side = re.sub(r"\{\{\s*'[^']*'\s*if\s*_act\s*==\s*'[^']+'\s*else\s*'[^']*'\s*\}\}", "", expanded_side)
-    expanded_side = expanded_side.replace('href="/narrate"', 'href="narrate.html"')
-    expanded_side = expanded_side.replace('href="/live"', 'href="live.html"')
-    # Mark active Create link cleanly
-    expanded_side = expanded_side.replace('class="" href="#create"', 'class="active" href="#create"')
+    env = Environment(loader=FileSystemLoader(str(DESKTOP_TEMPLATES)), autoescape=True)
 
-    html = re.sub(
-        r"\{%\s*with\s+active_nav='create',\s*nav_prefix=''\s*%\}\{%\s*include\s+'_sidebar_nav\.html'\s*%\}\{%\s*endwith\s*%\}",
-        expanded_side,
-        idx_src,
+    def _url_for(endpoint: str, **values) -> str:
+        if endpoint == "static":
+            fname = values.get("filename", "")
+            return f"static/{fname}?v={ASSET_VERSION}"
+        if endpoint == "live_studio_page":
+            return "live.html"
+        if endpoint == "narrate_page":
+            return "narrate.html"
+        return f"{endpoint}.html"
+
+    env.globals["url_for"] = _url_for
+    tpl = env.get_template("index.html")
+    html = tpl.render(
+        modes=ANDROID_MODES,
+        cf_api_base="https://db.projectclipzy.workers.dev",
+        active_nav="create",
+        nav_prefix="",
     )
 
-    # Strip any remaining simple Jinja comments
-    html = re.sub(r"\{#.*?#\}", "", html, flags=re.S)
-
-    # Replace desktop Jinja auth config injection with empty object (supabase_auth.js uses built-in public config on file://)
-    html = re.sub(
-        r"<script>\s*window\.__CLIPIFY_AUTH_CONFIG__\s*=\s*\{[^}]*\};\s*</script>",
-        "<script>window.__CLIPIFY_AUTH_CONFIG__ = {};</script>",
-        html,
-    )
-
-    # Rewrite Flask url_for('static', filename='...', ...) -> static/...?v=7.0.0
-    def repl_url_for(m: re.Match) -> str:
-        fname = m.group(1)
-        return f"static/{fname}?v={ASSET_VERSION}"
-
-    html = re.sub(
-        r"\{\{\s*url_for\(\s*'static'\s*,\s*filename='([^']+)'[^)]*\)\s*\}\}",
-        repl_url_for,
-        html,
-    )
     # Rewrite root-relative /static/... paths inside HTML attrs to relative static/...
     html = html.replace('src="/static/', 'src="static/')
     html = html.replace('poster="/static/', 'poster="static/')
     html = html.replace('href="/static/', 'href="static/')
     html = html.replace('href="/live"', 'href="live.html"')
     html = html.replace('href="/narrate"', 'href="narrate.html"')
+
+    # Guarantee zero raw Jinja tags ever ship inside Android APK
+    if "{{" in html or "{%" in html or "}}" in html or "%}" in html:
+        raise RuntimeError("Rendered Android index.html still contains raw Jinja2 tags!")
 
     # Keep Android bootstrap shim (window.isAndroidApp, AndroidBridge.callApi, mobile.css, SW purge)
     android_shim_head = f"""  <meta name="clipify-asset-version" content="{ASSET_VERSION}">

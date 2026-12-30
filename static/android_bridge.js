@@ -113,9 +113,24 @@
   const originalFetch = window.fetch;
 
   window.fetch = async function (url, options = {}) {
-    const urlStr = String(url);
+    const urlStr = (typeof url === 'string') ? url : (url && url.url ? String(url.url) : String(url));
 
-    if (urlStr.startsWith('/api/') || urlStr.includes('/api/')) {
+    // Only intercept relative /api/ paths, file:///.../api/, or loopback Desktop Engine URLs.
+    // NEVER intercept external HTTPS backends like https://db.projectclipzy.workers.dev/api/*!
+    let isLocalDesktopApi = false;
+    if (urlStr.startsWith('/api/')) {
+      isLocalDesktopApi = true;
+    } else if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/api\//i.test(urlStr)) {
+      isLocalDesktopApi = true;
+    } else if (urlStr.startsWith('file://') && urlStr.includes('/api/')) {
+      isLocalDesktopApi = true;
+    }
+
+    if (!isLocalDesktopApi) {
+      return originalFetch(url, options);
+    }
+
+    if (true) {
       let endpoint = urlStr;
       if (endpoint.includes('/api/')) {
         endpoint = '/api/' + endpoint.split('/api/')[1];
@@ -371,7 +386,7 @@
         const isSplit = reqBody.layout === 'split' || reqBody.split_screen === '1' || reqBody.gaming_split === '1';
         const layoutMode = isSplit ? 'split' : 'center';
         const captionsOn = reqBody.captions !== 'no' && reqBody.disable_captions !== '1' && reqBody.captions_enabled !== '0';
-        const count = Math.max(1, Math.min(5, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
+        const count = Math.max(1, Math.min(10, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
 
         window._activeMobileRenderJob = {
           ok: true,
@@ -469,7 +484,7 @@
           clips: []
         };
 
-        const count = Math.max(1, Math.min(5, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
+        const count = Math.max(1, Math.min(10, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
         const pgState = window.captionPlaygroundState || {};
         if (window.AndroidBridge && window.AndroidBridge.startRenderWithOptions) {
           window.AndroidBridge.startRenderWithOptions(JSON.stringify({
@@ -482,7 +497,8 @@
             captionStyle: pgState.styleId || 'dynamic',
             captionFont: document.getElementById('fontSelect')?.value || 'Montserrat Extra Bold',
             captionSize: pgState.fontSize || 44,
-            captionYPct: pgState.yPercent || 75
+            captionYPct: pgState.yPercent || 75,
+            streamClipBeta: !!reqBody.stream_clip_beta
           }));
         } else if (window.AndroidBridge && window.AndroidBridge.startRenderWithCount) {
           window.AndroidBridge.startRenderWithCount(srcUri, dur, reqBody.layout || 'center', reqBody.captions !== 'no', count);
@@ -521,6 +537,23 @@
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
+      }
+
+      // 5c. SFX Library & Timed SFX/FX Export (on-device Media3 Transformer)
+      if (endpoint.startsWith('/api/sfx/list') || endpoint === '/api/editor/apply-sfx') {
+        const bodyStr = endpoint === '/api/editor/apply-sfx'
+          ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body || {}))
+          : null;
+        const nativeRes = await callDesktopBridgeAsync(options.method || 'GET', endpoint, bodyStr, null);
+        if (nativeRes) {
+          try {
+            const parsed = JSON.parse(nativeRes);
+            return new Response(parsed.body || JSON.stringify(parsed), {
+              status: parsed.status || (parsed.ok ? 200 : 500),
+              headers: { 'Content-Type': 'application/json' }
+            });
+          } catch (_) {}
+        }
       }
 
       // 5b. Pro Video Editor Export & Status (routed to native Media3 Transformer via callApiAsync)
@@ -965,8 +998,61 @@
         }
         return new Response(JSON.stringify({ ok: true, freed_mb: '0.0 MB' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
+      // Pass Global Chat & Account Profile API routes straight through to the live backend (LAN / adb reverse)
+      if (endpoint.includes('/api/chat/') || endpoint.includes('/api/account/')) {
+        return await originalFetch(url, options);
+      }
       if (endpoint.includes('/api/updater/check')) {
-        return new Response(JSON.stringify({ ok: true, update_available: false, latest_version: '5.0.6-beta' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        const curVer = (window.AndroidBridge && window.AndroidBridge.getAppVersionName)
+          ? ('v' + String(window.AndroidBridge.getAppVersionName()).replace(/^v/i, ''))
+          : 'v7.0.0';
+        const src = (window.AndroidBridge && window.AndroidBridge.getInstallSource)
+          ? String(window.AndroidBridge.getInstallSource() || 'github')
+          : 'github';
+        if (src === 'playstore') {
+          return new Response(JSON.stringify({
+            ok: true,
+            update_source: 'playstore',
+            current_version: curVer,
+            latest_version: curVer,
+            update_available: false,
+            release_url: 'market://details?id=dev.sherlock.clipify',
+            fallback_url: 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify',
+            release_name: 'Google Play Store Update'
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        try {
+          const gh = await fetch('https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest', { cache: 'no-store' });
+          if (gh.ok) {
+            const rel = await gh.json();
+            const latestTag = String(rel.tag_name || curVer).trim();
+            const norm = (v) => String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+            const c = norm(curVer), l = norm(latestTag);
+            let avail = false;
+            for (let i = 0; i < Math.max(c.length, l.length); i++) {
+              if ((l[i] || 0) > (c[i] || 0)) { avail = true; break; }
+              if ((l[i] || 0) < (c[i] || 0)) break;
+            }
+            return new Response(JSON.stringify({
+              ok: true,
+              update_source: 'github',
+              current_version: curVer,
+              latest_version: latestTag,
+              update_available: avail,
+              release_url: rel.html_url || 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest',
+              release_name: rel.name || latestTag,
+              body: rel.body || ''
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+        } catch (_) {}
+        return new Response(JSON.stringify({
+          ok: true,
+          update_source: 'github',
+          current_version: curVer,
+          latest_version: curVer,
+          update_available: false,
+          release_url: 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest'
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       return new Response(JSON.stringify({ ok: false, error: 'Desktop Engine offline for ' + endpoint }), {
         status: 503,
@@ -1153,11 +1239,11 @@
     document.getElementById('mobileDiscordCloseBtn').onclick = () => overlay.remove();
     document.getElementById('mobileDiscordJoinBtn').onclick = () => {
       overlay.remove();
-      openExternal('https://discord.com/invite/5ZBsasgryX');
+      openExternal('https://discord.gg/rtzXTuC42R');
     };
     document.getElementById('mobileDiscordCreateBtn').onclick = () => {
       overlay.remove();
-      window.location.href = 'https://discord.com/invite/5ZBsasgryX';
+      window.location.href = 'https://discord.gg/rtzXTuC42R';
     };
   };
 
@@ -1194,6 +1280,15 @@
           <button type="button" class="mobile-drawer-close" aria-label="Close">✕</button>
         </div>
         <div class="mobile-drawer-grid">
+          <button type="button" class="mobile-drawer-item" data-drawer-action="game-stilt">
+            <span class="drawer-icon">🦩</span>
+            <span class="drawer-copy"><b>Stilt Walker</b><small>Balance &amp; walk on wooden stilts</small></span>
+            <span class="drawer-pill" style="background:rgba(121,201,71,0.2);color:#bbf7d0;border:1px solid rgba(121,201,71,0.4);">NEW</span>
+          </button>
+          <button type="button" class="mobile-drawer-item" data-drawer-action="game-forest">
+            <span class="drawer-icon">🌲</span>
+            <span class="drawer-copy"><b>Forest Runner</b><small>Jump over woodland hazards</small></span>
+          </button>
           <button type="button" class="mobile-drawer-item" data-drawer-action="connect-pc">
             <span class="drawer-icon">🖥️</span>
             <span class="drawer-copy"><b>Connect PC (Ollama AI)</b><small>Use your laptop/PC Ollama models &amp; GPU</small></span>
@@ -1224,6 +1319,20 @@
       document.body.appendChild(sheet);
 
       sheet.querySelector('.mobile-drawer-close').onclick = window.closeMobileMoreDrawer;
+      sheet.querySelectorAll('[data-drawer-action="game-stilt"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (typeof window.openClipifyMiniGame === 'function') window.openClipifyMiniGame('stilt');
+          else window.location.href = 'index.html#stilt';
+        });
+      });
+      sheet.querySelectorAll('[data-drawer-action="game-forest"]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          window.closeMobileMoreDrawer();
+          if (typeof window.openClipifyMiniGame === 'function') window.openClipifyMiniGame('forest');
+          else window.location.href = 'index.html#forest';
+        });
+      });
       sheet.querySelectorAll('[data-drawer-action="connect-pc"]').forEach(btn => {
         btn.addEventListener('click', () => {
           window.closeMobileMoreDrawer();

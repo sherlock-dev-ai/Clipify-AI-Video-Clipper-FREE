@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='auto_clip.css', v='7.1.0') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='sludge.css', v='7.0.0.1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='v7_features.css', v='7.0.0') }}">
-  <script>window.__CLIPIFY_AUTH_CONFIG__ = { apiBase: {{ cf_api_base | tojson }} };</script>
+  <script>window.__CLIPIFY_AUTH_CONFIG__ = { apiBase: {{ (cf_api_base | default('https://db.projectclipzy.workers.dev')) | tojson }} };</script>
 </head>
 
 <body>
@@ -4510,7 +4510,7 @@
   <script src="{{ url_for('static', filename='caption_playground.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='gpu_selector.js', v='5.0.4') }}"></script>
   <script src="{{ url_for('static', filename='pro_editor.js', v='7.0.0.1') }}"></script>
-  <script src="{{ url_for('static', filename='supabase_auth.js', v='7.1.0') }}"></script>
+  <script src="{{ url_for('static', filename='supabase_auth.js', v='7.1.1') }}"></script>
   <script src="{{ url_for('static', filename='account_tokens.js', v='7.1.0') }}"></script>
   <script src="{{ url_for('static', filename='sludge.js', v='7.0.0') }}"></script>
   <script src="{{ url_for('static', filename='animated_stories.js', v='6.0.52') }}"></script>
@@ -4529,6 +4529,6 @@
 </body>
 <script src="{{ url_for('static', filename='v7_features.js', v='7.0.0') }}"></script>
 <script src="{{ url_for('static', filename='ai_engine_bar.js', v='7.0.2') }}"></script>
-<script src="{{ url_for('static', filename='global_chat.js', v='7.1.9') }}"></script>
+<script src="{{ url_for('static', filename='global_chat.js', v='7.2.0') }}"></script>
 
 </html>

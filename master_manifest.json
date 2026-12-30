@@ -1,6 +1,6 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798615784,
+  "generated_at": 1798630613,
   "file_count": 93,
   "files": {
     "ai_video_service.py": {
@@ -8,8 +8,8 @@
       "size": 68951
     },
     "app.py": {
-      "sha256": "f81c3b5956cab16f95dee076a95e10a60f606b51c4040183ba732b3860ac21cd",
-      "size": 571293
+      "sha256": "f7d1503514ca2a4da4e44a6557ef678e372a372978b554c5eb27f262f39e3eed",
+      "size": 568170
     },
     "auto_clipping/__init__.py": {
       "sha256": "74cfc8c847aae19fc36eb0aded29642a26405f9ad9813ab61a1ad8b19aa1cd95",
@@ -88,8 +88,8 @@
       "size": 40616
     },
     "static/account_tokens.js": {
-      "sha256": "7551457debe1d4bbe20af5584c9552ae26b4faace02fe09ee266244c83a4c635",
-      "size": 32555
+      "sha256": "f5b18a555f132ee19da8ba21d514407ebb24dc2327dd633402201ac2fc37b2e3",
+      "size": 32665
     },
     "static/ai_engine_bar.js": {
       "sha256": "cbe2d44a6168f1baa08eb9ce07fbc1ec6a85cf2b61e916bd4af27eb23d98e87a",
@@ -104,8 +104,8 @@
       "size": 34674
     },
     "static/android_bridge.js": {
-      "sha256": "31ef6d7c40277c6ee6c4ccc1f8a378862868ca78b5a12e020fa47972ebb53d8f",
-      "size": 119113
+      "sha256": "4930788b6b79bb621a00b5b75fde73b3bf1a70c26789ce5e5d3ea4ef78789d9b",
+      "size": 119740
     },
     "static/animated_stories.js": {
       "sha256": "ec162a8d2ae7b17950119d92bdc63a805d82b3e438418b608f5644c5c31c3ba1",
@@ -172,8 +172,8 @@
       "size": 52568
     },
     "static/global_chat.js": {
-      "sha256": "d00393e32f511d917151f947dec6443c074e04e91b676a345e7472700d7362ac",
-      "size": 95443
+      "sha256": "fb506bea69c0149585267196730e85c99790dd3598461a7c2bd4b29c62d035a5",
+      "size": 97860
     },
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
@@ -280,8 +280,8 @@
       "size": 152327
     },
     "static/supabase_auth.js": {
-      "sha256": "9279cf39bc70a2f3fec16ac5de9672ab9fbd108b7828cedb86c2e7bea0d481f4",
-      "size": 23703
+      "sha256": "ea859b8729ab1545de0d09cd8e13a8329e38eb62f9300139d90998d90446a97b",
+      "size": 27438
     },
     "static/tokens.css": {
       "sha256": "ded83e01417bbc4fc228ef5b5efcac2584554f610f977bf0a8a9a35e2519b350",
@@ -336,15 +336,15 @@
       "size": 9954
     },
     "templates/index.html": {
-      "sha256": "108c05d344982fc0f0ba83b9b42084f65f02738029cf58e7f0ae4d3055ce3d24",
-      "size": 311087
+      "sha256": "20cb66b19ba571a10f9ef4040d17793db1780051c236838ce8a91227cf63a8c0",
+      "size": 311139
     },
     "templates/live.html": {
-      "sha256": "db8aea41a375bbade7faab4af3052cc53203541c80386a25cd368bbcac5acc63",
+      "sha256": "509c47555543a74c8dc5bd625d28e6699b61f3576d5ac35eb35b4978f09b097e",
       "size": 63407
     },
     "templates/narrate.html": {
-      "sha256": "4d1d80f4b57c161b9294954e81b90335169ba09f253c03857ca8669d567ee272",
+      "sha256": "31e2d9dd5b68315a70f39a03303eb52aa278817d78706a49f33a839d0841298d",
       "size": 32219
     },
     "templates/uninstall.html": {
@@ -360,8 +360,8 @@
       "size": 18502
     },
     "uninstall_app.py": {
-      "sha256": "a46442e354ef341d94261b2d7085c1f13c529c2bb7d5d0a7da68f7bce8c97992",
-      "size": 9528
+      "sha256": "4bac0cf03d97dc52ebe873f80757f93b334cebd1a8dc0b3490919ee595f5f995",
+      "size": 9468
     },
     "v7_service.py": {
       "sha256": "64477235c8e1f09adb3e69b7bb3511f6c8f57389b6748a08f1d042f2048ae5fb",
@@ -372,7 +372,7 @@
       "size": 777
     },
     "version.json": {
-      "sha256": "6baf27d5c99fd32a77522e62f7de5486e33f2c0f929f343c26d1c2a3924fc636",
+      "sha256": "5ce6db537499d0feb49ed5e3cca9ea245fd10227e1a3dfbe824e9b0680e67aa1",
       "size": 140
     }
   }

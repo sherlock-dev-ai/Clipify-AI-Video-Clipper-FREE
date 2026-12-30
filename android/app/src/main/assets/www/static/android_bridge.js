@@ -126,9 +126,24 @@
   const originalFetch = window.fetch;
 
   window.fetch = async function (url, options = {}) {
-    const urlStr = String(url);
+    const urlStr = (typeof url === 'string') ? url : (url && url.url ? String(url.url) : String(url));
 
-    if (urlStr.startsWith('/api/') || urlStr.includes('/api/')) {
+    // Only intercept relative /api/ paths, file:///.../api/, or loopback Desktop Engine URLs.
+    // NEVER intercept external HTTPS backends like https://db.projectclipzy.workers.dev/api/*!
+    let isLocalDesktopApi = false;
+    if (urlStr.startsWith('/api/')) {
+      isLocalDesktopApi = true;
+    } else if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/api\//i.test(urlStr)) {
+      isLocalDesktopApi = true;
+    } else if (urlStr.startsWith('file://') && urlStr.includes('/api/')) {
+      isLocalDesktopApi = true;
+    }
+
+    if (!isLocalDesktopApi) {
+      return originalFetch(url, options);
+    }
+
+    if (true) {
       let endpoint = urlStr;
       if (endpoint.includes('/api/')) {
         endpoint = '/api/' + endpoint.split('/api/')[1];
@@ -4657,21 +4672,24 @@
         };
       };
 
-      // Show "Setting up Clipify Engine 7" visual for 3 seconds once per app session
-      const alreadyBootedThisSession = (() => {
+      // Show "Setting up Clipify Engine 7" visual ONLY on the very first launch after install.
+      // Never repeat it on subsequent app launches.
+      const bootState = getStartupState();
+      const firstBootAlreadyDone = (() => {
+        if (bootState && bootState.first_boot_done) return true;
         try {
-          if (window.AndroidBridge && window.AndroidBridge.hasSessionBooted && window.AndroidBridge.hasSessionBooted()) return true;
-        } catch (_) { }
-        try {
-          if (sessionStorage.getItem('clipify_e7_session_booted') === '1') return true;
+          if (localStorage.getItem('clipify_e7_first_boot_done') === '1') return true;
         } catch (_) { }
         return false;
       })();
 
-      const bootState = getStartupState();
+      const markEngine7BootComplete = () => {
+        window.__clipifyEngine7BootDone = true;
+        try { window.dispatchEvent(new CustomEvent('clipify:engine7BootDone')); } catch (_) { }
+      };
+
       const shouldOfferDownload =
-        !alreadyBootedThisSession &&
-        !bootState.first_boot_done &&
+        !firstBootAlreadyDone &&
         !bootState.qwen_deferred &&
         !bootState.qwen_installed &&
         !bootState.downloading &&
@@ -4680,17 +4698,19 @@
       try { sessionStorage.setItem('clipify_e7_session_booted', '1'); } catch (_) { }
       try { window.AndroidBridge?.markSessionBooted?.(); } catch (_) { }
 
-      if (alreadyBootedThisSession) {
+      if (firstBootAlreadyDone) {
         bindGlobalProgress(null, null);
         if (bootState.downloading && !document.getElementById('models')?.classList.contains('visible')) {
           const pill = ensureBgPullPill();
           pill.classList.add('is-visible');
           pill.textContent = `[↓] qwen3:4b · ${bootState.dl_progress || 0}%`;
         }
+        markEngine7BootComplete();
         return;
       }
 
       if (document.getElementById('clipifyEngine7Boot')) return;
+      window.__clipifyEngine7BootDone = false;
       const splash = document.createElement('div');
       splash.id = 'clipifyEngine7Boot';
       const symbolArt = [
@@ -4700,7 +4720,7 @@
         '  CLIPIFY AI   '
       ].join('\n');
 
-      // Show sleek "Setting up Clipify Engine 7" visual for 3 seconds on first start of session
+      // Solid opaque first-time setup overlay; sign-in waits until this finishes
       splash.innerHTML = `
         <pre class="e7-symbol-logo" aria-hidden="true">${symbolArt}</pre>
         <div class="e7-title">Setting up Clipify Engine 7</div>
@@ -4710,8 +4730,13 @@
       bindGlobalProgress(splash, null);
 
       const dismissNow = () => {
+        try { localStorage.setItem('clipify_e7_first_boot_done', '1'); } catch (_) { }
+        try { window.AndroidBridge?.markFirstBootDone?.(); } catch (_) { }
         splash.classList.add('is-done');
-        setTimeout(() => splash.remove(), 260);
+        setTimeout(() => {
+          splash.remove();
+          markEngine7BootComplete();
+        }, 260);
       };
       setTimeout(dismissNow, 3000);
 

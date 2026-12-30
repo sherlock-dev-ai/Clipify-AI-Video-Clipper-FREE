@@ -8384,8 +8384,8 @@ def _urlopen_with_ssl_fallback(req: urllib.request.Request | str, timeout: float
 
 
 def _download_file_resilient(url: str, dest_path: Path, timeout: float = 120.0) -> bool:
-    """Download a file with SSL fallbacks, curl, and powershell to ensure zero certificate failures."""
-    # 1. Try Python urllib with SSL fallback
+    """Download a file using standard verified HTTPS (urllib -> Windows curl.exe). Zero PowerShell WebClient/SSL bypass."""
+    # 1. Try Python urllib with standard TLS verification (certifi fallback handled inside helper)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "ClipifyAI-Updater"})
         with _urlopen_with_ssl_fallback(req, timeout=timeout) as resp:
@@ -8400,22 +8400,15 @@ def _download_file_resilient(url: str, dest_path: Path, timeout: float = 120.0) 
     except Exception:
         pass
 
-    # 2. Try native Windows curl.exe (uses Windows Schannel SSL store, ignores Python cert issues)
+    # 2. Try native Windows curl.exe using Windows Schannel certificate store (no -k insecure bypass)
     curl_bin = shutil.which("curl") or shutil.which("curl.exe")
     if curl_bin:
         try:
-            res = _run_hidden([curl_bin, "-L", "-k", "-s", "--max-time", str(int(timeout)), "-o", str(dest_path), url], timeout=timeout + 10, check=False)
-            if res.returncode == 0 and dest_path.is_file() and dest_path.stat().st_size > 1024:
-                return True
-        except Exception:
-            pass
-
-    # 3. Try PowerShell WebClient with SSL verification bypass
-    ps_bin = shutil.which("powershell") or shutil.which("powershell.exe")
-    if ps_bin:
-        try:
-            ps_cmd = f"[System.Net.ServicePointManager]::ServerCertificateValidationCallback = {{$true}}; (New-Object System.Net.WebClient).DownloadFile('{url}', '{dest_path}')"
-            res = _run_hidden([ps_bin, "-NoProfile", "-Command", ps_cmd], timeout=timeout + 10, check=False)
+            res = _run_hidden(
+                [curl_bin, "-L", "--fail", "-s", "--max-time", str(int(timeout)), "-o", str(dest_path), url],
+                timeout=timeout + 10,
+                check=False,
+            )
             if res.returncode == 0 and dest_path.is_file() and dest_path.stat().st_size > 1024:
                 return True
         except Exception:
@@ -8558,112 +8551,65 @@ def updater_apply():
             except Exception:
                 pass
             helper_script = ROOT / "_updater_restart.py"
+            # Pure-Python detached restart helper (ZERO PowerShell, ZERO Base64/EncodedCommand, ZERO WMI, ZERO taskkill)
             helper_code = (
-                "import base64, os, socket, subprocess, time\n"
+                "import os, socket, subprocess, sys, time\n"
                 f"log_path = {repr(log_path)}\n"
                 f"ready_flag = {repr(str(ready_flag))}\n"
-                f"old_pid = {old_pid}\n"
                 f"py_exe = {repr(py_exe)}\n"
                 f"is_python = {repr(is_python)}\n"
                 f"app_py = {repr(str(ROOT / 'app.py'))}\n"
                 f"root_dir = {repr(str(ROOT))}\n"
                 "try:\n"
-                "    with open(ready_flag, 'w') as rf: rf.write(str(os.getpid()))\n"
+                "    with open(ready_flag, 'w', encoding='utf-8') as rf: rf.write(str(os.getpid()))\n"
                 "except Exception: pass\n"
                 "def wlog(msg):\n"
                 "    try:\n"
                 "        with open(log_path, 'a', encoding='utf-8') as f: f.write(msg + '\\n')\n"
                 "    except Exception: pass\n"
-                "wlog('Helper started, waiting for port 5000 to close...')\n"
-                "for idx in range(32):\n"
+                "wlog('Restart helper started, waiting for port 5000 to close...')\n"
+                "for _ in range(40):\n"
                 "    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n"
                 "        s.settimeout(0.2)\n"
                 "        if s.connect_ex(('127.0.0.1', 5000)) != 0:\n"
                 "            break\n"
-                "    if idx == 6:\n"
-                "        try:\n"
-                "            subprocess.run(['taskkill', '/F', '/PID', str(old_pid)], capture_output=True, timeout=3, creationflags=0x08000000)\n"
-                "        except Exception: pass\n"
                 "    time.sleep(0.25)\n"
                 "time.sleep(0.4)\n"
                 "env = os.environ.copy()\n"
                 "env['CLIPPEDAI_NO_BROWSER'] = '1'\n"
                 "launch_args = [py_exe, '-u', app_py, '--no-browser'] if is_python else [py_exe, '--no-browser']\n"
-                "cmd_line = f'\"{py_exe}\" -u \"{app_py}\" --no-browser' if is_python else f'\"{py_exe}\" --no-browser'\n"
-                "spawned = False\n"
+                "flags = 0\n"
+                "if os.name == 'nt':\n"
+                "    flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200) | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)\n"
                 "try:\n"
-                "    def ps_q(v): return \"'\" + str(v).replace(\"'\", \"''\") + \"'\"\n"
-                "    ps_body = (\n"
-                "        '$si = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly; '\n"
-                "        '$c = Invoke-CimMethod -ClassName Win32_Process -MethodName Create '\n"
-                "        f'-Arguments @{{ CommandLine = {ps_q(cmd_line)}; CurrentDirectory = {ps_q(root_dir)}; ProcessStartupInformation = $si }}; '\n"
-                "        'if ($c.ReturnValue -ne 0) { exit 1 } else { Write-Output $c.ProcessId }'\n"
-                "    )\n"
-                "    enc = base64.b64encode(ps_body.encode('utf-16le')).decode('ascii')\n"
-                "    rw = subprocess.run(['powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], cwd=root_dir, capture_output=True, text=True, timeout=12, creationflags=0x08000000)\n"
-                "    if rw.returncode == 0:\n"
-                "        wlog(f'Spawned new server (WMI hidden) pid={rw.stdout.strip()}')\n"
-                "        spawned = True\n"
-                "    else:\n"
-                "        wlog(f'WMI server spawn failed rc={rw.returncode}: {rw.stderr.strip()}')\n"
-                "except Exception as exc_wmi:\n"
-                "    wlog(f'WMI server spawn err: {exc_wmi}')\n"
-                "if not spawned:\n"
-                "    for flags in (0x01000000 | 0x00000008 | 0x00000200 | 0x08000000, 0x00000008 | 0x00000200 | 0x08000000):\n"
-                "        try:\n"
-                "            with open(log_path, 'ab') as lf:\n"
-                "                p = subprocess.Popen(launch_args, cwd=root_dir, env=env, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True, creationflags=flags)\n"
-                "            wlog(f'Spawned new server pid={p.pid}')\n"
-                "            spawned = True\n"
-                "            break\n"
-                "        except Exception as exc1:\n"
-                "            wlog(f'Detached spawn err: {exc1}')\n"
+                "    with open(log_path, 'ab') as lf:\n"
+                "        p = subprocess.Popen(launch_args, cwd=root_dir, env=env, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf, close_fds=True, creationflags=flags)\n"
+                "    wlog(f'Restarted Clipify server pid={p.pid}')\n"
+                "except Exception as exc1:\n"
+                "    wlog(f'Restart spawn err: {exc1}')\n"
+                "try:\n"
+                "    if os.path.isfile(ready_flag): os.remove(ready_flag)\n"
+                "except Exception: pass\n"
             )
             helper_script.write_text(helper_code, encoding="utf-8")
 
-            # Use WMI Win32_Process.Create via PowerShell -EncodedCommand with ShowWindow=0 so helper escapes Job Object silently.
-            import base64 as _b64
-            def _ps_quote(v: str) -> str:
-                return "'" + v.replace("'", "''") + "'"
-
-            launched_helper = False
-            try:
-                cmd_line = f'"{py_exe}" "{helper_script}"'
-                ps_cmd = (
-                    '$si = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly; '
-                    '$c = Invoke-CimMethod -ClassName Win32_Process -MethodName Create '
-                    f'-Arguments @{{ CommandLine = {_ps_quote(cmd_line)}; CurrentDirectory = {_ps_quote(str(ROOT))}; ProcessStartupInformation = $si }}; '
-                    'if ($c.ReturnValue -ne 0) { exit 1 }'
+            # Launch helper cleanly using standard Python subprocess flags (no PowerShell / WMI / EncodedCommand)
+            cflags = 0
+            if os.name == "nt":
+                cflags = (
+                    getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                    | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                 )
-                ps_enc = _b64.b64encode(ps_cmd.encode("utf-16le")).decode("ascii")
-                r_wmi = subprocess.run(
-                    ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", ps_enc],
-                    cwd=str(ROOT),
-                    capture_output=True,
-                    timeout=10,
-                    creationflags=0x08000000,
-                )
-                if r_wmi.returncode == 0:
-                    launched_helper = True
-            except Exception:
-                pass
-
-            if not launched_helper:
-                for cflags in (0x01000000 | 0x00000008 | 0x00000200 | 0x08000000, 0x00000008 | 0x00000200 | 0x08000000):
-                    try:
-                        subprocess.Popen(
-                            [py_exe, str(helper_script)],
-                            cwd=str(ROOT),
-                            stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            close_fds=True,
-                            creationflags=cflags,
-                        )
-                        launched_helper = True
-                        break
-                    except Exception:
-                        continue
+            subprocess.Popen(
+                [py_exe, str(helper_script)],
+                cwd=str(ROOT),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=cflags,
+            )
             # Wait up to 3s for helper to confirm it is alive before exiting Flask
             for _ in range(30):
                 if ready_flag.is_file():
@@ -8813,8 +8759,17 @@ def updater_apply():
 
                 dest_file = ROOT / Path(*parts)
                 dest_file.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(member) as source, open(dest_file, "wb") as target:
-                    shutil.copyfileobj(source, target)
+                new_bytes = zf.read(member)
+                # Skip rewriting identical files (prevents mass-overwrite AV heuristics during updates)
+                if dest_file.is_file():
+                    try:
+                        if dest_file.read_bytes() == new_bytes:
+                            continue
+                    except OSError:
+                        pass
+                tmp_dest = dest_file.with_suffix(dest_file.suffix + ".upd_tmp")
+                tmp_dest.write_bytes(new_bytes)
+                os.replace(tmp_dest, dest_file)
                 updated_count += 1
 
         tf_path.unlink(missing_ok=True)
@@ -9187,8 +9142,7 @@ def _app_window_shortcut(browser: str, url: str, profile: str, extra: str = "") 
     )
     try:
         _run_hidden(
-            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-             "-Command", script],
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True, timeout=60, check=False,
         )
     except (OSError, subprocess.SubprocessError):

@@ -87,6 +87,11 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var pendingOAuthError: String? = null
     private var rewardedAd: com.google.android.gms.ads.rewarded.RewardedAd? = null
     private var isLoadingRewardedAd = false
+    @Volatile private var mobileAdsInitialized = false
+    @Volatile private var pendingAdShowPurpose: String? = null
+    @Volatile private var lastAdLoadError = ""
+    private var adLoadRetryCount = 0
+    private val adRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val rewardedAdUnitId: String
         get() = if (BuildConfig.DEBUG) {
             "ca-app-pub-3940256099942544/5224354917"
@@ -192,10 +197,13 @@ class MainActivity : AppCompatActivity() {
 
         // Initialize Google Mobile Ads (AdMob) and preload first Rewarded Ad
         try {
-            com.google.android.gms.ads.MobileAds.initialize(this) {
+            com.google.android.gms.ads.MobileAds.initialize(this) { status ->
+                mobileAdsInitialized = true
+                Log.d(TAG, "MobileAds initialized: ${status.adapterStatusMap.keys}")
                 runOnUiThread { preloadRewardedAd() }
             }
         } catch (e: Exception) {
+            lastAdLoadError = "Ad SDK init error: ${e.message}"
             Log.w(TAG, "MobileAds init skipped: ${e.message}")
         }
 
@@ -280,9 +288,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun describeAdLoadError(code: Int, message: String): String {
+        val hint = when (code) {
+            0 -> "AdMob internal error (code 0)"
+            1 -> "Invalid ad unit request (code 1)"
+            2 -> "Network error — check internet or ad blocker/Private DNS (code 2)"
+            3 -> "No ad fill right now (code 3). For new/sideloaded apps, AdMob needs Play Store linking & app-ads.txt"
+            9 -> "AdMob App ID missing (code 9)"
+            else -> "Ad unavailable (code $code)"
+        }
+        return if (message.isNotBlank() && code != 3 && code != 2) "$hint: $message" else hint
+    }
+
     private fun preloadRewardedAd(onLoaded: ((com.google.android.gms.ads.rewarded.RewardedAd?) -> Unit)? = null) {
         if (rewardedAd != null) {
             onLoaded?.invoke(rewardedAd)
+            return
+        }
+        if (!mobileAdsInitialized) {
+            // Defer load until MobileAds.initialize completes (prevents premature load failures on cold start)
+            try {
+                com.google.android.gms.ads.MobileAds.initialize(this) {
+                    mobileAdsInitialized = true
+                    runOnUiThread { preloadRewardedAd(onLoaded) }
+                }
+            } catch (e: Exception) {
+                val msg = "Ad SDK unavailable: ${e.message}"
+                lastAdLoadError = msg
+                Log.w(TAG, msg)
+                onLoaded?.invoke(null)
+            }
             return
         }
         if (isLoadingRewardedAd) {
@@ -297,68 +332,90 @@ class MainActivity : AppCompatActivity() {
             object : com.google.android.gms.ads.rewarded.RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: com.google.android.gms.ads.rewarded.RewardedAd) {
                     isLoadingRewardedAd = false
+                    adLoadRetryCount = 0
+                    lastAdLoadError = ""
                     rewardedAd = ad
-                    Log.d(TAG, "Rewarded ad loaded (debug=${BuildConfig.DEBUG})")
-                    onLoaded?.invoke(ad)
+                    Log.d(TAG, "Rewarded ad loaded (unit=$rewardedAdUnitId, debug=${BuildConfig.DEBUG})")
+                    val queuedPurpose = pendingAdShowPurpose
+                    if (queuedPurpose != null && !isFinishing && !isDestroyed) {
+                        pendingAdShowPurpose = null
+                        presentRewardedAd(ad, queuedPurpose)
+                    } else {
+                        onLoaded?.invoke(ad)
+                    }
                 }
 
                 override fun onAdFailedToLoad(loadAdError: com.google.android.gms.ads.LoadAdError) {
                     isLoadingRewardedAd = false
                     rewardedAd = null
-                    Log.w(TAG, "Rewarded ad failed to load: ${loadAdError.message}")
+                    val detail = describeAdLoadError(loadAdError.code, loadAdError.message)
+                    lastAdLoadError = detail
+                    Log.w(TAG, "Rewarded ad failed to load (unit=$rewardedAdUnitId, code=${loadAdError.code}, domain=${loadAdError.domain}): ${loadAdError.message}")
+                    val queuedPurpose = pendingAdShowPurpose
+                    if (queuedPurpose != null) {
+                        pendingAdShowPurpose = null
+                        notifyAdMobRewardResult(queuedPurpose, false, detail)
+                    }
                     onLoaded?.invoke(null)
+                    // Automatic backoff retry for background preload (max 3 attempts: 3s, 8s, 20s)
+                    if (adLoadRetryCount < 3 && (loadAdError.code == 0 || loadAdError.code == 2 || loadAdError.code == 3)) {
+                        val delays = longArrayOf(3000L, 8000L, 20000L)
+                        val delayMs = delays[adLoadRetryCount]
+                        adLoadRetryCount += 1
+                        adRetryHandler.postDelayed({
+                            if (!isFinishing && !isDestroyed && rewardedAd == null && !isLoadingRewardedAd) {
+                                preloadRewardedAd()
+                            }
+                        }, delayMs)
+                    }
                 }
             }
         )
     }
 
-    private fun showRewardedAdForPurpose(purpose: String) {
-        val present: (com.google.android.gms.ads.rewarded.RewardedAd) -> Unit = { ad ->
-            var earnedReward = false
-            ad.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
-                override fun onAdShowedFullScreenContent() {
-                    rewardedAd = null
-                }
+    private fun presentRewardedAd(ad: com.google.android.gms.ads.rewarded.RewardedAd, purpose: String) {
+        var earnedReward = false
+        ad.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
+            override fun onAdShowedFullScreenContent() {
+                rewardedAd = null
+            }
 
-                override fun onAdDismissedFullScreenContent() {
-                    rewardedAd = null
-                    preloadRewardedAd()
-                    if (!earnedReward) {
-                        notifyAdMobRewardResult(purpose, false, "Ad closed before completing. Finish the ad to earn the reward.")
-                    }
-                }
-
-                override fun onAdFailedToShowFullScreenContent(adError: com.google.android.gms.ads.AdError) {
-                    rewardedAd = null
-                    preloadRewardedAd()
-                    notifyAdMobRewardResult(purpose, false, "Could not display ad: ${adError.message}")
+            override fun onAdDismissedFullScreenContent() {
+                rewardedAd = null
+                preloadRewardedAd()
+                if (!earnedReward) {
+                    notifyAdMobRewardResult(purpose, false, "Ad closed before completing. Finish the ad to earn the reward.")
                 }
             }
-            ad.show(this) { _ ->
-                earnedReward = true
-                Log.d(TAG, "User earned AdMob reward (purpose=$purpose)")
-                notifyAdMobRewardResult(purpose, true, "")
+
+            override fun onAdFailedToShowFullScreenContent(adError: com.google.android.gms.ads.AdError) {
+                rewardedAd = null
+                preloadRewardedAd()
+                notifyAdMobRewardResult(purpose, false, "Could not display ad (code ${adError.code}): ${adError.message}")
             }
         }
+        ad.show(this) { _ ->
+            earnedReward = true
+            Log.d(TAG, "User earned AdMob reward (purpose=$purpose)")
+            notifyAdMobRewardResult(purpose, true, "")
+        }
+    }
 
+    private fun showRewardedAdForPurpose(purpose: String) {
         val current = rewardedAd
         if (current != null) {
-            present(current)
+            presentRewardedAd(current, purpose)
             return
         }
         if (isLoadingRewardedAd) {
-            notifyAdMobRewardResult(purpose, false, "Ad is still loading. Please try again in a few seconds.")
+            // Queue the user's request so the ad opens immediately when the in-flight load finishes
+            pendingAdShowPurpose = purpose
+            Log.d(TAG, "Rewarded ad load already in progress; queued purpose=$purpose")
             return
         }
-        preloadRewardedAd { loaded ->
-            runOnUiThread {
-                if (loaded != null && !isFinishing && !isDestroyed) {
-                    present(loaded)
-                } else {
-                    notifyAdMobRewardResult(purpose, false, "No ad available right now. Check your connection and try again.")
-                }
-            }
-        }
+        adLoadRetryCount = 0
+        pendingAdShowPurpose = purpose
+        preloadRewardedAd()
     }
 
     private fun flushPendingOAuthCallback() {
@@ -1506,6 +1563,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { adRetryHandler.removeCallbacksAndMessages(null) } catch (_: Exception) {}
+        pendingAdShowPurpose = null
         try { localMediaServer?.close() } catch (_: Exception) {}
         try { localMediaThread?.interrupt() } catch (_: Exception) {}
         try { unregisterReceiver(commandReceiver) } catch (_: Exception) {}

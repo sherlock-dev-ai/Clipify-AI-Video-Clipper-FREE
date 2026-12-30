@@ -91,13 +91,23 @@
     }
   }
 
+  function sanitizeJwt(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^["']+|["']+$/g, '')
+      .replace(/^Bearer\s+/i, '')
+      .replace(/[^\x21-\x7E]/g, '')
+      .trim();
+  }
+
   function getAuthBearer() {
     try {
+      let raw = '';
       if (window.ClipifyAuth && typeof window.ClipifyAuth.getToken === 'function') {
-        const t = window.ClipifyAuth.getToken();
-        if (t) return t;
+        raw = String(window.ClipifyAuth.getToken() || '');
       }
-      return localStorage.getItem(JWT_STORAGE_KEY) || '';
+      if (!raw) raw = String(localStorage.getItem(JWT_STORAGE_KEY) || '');
+      return sanitizeJwt(raw);
     } catch (_) {
       return '';
     }
@@ -249,35 +259,52 @@
 
   // ---- Cloudflare Worker Global Chat REST ----
   async function cloudFetchMessages() {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tid = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
-    try {
-      const r = await fetch(`${API_BASE}/api/messages`, {
-        cache: 'no-store',
-        signal: ctrl ? ctrl.signal : undefined,
-      });
-      if (!r.ok) return { ok: false, status: r.status, error: `HTTP ${r.status}` };
-      const rows = await r.json();
-      if (!Array.isArray(rows)) return { ok: false, status: 500, error: 'Invalid cloud response.' };
-      const normalized = rows.map((row) => ({
-        id: row.id,
-        user_id: row.user_id || '',
-        username: row.username || 'Creator',
-        pfp_url: row.avatar || row.pfp_url || '',
-        platform: row.platform || 'Web',
-        tags: Array.isArray(row.tags) ? row.tags : [],
-        content: row.content || '',
-        image_url: row.image_url || '',
-        reply_to_id: row.reply_to_id || null,
-        is_ai: !!row.is_ai,
-        created_at: row.created_at || '',
-      }));
-      return { ok: true, messages: normalized };
-    } catch (err) {
-      return { ok: false, status: 0, error: (err && err.message) || 'Network error' };
-    } finally {
-      if (tid) clearTimeout(tid);
+    const url = `${API_BASE}/api/messages`;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+      try {
+        const r = await fetch(url, {
+          cache: 'no-store',
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (!r.ok) {
+          console.error('[GlobalChat] GET failed', { url, status: r.status, attempt });
+          if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt < 2) {
+            await new Promise((res) => setTimeout(res, 600));
+            continue;
+          }
+          return { ok: false, status: r.status, error: `HTTP ${r.status}` };
+        }
+        const rows = await r.json();
+        if (!Array.isArray(rows)) return { ok: false, status: 500, error: 'Invalid cloud response.' };
+        const normalized = rows.map((row) => ({
+          id: row.id,
+          user_id: row.user_id || '',
+          username: row.username || 'Creator',
+          pfp_url: row.avatar || row.pfp_url || '',
+          platform: row.platform || 'Web',
+          tags: Array.isArray(row.tags) ? row.tags : [],
+          content: row.content || '',
+          image_url: row.image_url || '',
+          reply_to_id: row.reply_to_id || null,
+          is_ai: !!row.is_ai,
+          created_at: row.created_at || '',
+        }));
+        return { ok: true, messages: normalized };
+      } catch (err) {
+        const msg = (err && err.name === 'AbortError') ? 'Request timed out' : ((err && err.message) || 'Network error');
+        console.error('[GlobalChat] GET error', { url, attempt, error: msg });
+        if (attempt < 2) {
+          await new Promise((res) => setTimeout(res, 600));
+          continue;
+        }
+        return { ok: false, status: 0, error: msg };
+      } finally {
+        if (tid) clearTimeout(tid);
+      }
     }
+    return { ok: false, status: 0, error: 'Network error' };
   }
 
   async function cloudInsertMessage(msgObj) {
@@ -285,52 +312,77 @@
     if (!jwt) {
       return { ok: false, status: 401, error: 'Please sign in with Google or Discord to chat.' };
     }
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tid = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
-    try {
-      const r = await fetch(`${API_BASE}/api/messages`, {
-        method: 'POST',
-        headers: apiHeaders({ Authorization: `Bearer ${jwt}` }),
-        body: JSON.stringify({ content: String(msgObj && msgObj.content || '').slice(0, MAX_LEN) }),
-        signal: ctrl ? ctrl.signal : undefined,
-      });
-      const txt = await r.text();
-      let parsed = null;
-      try { parsed = txt ? JSON.parse(txt) : null; } catch (_) {}
-      if (r.ok) {
-        const row = Array.isArray(parsed) ? parsed[0] : parsed;
-        if (row && typeof row === 'object') {
-          return {
-            ok: true,
-            message: {
-              id: row.id || Date.now(),
-              user_id: row.user_id || msgObj.user_id || '',
-              username: row.username || msgObj.username || 'Creator',
-              pfp_url: row.avatar || msgObj.pfp_url || '',
-              platform: msgObj.platform || 'PC',
-              tags: Array.isArray(row.tags) ? row.tags : [],
-              content: row.content || msgObj.content || '',
-              image_url: '',
-              reply_to_id: null,
-              is_ai: false,
-              created_at: row.created_at || new Date().toISOString(),
-            },
-          };
+    const url = `${API_BASE}/api/messages`;
+    const payload = JSON.stringify({ content: String(msgObj && msgObj.content || '').slice(0, MAX_LEN) });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+      try {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${jwt}`,
+          },
+          body: payload,
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        const txt = await r.text();
+        let parsed = null;
+        try { parsed = txt ? JSON.parse(txt) : null; } catch (_) {}
+        if (r.ok) {
+          const row = Array.isArray(parsed) ? parsed[0] : parsed;
+          if (row && typeof row === 'object') {
+            return {
+              ok: true,
+              message: {
+                id: row.id || Date.now(),
+                user_id: row.user_id || msgObj.user_id || '',
+                username: row.username || msgObj.username || 'Creator',
+                pfp_url: row.avatar || msgObj.pfp_url || '',
+                platform: msgObj.platform || 'PC',
+                tags: Array.isArray(row.tags) ? row.tags : [],
+                content: row.content || msgObj.content || '',
+                image_url: '',
+                reply_to_id: null,
+                is_ai: false,
+                created_at: row.created_at || new Date().toISOString(),
+              },
+            };
+          }
+          return { ok: true, message: null };
         }
-        return { ok: true, message: null };
+        console.error('[GlobalChat] POST failed', { url, status: r.status, attempt, body: txt.slice(0, 180) });
+        if (r.status === 401 || r.status === 403) {
+          return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
+        }
+        if (r.status === 429) {
+          return { ok: false, status: 429, retryAfter: 5, error: 'Please wait 5s before sending another message.' };
+        }
+        if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt < 2) {
+          await new Promise((res) => setTimeout(res, 700));
+          continue;
+        }
+        return { ok: false, status: r.status, error: (parsed && parsed.error) || `Cloud error (HTTP ${r.status})` };
+      } catch (err) {
+        const isAbort = err && err.name === 'AbortError';
+        const reason = isAbort ? 'Request timed out' : ((err && err.message) || 'Network error');
+        console.error('[GlobalChat] POST error', { url, attempt, error: reason });
+        if (attempt < 2) {
+          await new Promise((res) => setTimeout(res, 700));
+          continue;
+        }
+        const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+        return {
+          ok: false,
+          status: 0,
+          error: online ? `Could not send (${reason}). Please retry.` : 'Offline — reconnect to send messages to Global Chat.',
+        };
+      } finally {
+        if (tid) clearTimeout(tid);
       }
-      if (r.status === 401 || r.status === 403) {
-        return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
-      }
-      if (r.status === 429) {
-        return { ok: false, status: 429, retryAfter: 5, error: 'Please wait 5s before sending another message.' };
-      }
-      return { ok: false, status: r.status, error: (parsed && parsed.error) || `Cloud error (HTTP ${r.status})` };
-    } catch (_) {
-      return { ok: false, status: 0, error: 'Offline — reconnect to send messages to Global Chat.' };
-    } finally {
-      if (tid) clearTimeout(tid);
     }
+    return { ok: false, status: 0, error: 'Could not send message. Please retry.' };
   }
 
   async function cloudUploadImageDataUrl(dataUrl) {
@@ -1282,6 +1334,10 @@
     const input = document.getElementById('gcInput');
     const rawText = (input && input.value.trim()) || '';
     if (!rawText && !state.pendingImageDataUrl) return;
+    if (!rawText && state.pendingImageDataUrl) {
+      if (status) status.textContent = 'Add a text message — image-only chat messages are not supported yet.';
+      return;
+    }
     if (rawText.length > MAX_LEN) {
       if (status) status.textContent = `Max ${MAX_LEN} characters.`;
       return;
@@ -1338,6 +1394,7 @@
       state.pendingImageName = '';
       document.getElementById('gcPreviewBar')?.classList.remove('show');
       if (res.message) mergeCloudMessage(res.message);
+      else fetchMessages();
       state.sending = false;
       startCooldown(5);
       if (status) status.textContent = '';

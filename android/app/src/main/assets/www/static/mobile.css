@@ -1347,7 +1347,8 @@ html.low-end-mode *::after {
   align-items: center;
   justify-content: center;
   padding: 28px 22px;
-  background: rgba(0, 0, 0, 0.92);
+  background: #000000;
+  opacity: 1;
   transition: opacity 0.22s ease, visibility 0.22s ease;
   color: #ffffff;
   text-align: center;

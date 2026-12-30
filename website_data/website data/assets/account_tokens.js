@@ -9,15 +9,23 @@
   const API_BASE = 'https://db.projectclipzy.workers.dev';
   const JWT_KEY = 'clipify_cf_jwt_v1';
   const USER_KEY = 'clipify_cf_user_v1';
+  const PROFILE_OVERRIDE_KEY = 'clipify_cf_profile_override_v1';
+  const PROMO_STORAGE_KEY = 'clipify_redeemed_promos_v1';
+  const PROMO_CODES = { 'CLIPIFYPR-101100': 3 };
+  const TOKEN_IMG = 'assets/token.jpg';
   const POLL_MS = 5000;
 
   let token = '';
   let user = null; // { id, username, avatar }
+  let tokenBalance = null;
   let messages = [];
   let chatOpen = false;
   let pollTimer = null;
   let sending = false;
   let freshOAuthToken = false;
+  let adTimer = null;
+  let adBusy = false;
+  let pendingAvatarDraft = '';
 
   const GOOGLE_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M21.35 11.1h-9.18v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"/></svg>`;
   const DISCORD_SVG = `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M20.32 4.37A19.8 19.8 0 0 0 15.43 2.86a.07.07 0 0 0-.08.04c-.21.37-.44.86-.61 1.25a18.27 18.27 0 0 0-5.49 0 12.64 12.64 0 0 0-.62-1.25.08.08 0 0 0-.08-.04A19.74 19.74 0 0 0 3.68 4.37a.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .09-.03c.46-.63.87-1.3 1.22-1.99a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.89.08.08 0 0 1-.01-.13c.13-.09.25-.19.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.06 0a.07.07 0 0 1 .08.01c.12.1.25.2.37.29a.08.08 0 0 1 0 .13c-.6.35-1.22.65-1.87.89a.08.08 0 0 0-.04.11c.36.7.77 1.36 1.22 1.99a.08.08 0 0 0 .09.03 19.84 19.84 0 0 0 6-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.67-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.98 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>`;
@@ -36,7 +44,67 @@
 
   function safeAvatar(url) {
     const u = String(url || '').trim();
-    return /^https:\/\//i.test(u) ? u : '';
+    if (/^https:\/\//i.test(u) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(u)) return u;
+    return '';
+  }
+
+  function fmtTokens(n) {
+    const v = Number(n ?? 0);
+    if (!Number.isFinite(v)) return '0';
+    const r = Math.round(v * 100) / 100;
+    return Number.isInteger(r) ? String(r) : r.toFixed(2).replace(/0+$/, '');
+  }
+
+  function readProfileOverrides() {
+    try {
+      const m = JSON.parse(localStorage.getItem(PROFILE_OVERRIDE_KEY) || '{}');
+      return (m && typeof m === 'object') ? m : {};
+    } catch (_) { return {}; }
+  }
+
+  function getUserOverride(uid) {
+    if (!uid) return null;
+    const m = readProfileOverrides();
+    return m[String(uid)] || null;
+  }
+
+  function saveUserOverride(uid, data) {
+    if (!uid) return;
+    try {
+      const m = readProfileOverrides();
+      m[String(uid)] = data;
+      localStorage.setItem(PROFILE_OVERRIDE_KEY, JSON.stringify(m));
+    } catch (_) {}
+  }
+
+  function applyProfileOverride(u) {
+    if (!u || !u.id) return u;
+    const ov = getUserOverride(u.id);
+    if (!ov) return u;
+    return {
+      id: u.id,
+      username: (ov.username && String(ov.username).trim()) || u.username,
+      avatar: safeAvatar(ov.avatar) || safeAvatar(u.avatar),
+    };
+  }
+
+  function getRedeemedPromos(uid) {
+    try {
+      const m = JSON.parse(localStorage.getItem(PROMO_STORAGE_KEY) || '{}');
+      const arr = m && typeof m === 'object' ? m[String(uid || '__guest__').toLowerCase()] : [];
+      return Array.isArray(arr) ? arr.map((x) => String(x).toUpperCase()) : [];
+    } catch (_) { return []; }
+  }
+
+  function markPromoRedeemed(uid, code) {
+    try {
+      const m = JSON.parse(localStorage.getItem(PROMO_STORAGE_KEY) || '{}');
+      const key = String(uid || '__guest__').toLowerCase();
+      const set = new Set(Array.isArray(m[key]) ? m[key] : []);
+      set.add(String(code).toUpperCase());
+      m[key] = Array.from(set);
+      localStorage.setItem(PROMO_STORAGE_KEY, JSON.stringify(m));
+    } catch (_) {}
   }
 
   function fmtTime(val) {
@@ -71,9 +139,56 @@
   }
 
   function clearAuth() {
+    tokenBalance = null;
     saveAuth('', null);
+    closeProfileModal();
     const bar = document.getElementById('cfHandoffBar');
     if (bar) bar.remove();
+  }
+
+  async function fetchTokens() {
+    if (!token) { tokenBalance = null; renderAuthUI(); return null; }
+    try {
+      const r = await fetch(`${API_BASE}/api/tokens`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (r.ok) {
+        const d = await r.json().catch(() => ({}));
+        tokenBalance = Number(d.tokens ?? 0);
+        renderAuthUI();
+        updateProfileModalTokens();
+        return tokenBalance;
+      }
+    } catch (_) {}
+    return tokenBalance;
+  }
+
+  async function rewardTokens(amount = 1) {
+    if (!token) return { ok: false, error: 'Sign in first.' };
+    try {
+      const r = await fetch(`${API_BASE}/api/tokens/reward`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ amount: Number(amount) || 1 }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) {
+        return { ok: false, error: d.error || `Failed (HTTP ${r.status}).` };
+      }
+      if (d.tokens !== undefined) {
+        tokenBalance = Number(d.tokens);
+        renderAuthUI();
+        updateProfileModalTokens();
+      }
+      await fetchTokens();
+      return { ok: true, tokens: tokenBalance ?? Number(d.tokens ?? 0) };
+    } catch (_) {
+      return { ok: false, error: 'Network error while claiming tokens.' };
+    }
   }
 
   async function fetchMe() {
@@ -93,13 +208,15 @@
       if (!r.ok) return user;
       const d = await r.json();
       if (d && (d.id || d.username)) {
-        const clean = {
+        const raw = {
           id: String(d.id || ''),
           username: String(d.username || 'creator'),
           avatar: safeAvatar(d.avatar),
         };
-        saveAuth(token, clean);
-        return clean;
+        const merged = applyProfileOverride(raw);
+        saveAuth(token, merged);
+        fetchTokens();
+        return merged;
       }
       return user;
     } catch (_) {
@@ -133,15 +250,20 @@
     const feed = document.getElementById('cfChatFeed');
     try {
       const r = await fetch(`${API_BASE}/api/messages`, { cache: 'no-store' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        const body = await r.text().catch(() => '');
+        console.error('[SiteGlobalChat] GET failed', r.status, body.slice(0, 180));
+        throw new Error(`HTTP ${r.status}`);
+      }
       const rows = await r.json();
       messages = Array.isArray(rows) ? rows : [];
       renderMessages();
       const st = document.getElementById('cfChatStatus');
       if (st && st.dataset.err !== '1') st.textContent = '';
-    } catch (_) {
+    } catch (err) {
+      console.error('[SiteGlobalChat] GET error', err);
       if (feed && !messages.length) {
-        feed.innerHTML = `<div class="cf-empty">Could not load messages. Tap Refresh to retry.</div>`;
+        feed.innerHTML = `<div class="cf-empty">Could not load messages (${esc((err && err.message) || 'network error')}). Tap Refresh to retry.</div>`;
       }
     }
   }
@@ -152,7 +274,8 @@
     const st = document.getElementById('cfChatStatus');
     const btn = document.getElementById('cfChatSendBtn');
     const content = (inp && inp.value || '').trim();
-    if (!token || !user) {
+    const cleanToken = String(token || '').trim().replace(/^["']+|["']+$/g, '').replace(/^Bearer\s+/i, '').replace(/[^\x21-\x7E]/g, '').trim();
+    if (!cleanToken || !user) {
       openAuthModal();
       return;
     }
@@ -161,22 +284,34 @@
     if (btn) btn.disabled = true;
     if (st) { st.dataset.err = '0'; st.textContent = 'Sending…'; }
     try {
-      const r = await fetch(`${API_BASE}/api/messages`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ content }),
-      });
+      let r = null;
+      let rawText = '';
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        r = await fetch(`${API_BASE}/api/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cleanToken}`,
+          },
+          body: JSON.stringify({ content }),
+        });
+        rawText = await r.text().catch(() => '');
+        if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt < 2) {
+          await new Promise((res) => setTimeout(res, 600));
+          continue;
+        }
+        break;
+      }
       if (r.status === 401 || r.status === 403) {
         clearAuth();
         if (st) { st.dataset.err = '1'; st.textContent = 'Session expired. Please sign in again.'; }
         return;
       }
       if (!r.ok) {
-        const err = await r.json().catch(() => ({}));
-        if (st) { st.dataset.err = '1'; st.textContent = err.error || `Failed to send (HTTP ${r.status}).`; }
+        let errObj = {};
+        try { errObj = rawText ? JSON.parse(rawText) : {}; } catch (_) {}
+        console.error('[SiteGlobalChat] POST failed', r.status, rawText.slice(0, 180));
+        if (st) { st.dataset.err = '1'; st.textContent = errObj.error || `Failed to send (HTTP ${r.status}).`; }
         return;
       }
       if (inp) inp.value = '';
@@ -184,8 +319,9 @@
       await loadMessages();
       const feed = document.getElementById('cfChatFeed');
       if (feed) feed.scrollTop = feed.scrollHeight;
-    } catch (_) {
-      if (st) { st.dataset.err = '1'; st.textContent = 'Network error. Please retry.'; }
+    } catch (err) {
+      console.error('[SiteGlobalChat] POST error', err);
+      if (st) { st.dataset.err = '1'; st.textContent = `Could not send (${(err && err.message) || 'network/CORS error'}). Please retry.`; }
     } finally {
       sending = false;
       if (btn) btn.disabled = false;
@@ -200,11 +336,38 @@
       .cf-nav-auth { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
       .cf-nav-btn { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid #262626; background: #0a0a0a; color: #ffffff; font: 600 12px/1 "Plus Jakarta Sans", -apple-system, sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; transition: border-color .15s, background .15s; }
       .cf-nav-btn:hover { border-color: #ffffff; background: #141414; }
-      .cf-nav-user { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 4px; border-radius: 999px; border: 1px solid #262626; background: #0a0a0a; color: #fff; font: 600 12px/1 "Plus Jakarta Sans", -apple-system, sans-serif; }
-      .cf-nav-user img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; border: 1px solid #333; }
+      .cf-nav-user { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 4px; border-radius: 999px; border: 1px solid #262626; background: #0a0a0a; color: #fff; font: 600 12px/1 "Plus Jakarta Sans", -apple-system, sans-serif; }
+      .cf-nav-profile-btn { background: none; border: none; color: inherit; font: inherit; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; padding: 0 2px 0 0; }
+      .cf-nav-profile-btn:hover .cf-uname { text-decoration: underline; text-underline-offset: 2px; }
+      .cf-nav-token-pill { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 999px; background: #18181b; border: 1px solid #303036; color: #fafafa; font: 700 11px/1 "Plus Jakarta Sans", sans-serif; }
+      .cf-nav-token-pill img { width: 14px; height: 14px; border-radius: 50%; object-fit: cover; border: none; }
+      .cf-nav-user img.cf-nav-av { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; border: 1px solid #333; }
       .cf-nav-initials { width: 26px; height: 26px; border-radius: 50%; background: #222; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
       .cf-nav-logout { background: none; border: none; color: #a3a3a3; font: 600 11px/1 "Plus Jakarta Sans", sans-serif; cursor: pointer; padding: 4px 6px; border-left: 1px solid #262626; margin-left: 2px; }
       .cf-nav-logout:hover { color: #fff; }
+      .cf-prof-card { max-width: 460px; text-align: left; gap: 16px; }
+      .cf-prof-head { display: flex; align-items: center; gap: 14px; }
+      .cf-prof-av-wrap { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+      .cf-prof-av { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 1px solid #333; background: #18181b; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; color: #fff; }
+      .cf-prof-section { background: #111114; border: 1px solid #232329; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+      .cf-prof-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #a1a1aa; }
+      .cf-prof-row { display: flex; gap: 8px; align-items: center; }
+      .cf-prof-input { flex: 1; height: 38px; border-radius: 9px; border: 1px solid #2e2e36; background: #09090b; color: #fff; padding: 0 11px; font: 500 13px/1 "Plus Jakarta Sans", sans-serif; outline: none; min-width: 0; }
+      .cf-prof-input:focus { border-color: #fff; }
+      .cf-prof-btn { height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #333; background: #18181b; color: #fff; font: 700 12.5px/1 "Plus Jakarta Sans", sans-serif; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+      .cf-prof-btn:hover:not(:disabled) { border-color: #fff; background: #222228; }
+      .cf-prof-btn:disabled { opacity: .5; cursor: not-allowed; }
+      .cf-prof-btn.primary { background: #fff; color: #000; border-color: #fff; }
+      .cf-prof-btn.primary:hover:not(:disabled) { opacity: .9; background: #f4f4f5; }
+      .cf-tok-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+      .cf-tok-val { display: inline-flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
+      .cf-tok-val img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid #333; }
+      .cf-prof-msg { font-size: 12px; min-height: 15px; color: #a1a1aa; }
+      .cf-prof-msg.ok { color: #86efac; }
+      .cf-prof-msg.err { color: #fca5a5; }
+      .cf-ad-bar { width: 100%; height: 6px; border-radius: 999px; background: #232329; overflow: hidden; }
+      .cf-ad-fill { height: 100%; width: 0%; background: #fff; transition: width .2s linear; }
+      @media (max-width: 720px) { .cf-nav-user span.cf-uname { display: none; } }
       .cf-modal-bd { position: fixed; inset: 0; z-index: 99990; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,0.88); backdrop-filter: blur(8px); }
       .cf-modal-bd.open { display: flex; }
       .cf-modal-card { position: relative; width: 100%; max-width: 420px; background: #0a0a0a; border: 1px solid #262626; border-radius: 16px; padding: 28px 22px 24px; color: #fff; text-align: center; display: flex; flex-direction: column; gap: 14px; font-family: "Plus Jakarta Sans", -apple-system, sans-serif; box-shadow: 0 24px 70px rgba(0,0,0,0.8); }
@@ -256,20 +419,224 @@
     if (!slot) return;
     if (user && token) {
       const av = user.avatar
-        ? `<img src="${esc(user.avatar)}" alt="">`
+        ? `<img class="cf-nav-av" src="${esc(user.avatar)}" alt="">`
         : `<span class="cf-nav-initials">${esc((user.username || 'C').slice(0, 1).toUpperCase())}</span>`;
+      const tokTxt = tokenBalance == null ? '…' : fmtTokens(tokenBalance);
       slot.innerHTML = `
         <span class="cf-nav-user">
-          ${av}
-          <span class="cf-uname">${esc(user.username)}</span>
+          <button type="button" class="cf-nav-profile-btn" id="cfNavProfileBtn" title="Account, Profile & Tokens">
+            ${av}
+            <span class="cf-uname">${esc(user.username)}</span>
+            <span class="cf-nav-token-pill"><img src="${TOKEN_IMG}" alt=""><span id="cfNavTokVal">${esc(tokTxt)}</span></span>
+          </button>
           <button type="button" class="cf-nav-logout" id="cfNavLogoutBtn">Sign out</button>
         </span>
       `;
+      document.getElementById('cfNavProfileBtn')?.addEventListener('click', openProfileModal);
       document.getElementById('cfNavLogoutBtn')?.addEventListener('click', clearAuth);
     } else {
       slot.innerHTML = `<button type="button" class="cf-nav-btn" id="cfNavSignInBtn">Sign In</button>`;
       document.getElementById('cfNavSignInBtn')?.addEventListener('click', openAuthModal);
     }
+  }
+
+  function updateProfileModalTokens() {
+    const el = document.getElementById('cfProfTokVal');
+    if (el) el.textContent = tokenBalance == null ? '…' : fmtTokens(tokenBalance);
+    const navTok = document.getElementById('cfNavTokVal');
+    if (navTok) navTok.textContent = tokenBalance == null ? '…' : fmtTokens(tokenBalance);
+  }
+
+  function renderProfileModalPreview() {
+    if (!user) return;
+    const prev = document.getElementById('cfProfAvPreview');
+    const nameEl = document.getElementById('cfProfNamePreview');
+    const src = safeAvatar(pendingAvatarDraft || user.avatar);
+    if (prev) {
+      if (src) {
+        prev.innerHTML = `<img class="cf-prof-av" src="${esc(src)}" alt="">`;
+      } else {
+        prev.innerHTML = `<div class="cf-prof-av">${esc((user.username || 'C').slice(0, 1).toUpperCase())}</div>`;
+      }
+    }
+    if (nameEl) nameEl.textContent = user.username || 'creator';
+  }
+
+  function setProfMsg(id, text, kind) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'cf-prof-msg' + (kind ? ' ' + kind : '');
+  }
+
+  function openProfileModal() {
+    if (!token || !user) { openAuthModal(); return; }
+    pendingAvatarDraft = user.avatar || '';
+    const m = document.getElementById('cfProfileModal');
+    if (!m) return;
+    const uInp = document.getElementById('cfProfUsernameInput');
+    const aInp = document.getElementById('cfProfAvatarInput');
+    if (uInp) uInp.value = user.username || '';
+    if (aInp) aInp.value = /^https:\/\//i.test(user.avatar || '') ? user.avatar : '';
+    renderProfileModalPreview();
+    updateProfileModalTokens();
+    setProfMsg('cfProfSaveMsg', '');
+    setProfMsg('cfProfTokMsg', '');
+    setProfMsg('cfProfPromoMsg', '');
+    m.classList.add('open');
+    fetchTokens();
+  }
+
+  function closeProfileModal() {
+    if (adTimer) {
+      clearInterval(adTimer);
+      adTimer = null;
+      adBusy = false;
+      const fill = document.getElementById('cfAdFill');
+      if (fill) fill.style.width = '0%';
+      const btn = document.getElementById('cfWatchAdBtn');
+      if (btn) { btn.disabled = false; btn.textContent = 'Watch Ad (+1 Token)'; }
+    }
+    const m = document.getElementById('cfProfileModal');
+    if (m) m.classList.remove('open');
+  }
+
+  async function saveProfileChanges() {
+    if (!token || !user) return;
+    const uInp = document.getElementById('cfProfUsernameInput');
+    const aInp = document.getElementById('cfProfAvatarInput');
+    const btn = document.getElementById('cfSaveProfileBtn');
+    const newName = String(uInp?.value || '').trim();
+    const typedUrl = String(aInp?.value || '').trim();
+    if (newName.length < 2 || newName.length > 24) {
+      setProfMsg('cfProfSaveMsg', 'Username must be 2–24 characters.', 'err');
+      return;
+    }
+    if (typedUrl && !/^https:\/\//i.test(typedUrl)) {
+      setProfMsg('cfProfSaveMsg', 'Avatar URL must start with https:// (or upload an image).', 'err');
+      return;
+    }
+    const finalAvatar = safeAvatar(typedUrl || pendingAvatarDraft || user.avatar);
+    if (btn) btn.disabled = true;
+    setProfMsg('cfProfSaveMsg', 'Saving profile…');
+
+    let syncedRemote = false;
+    try {
+      const r = await fetch(`${API_BASE}/api/me`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ username: newName, avatar: finalAvatar }),
+      });
+      if (r.ok) syncedRemote = true;
+    } catch (_) {}
+
+    saveUserOverride(user.id, { username: newName, avatar: finalAvatar });
+    const updated = { id: user.id, username: newName, avatar: finalAvatar };
+    saveAuth(token, updated);
+    pendingAvatarDraft = finalAvatar;
+    renderProfileModalPreview();
+    if (btn) btn.disabled = false;
+    setProfMsg(
+      'cfProfSaveMsg',
+      syncedRemote ? 'Profile saved & synced!' : 'Profile saved on this browser.',
+      'ok'
+    );
+  }
+
+  function handleAvatarFilePick(file) {
+    if (!file || !/^image\//i.test(file.type || '')) {
+      setProfMsg('cfProfSaveMsg', 'Please pick a valid image file (PNG, JPG, WebP).', 'err');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const size = 256;
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          pendingAvatarDraft = canvas.toDataURL('image/jpeg', 0.86);
+          const aInp = document.getElementById('cfProfAvatarInput');
+          if (aInp) aInp.value = '';
+          renderProfileModalPreview();
+          setProfMsg('cfProfSaveMsg', 'Image ready — tap Save Profile.', '');
+        } catch (_) {
+          setProfMsg('cfProfSaveMsg', 'Could not process image.', 'err');
+        }
+      };
+      img.onerror = () => setProfMsg('cfProfSaveMsg', 'Invalid image file.', 'err');
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function startWebRewardedAd() {
+    if (adBusy) return;
+    if (!token || !user) { openAuthModal(); return; }
+    adBusy = true;
+    const btn = document.getElementById('cfWatchAdBtn');
+    const wrap = document.getElementById('cfAdWrap');
+    const fill = document.getElementById('cfAdFill');
+    if (wrap) wrap.style.display = 'block';
+    if (fill) fill.style.width = '0%';
+    let left = 5;
+    if (btn) { btn.disabled = true; btn.textContent = `Watching ad (${left}s)…`; }
+    setProfMsg('cfProfTokMsg', 'Keep this window open to earn +1 token.');
+
+    adTimer = setInterval(async () => {
+      left -= 1;
+      const pct = Math.min(100, Math.round(((5 - left) / 5) * 100));
+      if (fill) fill.style.width = pct + '%';
+      if (left > 0) {
+        if (btn) btn.textContent = `Watching ad (${left}s)…`;
+        return;
+      }
+      clearInterval(adTimer);
+      adTimer = null;
+      if (btn) btn.textContent = 'Crediting +1 token…';
+      const res = await rewardTokens(1);
+      adBusy = false;
+      if (wrap) setTimeout(() => { wrap.style.display = 'none'; if (fill) fill.style.width = '0%'; }, 400);
+      if (btn) { btn.disabled = false; btn.textContent = 'Watch Ad (+1 Token)'; }
+      if (res.ok) {
+        setProfMsg('cfProfTokMsg', `+1 token added! Balance: ${fmtTokens(res.tokens)}`, 'ok');
+      } else {
+        setProfMsg('cfProfTokMsg', res.error || 'Could not credit token reward.', 'err');
+      }
+    }, 1000);
+  }
+
+  async function redeemSitePromo() {
+    if (!token || !user) { openAuthModal(); return; }
+    const inp = document.getElementById('cfProfPromoInput');
+    const btn = document.getElementById('cfProfPromoBtn');
+    const code = String(inp?.value || '').trim().toUpperCase();
+    if (!code) { setProfMsg('cfProfPromoMsg', 'Enter a promo code.', 'err'); return; }
+    const bonus = PROMO_CODES[code];
+    if (!bonus) { setProfMsg('cfProfPromoMsg', 'Invalid promo code.', 'err'); return; }
+    const uid = user.id || user.username || '';
+    if (getRedeemedPromos(uid).includes(code)) {
+      setProfMsg('cfProfPromoMsg', 'Promo code already redeemed.', 'err');
+      return;
+    }
+    if (btn) btn.disabled = true;
+    setProfMsg('cfProfPromoMsg', 'Redeeming…');
+    const res = await rewardTokens(bonus);
+    if (btn) btn.disabled = false;
+    if (!res.ok) {
+      setProfMsg('cfProfPromoMsg', res.error || 'Could not redeem promo code.', 'err');
+      return;
+    }
+    markPromoRedeemed(uid, code);
+    if (inp) inp.value = '';
+    setProfMsg('cfProfPromoMsg', `+${bonus} tokens added!`, 'ok');
   }
 
   function renderMessages() {
@@ -413,6 +780,85 @@
       modal.addEventListener('click', (e) => { if (e.target === modal) closeAuthModal(); });
     }
 
+    // Account / Profile / Tokens Modal
+    if (!document.getElementById('cfProfileModal')) {
+      const pm = document.createElement('div');
+      pm.id = 'cfProfileModal';
+      pm.className = 'cf-modal-bd';
+      pm.setAttribute('role', 'dialog');
+      pm.setAttribute('aria-modal', 'true');
+      pm.setAttribute('aria-label', 'Account, Profile and Tokens');
+      pm.innerHTML = `
+        <div class="cf-modal-card cf-prof-card">
+          <button type="button" class="cf-modal-x" id="cfProfClose" aria-label="Close">✕</button>
+          <div class="cf-prof-head">
+            <div class="cf-prof-av-wrap" id="cfProfAvPreview"></div>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:17px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="cfProfNamePreview">creator</div>
+              <div style="font-size:12px;color:#a1a1aa;">Manage your profile, avatar &amp; tokens</div>
+            </div>
+          </div>
+
+          <div class="cf-prof-section">
+            <span class="cf-prof-label">Tokens &amp; Rewards</span>
+            <div class="cf-tok-row">
+              <div class="cf-tok-val"><img src="${TOKEN_IMG}" alt=""><span id="cfProfTokVal">…</span></div>
+              <div style="display:flex;gap:7px;">
+                <button type="button" class="cf-prof-btn" id="cfRefreshTokBtn">Refresh</button>
+                <button type="button" class="cf-prof-btn primary" id="cfWatchAdBtn">Watch Ad (+1 Token)</button>
+              </div>
+            </div>
+            <div id="cfAdWrap" style="display:none;"><div class="cf-ad-bar"><div class="cf-ad-fill" id="cfAdFill"></div></div></div>
+            <div class="cf-prof-msg" id="cfProfTokMsg"></div>
+            <div class="cf-prof-row" style="margin-top:2px;">
+              <input type="text" class="cf-prof-input" id="cfProfPromoInput" placeholder="Enter promo code…" autocomplete="off">
+              <button type="button" class="cf-prof-btn" id="cfProfPromoBtn">Redeem</button>
+            </div>
+            <div class="cf-prof-msg" id="cfProfPromoMsg"></div>
+          </div>
+
+          <div class="cf-prof-section">
+            <span class="cf-prof-label">Profile (Username &amp; Picture)</span>
+            <div class="cf-prof-row">
+              <input type="text" class="cf-prof-input" id="cfProfUsernameInput" maxlength="24" placeholder="Username (2–24 chars)">
+            </div>
+            <div class="cf-prof-row">
+              <input type="url" class="cf-prof-input" id="cfProfAvatarInput" placeholder="Avatar URL (https://...) or upload">
+              <button type="button" class="cf-prof-btn" id="cfUploadAvBtn">Upload</button>
+              <input type="file" id="cfProfAvatarFile" accept="image/*" style="display:none;">
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+              <div class="cf-prof-msg" id="cfProfSaveMsg" style="flex:1;"></div>
+              <button type="button" class="cf-prof-btn primary" id="cfSaveProfileBtn">Save Profile</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(pm);
+      document.getElementById('cfProfClose')?.addEventListener('click', closeProfileModal);
+      document.getElementById('cfRefreshTokBtn')?.addEventListener('click', async () => {
+        setProfMsg('cfProfTokMsg', 'Syncing balance…');
+        const b = await fetchTokens();
+        setProfMsg('cfProfTokMsg', b == null ? 'Could not refresh balance.' : `Balance synced: ${fmtTokens(b)} tokens.`, b == null ? 'err' : 'ok');
+      });
+      document.getElementById('cfWatchAdBtn')?.addEventListener('click', startWebRewardedAd);
+      document.getElementById('cfProfPromoBtn')?.addEventListener('click', redeemSitePromo);
+      document.getElementById('cfSaveProfileBtn')?.addEventListener('click', saveProfileChanges);
+      document.getElementById('cfUploadAvBtn')?.addEventListener('click', () => document.getElementById('cfProfAvatarFile')?.click());
+      document.getElementById('cfProfAvatarFile')?.addEventListener('change', (e) => {
+        const f = e.target && e.target.files && e.target.files[0];
+        if (f) handleAvatarFilePick(f);
+      });
+      document.getElementById('cfProfAvatarInput')?.addEventListener('input', (e) => {
+        const v = String(e.target?.value || '').trim();
+        if (/^https:\/\//i.test(v)) {
+          pendingAvatarDraft = v;
+          renderProfileModalPreview();
+        }
+      });
+      pm.addEventListener('click', (e) => { if (e.target === pm) closeProfileModal(); });
+    }
+
     // Global Chat FAB + Panel
     if (!document.getElementById('cfChatFab')) {
       const fab = document.createElement('button');
@@ -461,9 +907,13 @@
     apiBase: API_BASE,
     getToken: () => token,
     getUser: () => user,
+    getTokens: () => tokenBalance,
     loginWith,
     signOut: clearAuth,
     openAuthModal,
+    openProfileModal,
+    closeProfileModal,
+    refreshTokens: fetchTokens,
     toggleChat,
     loadMessages,
   };

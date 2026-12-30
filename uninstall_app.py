@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DISCORD_URL = "https://discord.gg/5ZBsasgryX"
+DISCORD_URL = "https://discord.gg/rtzXTuC42R"
 
 
 def _read_version() -> str:
@@ -50,7 +50,7 @@ def _perform_uninstall(remove_outputs: bool, remove_ollama: bool, remove_cache: 
             "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
         )
         subprocess.run(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_kill],
+            ["powershell.exe", "-NoProfile", "-Command", ps_kill],
             capture_output=True, text=True, check=False,
         )
 
@@ -105,7 +105,7 @@ def _perform_uninstall(remove_outputs: bool, remove_ollama: bool, remove_cache: 
             "Remove-Item -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Clipify AI' -Recurse -Force -ErrorAction SilentlyContinue;"
         )
         subprocess.run(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_reg],
+            ["powershell.exe", "-NoProfile", "-Command", ps_reg],
             capture_output=True, text=True, check=False,
         )
 

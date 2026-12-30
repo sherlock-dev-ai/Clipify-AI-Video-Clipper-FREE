@@ -109,11 +109,12 @@
 
   function getJwt() {
     try {
+      let raw = '';
       if (window.ClipifyAuth && typeof window.ClipifyAuth.getToken === 'function') {
-        const t = window.ClipifyAuth.getToken();
-        if (t) return String(t).trim();
+        raw = String(window.ClipifyAuth.getToken() || '');
       }
-      return String(localStorage.getItem(JWT_KEY) || '').trim();
+      if (!raw) raw = String(localStorage.getItem(JWT_KEY) || '');
+      return raw.trim().replace(/^["']+|["']+$/g, '').replace(/^Bearer\s+/i, '').replace(/[^\x21-\x7E]/g, '').trim();
     } catch (_) {
       return '';
     }

@@ -288,6 +288,63 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun notifyAdMobFallbackUnlock(purpose: String, message: String) {
+        val purposeQ = JSONObject.quote(purpose)
+        val msgQ = JSONObject.quote(message)
+        runOnUiThread {
+            binding.webView.evaluateJavascript(
+                "if (typeof window.onAdMobFallbackUnlock === 'function') window.onAdMobFallbackUnlock($purposeQ, $msgQ);",
+                null
+            )
+        }
+    }
+
+    private fun checkServerAdFallbackAndFinish(purpose: String, fallbackErrorMsg: String) {
+        // Only unlock single-clip generation ("generate"), never mint free tokens ("token").
+        if (purpose != "generate") {
+            notifyAdMobRewardResult(purpose, false, fallbackErrorMsg)
+            return
+        }
+        apiExecutor.execute {
+            var allowed = false
+            try {
+                val client = okhttp3.OkHttpClient.Builder()
+                    .cache(null)
+                    .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                val req = okhttp3.Request.Builder()
+                    .url("https://db.projectclipzy.workers.dev/api/ad-status")
+                    .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                    .header("Cache-Control", "no-cache")
+                    .header("Pragma", "no-cache")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    Log.d(TAG, "ad-status check status=${resp.code} body=${raw.take(120)}")
+                    if (resp.code == 200) {
+                        val json = JSONObject(raw)
+                        allowed = json.optBoolean("ad_fallback_enabled", false)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "ad-status check failed (blocking fallback): ${e.message}")
+                allowed = false
+            }
+            if (allowed) {
+                notifyAdMobFallbackUnlock(
+                    purpose,
+                    "Ads are temporarily unavailable — starting your clip free"
+                )
+            } else {
+                notifyAdMobRewardResult(purpose, false, fallbackErrorMsg)
+            }
+        }
+    }
+
     private fun describeAdLoadError(code: Int, message: String): String {
         val lower = message.lowercase(Locale.US)
         if (lower.contains("publisher data not found")) {
@@ -358,7 +415,11 @@ class MainActivity : AppCompatActivity() {
                     val queuedPurpose = pendingAdShowPurpose
                     if (queuedPurpose != null) {
                         pendingAdShowPurpose = null
-                        notifyAdMobRewardResult(queuedPurpose, false, detail)
+                        if (queuedPurpose == "generate" && loadAdError.code == 3) {
+                            checkServerAdFallbackAndFinish(queuedPurpose, detail)
+                        } else {
+                            notifyAdMobRewardResult(queuedPurpose, false, detail)
+                        }
                     }
                     onLoaded?.invoke(null)
                     // Automatic backoff retry for background preload (max 3 attempts: 3s, 8s, 20s)

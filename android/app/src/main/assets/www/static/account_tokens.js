@@ -31,6 +31,7 @@
   let adBusy = false;
   let adResultCallback = null;
   let fallbackAdTimer = null;
+  let fallbackUnlockTimer = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
@@ -331,6 +332,31 @@
     }
   };
 
+  // Single-use server-gated fallback when AdMob returns code 3 AND /api/ad-status reports ad_fallback_enabled: true.
+  // Never spends or credits tokens in D1 and never persists an unlock across restarts.
+  window.onAdMobFallbackUnlock = function (purpose, message) {
+    if (purpose !== 'generate' || fallbackUnlockTimer) return;
+    const cb = pendingGateCallback;
+    if (typeof cb !== 'function') {
+      setAdButtonsBusy(false);
+      return;
+    }
+    const gateBtn = document.getElementById('cgWatchAdBtn');
+    const spendBtn = document.getElementById('cgSpendBtn');
+    if (gateBtn) {
+      gateBtn.disabled = true;
+      gateBtn.textContent = 'Starting…';
+    }
+    if (spendBtn) spendBtn.disabled = true;
+    setGateAdStatus(message || 'Ads are temporarily unavailable — starting your clip free', '#4ade80');
+    fallbackUnlockTimer = setTimeout(() => {
+      fallbackUnlockTimer = null;
+      const runCb = pendingGateCallback;
+      closeClipGateModal();
+      if (typeof runCb === 'function') runCb();
+    }, 1100);
+  };
+
   function runWebFallbackAd(purpose, onDone) {
     if (fallbackAdTimer) return;
     setAdButtonsBusy(true);
@@ -400,7 +426,16 @@
       clearInterval(fallbackAdTimer);
       fallbackAdTimer = null;
     }
+    if (fallbackUnlockTimer) {
+      clearTimeout(fallbackUnlockTimer);
+      fallbackUnlockTimer = null;
+    }
     setAdButtonsBusy(false);
+    const spendBtn = document.getElementById('cgSpendBtn');
+    if (spendBtn) {
+      spendBtn.disabled = false;
+      spendBtn.textContent = 'Spend 1 Token';
+    }
     const g = document.getElementById('clipifyClipGateModal');
     if (g) g.classList.remove('open');
     pendingGateCallback = null;

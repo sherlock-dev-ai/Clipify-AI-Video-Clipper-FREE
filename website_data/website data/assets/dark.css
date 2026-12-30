@@ -1,0 +1,267 @@
+/* ============================================================================
+   CLIPIFY AI 7 — Website Dark Theme Toggle & Charcoal Studio Overrides
+   Activated strictly when <html data-theme="dark"> is set.
+   ============================================================================ */
+
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(11, 12, 16, 0.16);
+  background: rgba(255, 255, 255, 0.85);
+  color: #0b0c10;
+  font: 600 12px/1 "Plus Jakarta Sans", -apple-system, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.theme-toggle-btn:hover {
+  border-color: #0b0c10;
+  background: #f3f4f7;
+}
+
+.theme-toggle-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.theme-toggle-btn .icon-sun { display: none; }
+.theme-toggle-btn .icon-moon { display: block; }
+
+html[data-theme="dark"] .theme-toggle-btn .icon-sun { display: block; }
+html[data-theme="dark"] .theme-toggle-btn .icon-moon { display: none; }
+
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  --bg: #09090b;
+  --bg-deep: #09090b;
+  --bg-alt: #111114;
+  --surface: rgba(255, 255, 255, 0.045);
+  --surface-hover: rgba(255, 255, 255, 0.085);
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ink: #fafafa;
+  --ink-muted: #b4b4bc;
+  --ink-dim: #8b8b96;
+  --blue: #60a5fa;
+  background: #09090b !important;
+  color: #fafafa !important;
+}
+
+html[data-theme="dark"] .theme-toggle-btn {
+  border-color: #2e2e36;
+  background: #141418;
+  color: #fafafa;
+}
+
+html[data-theme="dark"] .theme-toggle-btn:hover {
+  border-color: #fafafa;
+  background: #1e1e24;
+}
+
+html[data-theme="dark"] .site-header {
+  background: rgba(9, 9, 11, 0.78);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .site-header.scrolled {
+  background: rgba(9, 9, 11, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="dark"] .brand-word,
+html[data-theme="dark"] .brand-seven,
+html[data-theme="dark"] .nav-links a,
+html[data-theme="dark"] .h3 h1,
+html[data-theme="dark"] .section-title,
+html[data-theme="dark"] .footer-headline,
+html[data-theme="dark"] .metric-val,
+html[data-theme="dark"] .cap-name,
+html[data-theme="dark"] .faq-item summary,
+html[data-theme="dark"] .h3-specs dt {
+  color: #fafafa;
+}
+
+html[data-theme="dark"] .brand-seven {
+  color: #60a5fa !important;
+  -webkit-text-fill-color: #60a5fa !important;
+}
+
+html[data-theme="dark"] .nav-links a:hover {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .nav-menu-btn span {
+  background: #fafafa;
+}
+
+html[data-theme="dark"] .mobile-sheet {
+  background: rgba(9, 9, 11, 0.98);
+}
+
+html[data-theme="dark"] .mobile-sheet a {
+  color: #fafafa;
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-theme="dark"] .h3 h1 em {
+  color: #60a5fa;
+}
+
+html[data-theme="dark"] .h3 p,
+html[data-theme="dark"] .section-sub,
+html[data-theme="dark"] .cap-desc,
+html[data-theme="dark"] .faq-item p,
+html[data-theme="dark"] .h3-specs dd,
+html[data-theme="dark"] .privacy-row p {
+  color: #b4b4bc;
+}
+
+html[data-theme="dark"] .h3-specs {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .h3-stage {
+  background: linear-gradient(160deg, #161822, #0d0e13);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .s-desk,
+html[data-theme="dark"] .s-phone {
+  border-color: #27272a;
+}
+
+html[data-theme="dark"] .btn-primary {
+  background: #fafafa;
+  color: #09090b;
+}
+
+html[data-theme="dark"] .btn-primary:hover {
+  background: #60a5fa;
+  color: #09090b;
+}
+
+html[data-theme="dark"] .btn-line {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fafafa;
+}
+
+html[data-theme="dark"] .btn-line:hover {
+  border-color: #fafafa;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .strip {
+  background: #141418;
+  color: #fafafa;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .section-band.alt,
+html[data-theme="dark"] .metrics-band,
+html[data-theme="dark"] .privacy-band {
+  background: #111114;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .cap-row,
+html[data-theme="dark"] .dl-card,
+html[data-theme="dark"] .changelog-card,
+html[data-theme="dark"] .faq-item,
+html[data-theme="dark"] .reel-card,
+html[data-theme="dark"] .studio-bar,
+html[data-theme="dark"] .metric-item {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .dl-card,
+html[data-theme="dark"] .changelog-card,
+html[data-theme="dark"] .reel-card {
+  background: #121216;
+}
+
+html[data-theme="dark"] .cap-row:hover,
+html[data-theme="dark"] .cap-row.active {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+html[data-theme="dark"] .dl-card h3,
+html[data-theme="dark"] .changelog-card h3,
+html[data-theme="dark"] .reel-card h3 {
+  color: #fafafa;
+}
+
+html[data-theme="dark"] .dl-card p,
+html[data-theme="dark"] .changelog-card li,
+html[data-theme="dark"] .reel-card p {
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .site-footer {
+  background: #09090b;
+  border-top-color: rgba(255, 255, 255, 0.08);
+  color: #fafafa;
+}
+
+html[data-theme="dark"] .footer-links,
+html[data-theme="dark"] .footer-links a {
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .footer-links a:hover {
+  color: #fafafa;
+}
+
+html[data-theme="dark"] .footer-ghost {
+  color: rgba(255, 255, 255, 0.035);
+}
+
+html[data-theme="dark"] .cf-nav-btn {
+  background: #fafafa;
+  color: #09090b;
+  border-color: #fafafa;
+}
+
+html[data-theme="dark"] .cf-nav-btn:hover {
+  background: #e4e4e7;
+  color: #09090b;
+}
+
+html[data-theme="dark"] code {
+  background: #1c1c21;
+  color: #e4e4e7;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+/* Mobile drawer theme toggle row */
+.mobile-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  width: fit-content;
+  height: 38px;
+  padding: 0 16px;
+}
+
+@media (max-width: 640px) {
+  .nav-row {
+    gap: 8px;
+  }
+  .site-header .theme-toggle-btn {
+    width: 34px;
+    padding: 0;
+  }
+  .site-header .theme-toggle-btn .theme-toggle-label {
+    display: none;
+  }
+}

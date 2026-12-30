@@ -8,9 +8,9 @@
 
   const CONTENT_CATEGORIES = [
     'All categories',
+    'Gaming',
     'GTA 5',
     'GTA RP',
-    'Gaming',
     'Minecraft',
     'Fortnite',
     'Valorant',
@@ -19,14 +19,24 @@
     'Podcasts',
     'Interviews',
     'Comedy',
-    'Reaction videos',
-    'Educational content',
-    'Technology',
-    'News',
     'Sports',
+    'Tech & AI',
+    'Finance',
+    'Crypto',
+    'Motivation',
+    'Education',
+    'IRL & Vlogs',
+    'Anime',
+    'Music',
+    'Fitness',
+    'News & Commentary',
+    'Reaction videos',
     'Entertainment',
-    'Music and creators',
   ];
+
+  const RUNTIME_STORAGE_KEY = 'clipify_autoclip_runtime_v1';
+  const CUSTOM_CATS_KEY = 'clipify_autoclip_custom_cats_v1';
+  const DEFAULT_RUNTIME_MINUTES = 60;
 
   let initialized = false;
   let betaUnlocked = false;
@@ -35,6 +45,228 @@
   let consolePaused = false;
   let consoleFilter = 'ALL';
   let statePollTimer = null;
+  let runtimeTickTimer = null;
+  let extendMinutes = DEFAULT_RUNTIME_MINUTES;
+  let spendBusy = false;
+  let cachedRuntime = null;
+
+  // Dynamic AutoClip token pricing (rounded to 2 decimal places):
+  //   < 150 min  -> minutes / 60
+  //   150–499    -> (minutes / 60) * 0.90  (10% off)
+  //   500+       -> (minutes / 60) * 0.87  (13% off)
+  function calcAutoClipTokenCost(minutes) {
+    const m = Math.max(1, Math.floor(Number(minutes) || 0));
+    let rate = 1.0;
+    let discountPct = 0;
+    if (m >= 500) {
+      rate = 0.87;
+      discountPct = 13;
+    } else if (m >= 150) {
+      rate = 0.90;
+      discountPct = 10;
+    }
+    const cost = Math.round(((m / 60) * rate) * 100) / 100;
+    return { minutes: m, cost, costFormatted: cost.toFixed(2), discountPct };
+  }
+  window.calcAutoClipTokenCost = calcAutoClipTokenCost;
+
+  function formatCountdown(totalSec) {
+    const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  }
+
+  function loadLocalRuntime() {
+    try {
+      const raw = localStorage.getItem(RUNTIME_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveLocalRuntime(rt) {
+    if (!rt) return;
+    cachedRuntime = Object.assign({}, rt);
+    try {
+      localStorage.setItem(RUNTIME_STORAGE_KEY, JSON.stringify(cachedRuntime));
+    } catch (_) {}
+  }
+
+  function getMergedRuntime(serverRt) {
+    const localRt = loadLocalRuntime() || cachedRuntime || {};
+    const base = serverRt && typeof serverRt === 'object' ? Object.assign({}, serverRt) : Object.assign({}, localRt);
+    // Trust explicit server cooldown/expiry when no newer local extension exists
+    if (serverRt && (serverRt.in_cooldown || serverRt.expired)) {
+      const localPurchased = Number(localRt.purchased_minutes || 0);
+      const serverPurchased = Number(serverRt.purchased_minutes || 0);
+      if (localPurchased > serverPurchased && localRt.active_until && Date.parse(localRt.active_until) > Date.now()) {
+        base.active_until = localRt.active_until;
+        base.in_cooldown = false;
+        base.expired = false;
+      } else {
+        cachedRuntime = Object.assign({}, base);
+        return base;
+      }
+    }
+    // Keep whichever active_until is later so extensions survive offline/refresh immediately
+    if (localRt.active_until && base.active_until) {
+      const lMs = Date.parse(localRt.active_until) || 0;
+      const sMs = Date.parse(base.active_until) || 0;
+      if (lMs > sMs) base.active_until = localRt.active_until;
+    } else if (!base.active_until && localRt.active_until) {
+      base.active_until = localRt.active_until;
+    }
+    return base;
+  }
+
+  function getAllCustomCategories() {
+    const fromState = Array.isArray(currentState?.config?.custom_categories)
+      ? currentState.config.custom_categories
+      : [];
+    let fromLocal = [];
+    try {
+      fromLocal = JSON.parse(localStorage.getItem(CUSTOM_CATS_KEY) || '[]');
+      if (!Array.isArray(fromLocal)) fromLocal = [];
+    } catch (_) {
+      fromLocal = [];
+    }
+    return Array.from(new Set([...fromState, ...fromLocal].map((x) => String(x || '').trim()).filter(Boolean)));
+  }
+
+  function saveLocalCustomCategories(list) {
+    try {
+      localStorage.setItem(CUSTOM_CATS_KEY, JSON.stringify(list));
+    } catch (_) {}
+  }
+
+  function getDisplayedBalance() {
+    try {
+      const sess = typeof window.ClipifyGetAccountSession === 'function' ? window.ClipifyGetAccountSession() : null;
+      return Number(sess?.tokens ?? 0);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function updateTokenBalanceDisplay() {
+    const balEl = $('acTokenBalanceText');
+    if (balEl) {
+      const v = getDisplayedBalance();
+      balEl.textContent = Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : '0';
+    }
+  }
+
+  function renderExtensionSummary() {
+    const info = calcAutoClipTokenCost(extendMinutes);
+    const inp = $('acExtendMinutesInput');
+    if (inp && document.activeElement !== inp) inp.value = String(info.minutes);
+
+    const summaryEl = $('acExtendSummaryLabel');
+    if (summaryEl) summaryEl.textContent = `AutoClip for ${info.minutes} minute${info.minutes === 1 ? '' : 's'}`;
+
+    const detailEl = $('acExtendCostDetail');
+    if (detailEl) {
+      const rateTxt = info.discountPct === 13
+        ? '13% bulk discount (0.87 tokens/hr)'
+        : (info.discountPct === 10
+          ? '10% discount (0.90 tokens/hr)'
+          : 'Standard rate (1.00 token/hr)');
+      detailEl.textContent = `Cost: ${info.costFormatted} tokens · ${rateTxt}`;
+    }
+
+    const badge = $('acDiscountBadge');
+    if (badge) {
+      if (info.discountPct > 0) {
+        badge.textContent = `${info.discountPct}% OFF`;
+        badge.style.display = 'inline-flex';
+      } else {
+        badge.style.display = 'none';
+      }
+    }
+
+    const spendBtn = $('acBtnSpendExtend');
+    if (spendBtn && !spendBusy) {
+      spendBtn.textContent = `Spend ${info.costFormatted} Tokens`;
+    }
+
+    document.querySelectorAll('.ac-ext-preset').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.extMin) === info.minutes);
+    });
+
+    updateTokenBalanceDisplay();
+  }
+
+  function setExtendStatus(text, kind) {
+    const el = $('acExtendStatusMsg');
+    if (!el) return;
+    if (!text) {
+      el.style.display = 'none';
+      el.textContent = '';
+      el.className = 'ac-extend-msg';
+      return;
+    }
+    el.style.display = 'block';
+    el.textContent = text;
+    el.className = 'ac-extend-msg' + (kind === 'ok' ? ' is-ok' : (kind === 'err' ? ' is-err' : ''));
+  }
+
+  function renderRuntimeClock() {
+    const rt = getMergedRuntime(currentState?.runtime);
+    const nowMs = Date.now();
+    const badge = $('acTimerStateBadge');
+    const sub = $('acTimerSubText');
+    const cdPill = $('acTimerCountdownPill');
+    const hdrText = $('acRuntimeHeaderText');
+
+    let remainingSec = 0;
+    let isActive = false;
+    let inCooldown = false;
+
+    if (rt.active_until) {
+      const endMs = Date.parse(rt.active_until);
+      if (Number.isFinite(endMs)) {
+        const diff = Math.floor((endMs - nowMs) / 1000);
+        if (diff > 0) {
+          isActive = true;
+          remainingSec = diff;
+        } else {
+          inCooldown = true;
+        }
+      }
+    }
+    if (rt.in_cooldown || rt.expired) {
+      if (!isActive) inCooldown = true;
+    }
+
+    if (isActive) {
+      const formatted = formatCountdown(remainingSec);
+      if (badge) { badge.textContent = 'Active Runtime'; badge.className = 'ac-timer-state-badge is-active'; }
+      if (cdPill) cdPill.textContent = formatted;
+      if (hdrText) hdrText.textContent = `${formatted} left`;
+      if (sub) sub.textContent = `Active runtime remaining. AutoClip will stop and enter cooldown at 00:00 unless extended below.`;
+    } else if (inCooldown) {
+      if (badge) { badge.textContent = 'Cooldown'; badge.className = 'ac-timer-state-badge is-cooldown'; }
+      if (cdPill) cdPill.textContent = '00:00';
+      if (hdrText) hdrText.textContent = 'Cooldown';
+      if (sub) sub.textContent = `60-minute runtime ended — AutoClip is paused in cooldown. Extend with tokens or watch an ad to resume.`;
+    } else {
+      if (badge) { badge.textContent = '60m Default'; badge.className = 'ac-timer-state-badge'; }
+      if (cdPill) cdPill.textContent = '60:00';
+      if (hdrText) hdrText.textContent = '60:00 ready';
+      if (sub) sub.textContent = `Runs for 60 minutes straight by default. Enters cooldown when finished unless extended with tokens.`;
+    }
+    updateTokenBalanceDisplay();
+  }
+
+  function startRuntimeTicker() {
+    if (runtimeTickTimer) return;
+    renderRuntimeClock();
+    runtimeTickTimer = setInterval(renderRuntimeClock, 1000);
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -166,6 +398,8 @@
 
   function renderCategoryPicker(selectedList) {
     const selected = new Set(Array.isArray(selectedList) ? selectedList : ['Gaming']);
+    const customCats = getAllCustomCategories();
+    const mergedCats = Array.from(new Set([...CONTENT_CATEGORIES, ...customCats]));
     const listWrap = $('acCatDropdownList');
     const triggerText = $('acCatTriggerText');
     const pillsWrap = $('acSelectedCatPills');
@@ -179,7 +413,10 @@
 
     if (pillsWrap) {
       pillsWrap.innerHTML = Array.from(selected)
-        .map((c) => `<span class="ac-chip active" data-cat-rm="${esc(c)}">${esc(c)} ×</span>`)
+        .map((c) => {
+          const isCustom = customCats.includes(c);
+          return `<span class="ac-chip active" data-cat-rm="${esc(c)}">${isCustom ? '★ ' : ''}${esc(c)} ×</span>`;
+        })
         .join('');
       pillsWrap.querySelectorAll('[data-cat-rm]').forEach((el) => {
         el.addEventListener('click', () => {
@@ -190,18 +427,19 @@
     }
 
     if (listWrap) {
-      const filtered = CONTENT_CATEGORIES.filter((c) => !searchVal || c.toLowerCase().includes(searchVal));
+      const filtered = mergedCats.filter((c) => !searchVal || c.toLowerCase().includes(searchVal));
       listWrap.innerHTML = filtered
         .map((cat) => {
           const checked = selected.has(cat) ? 'checked' : '';
+          const isCustom = customCats.includes(cat);
           return `
             <label class="ac-cat-option">
               <input type="checkbox" value="${esc(cat)}" ${checked}>
-              <span>${esc(cat)}</span>
+              <span>${isCustom ? '★ ' : ''}${esc(cat)}</span>
             </label>
           `;
         })
-        .join('');
+        .join('') || `<div style="padding:8px;color:#a1a1aa;font-size:0.76rem;">No match — add it as a custom category above.</div>`;
       listWrap.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
         cb.addEventListener('change', () => {
           const next = new Set(selected);
@@ -401,6 +639,13 @@
 
     // Account cards
     renderAccountCards(acc);
+
+    // Sync runtime timer state
+    if (state.runtime && typeof state.runtime === 'object') {
+      saveLocalRuntime(getMergedRuntime(state.runtime));
+    }
+    renderRuntimeClock();
+    renderExtensionSummary();
   }
 
   function renderAccountCards(acc) {
@@ -498,22 +743,30 @@
             .slice(0, 12)
             .map((c) => {
               const canApprove = c.status === 'pending_review';
-              const ytFail = c.youtube_status === 'failed';
-              const igFail = c.instagram_status === 'failed';
+              const ytStatus = String(c.youtube_status || 'pending').toLowerCase();
+              const igStatus = String(c.instagram_status || 'pending').toLowerCase();
+              const ttStatus = String(c.tiktok_status || 'pending').toLowerCase();
+              const ytFail = ytStatus === 'failed';
+              const igFail = igStatus === 'failed';
+              const ttFail = ttStatus === 'failed';
+              const labelPlat = (name, st) => `${name} ${st.charAt(0).toUpperCase()}${st.slice(1)}`;
               return `
             <div class="ac-clip-item">
               <video controls preload="metadata" src="/api/autoclip/clips/${esc(c.id)}/file"></video>
               <strong style="font-size:0.84rem;">${esc(c.title || c.filename)}</strong>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <span class="ac-status-tag ${esc(c.youtube_status)}">YT: ${esc(c.youtube_status)}</span>
-                <span class="ac-status-tag ${esc(c.instagram_status)}">IG: ${esc(c.instagram_status)}</span>
+                <span class="ac-status-tag ${esc(ytStatus)}" title="${esc(c.youtube_error || labelPlat('YT', ytStatus))}">${esc(labelPlat('YT', ytStatus))}</span>
+                <span class="ac-status-tag ${esc(igStatus)}" title="${esc(c.instagram_error || labelPlat('IG', igStatus))}">${esc(labelPlat('IG', igStatus))}</span>
+                <span class="ac-status-tag ${esc(ttStatus)}" title="${esc(c.tiktok_error || labelPlat('TikTok', ttStatus))}">${esc(labelPlat('TikTok', ttStatus))}</span>
               </div>
               ${c.youtube_error ? `<small style="color:#fca5a5;">YT: ${esc(c.youtube_error)}</small>` : ''}
               ${c.instagram_error ? `<small style="color:#fca5a5;">IG: ${esc(c.instagram_error)}</small>` : ''}
+              ${c.tiktok_error ? `<small style="color:#fca5a5;">TikTok: ${esc(c.tiktok_error)}</small>` : ''}
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;">
                 ${canApprove ? `<button type="button" class="autoclip-btn-primary ac-approve-clip" data-id="${esc(c.id)}" style="padding:6px 10px;font-size:0.76rem;">Approve & Publish</button>` : ''}
                 ${ytFail ? `<button type="button" class="autoclip-btn-secondary ac-retry-clip" data-id="${esc(c.id)}" data-plat="youtube" style="padding:6px 10px;font-size:0.75rem;">Retry YT</button>` : ''}
                 ${igFail ? `<button type="button" class="autoclip-btn-secondary ac-retry-clip" data-id="${esc(c.id)}" data-plat="instagram" style="padding:6px 10px;font-size:0.75rem;">Retry IG</button>` : ''}
+                ${ttFail ? `<button type="button" class="autoclip-btn-secondary ac-retry-clip" data-id="${esc(c.id)}" data-plat="tiktok" style="padding:6px 10px;font-size:0.75rem;">Retry TikTok</button>` : ''}
               </div>
             </div>`;
             })
@@ -620,7 +873,13 @@
     // Controls: Start, Pause, Resume, Stop
     $('acBtnStartNow')?.addEventListener('click', async () => {
       const startNow = async () => {
-        await apiJson('/api/autoclip/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const { ok, data } = await apiJson('/api/autoclip/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        if (!ok && data?.cooldown) {
+          setExtendStatus(data.error || 'AutoClip is in cooldown. Extend time with tokens to resume.', 'err');
+        } else if (ok && data?.runtime) {
+          saveLocalRuntime(data.runtime);
+          renderRuntimeClock();
+        }
         await loadFullState();
       };
       if (typeof window.clipifyRequireClipGate === 'function') {
@@ -633,6 +892,130 @@
       }
       await startNow();
     });
+
+    // Runtime Extension Stepper, Custom Input, Presets, Spend Tokens & Watch Ad
+    function applyExtendMinutes(val) {
+      const parsed = Math.max(1, Math.floor(Number(val) || 1));
+      extendMinutes = parsed;
+      const inp = $('acExtendMinutesInput');
+      if (inp) inp.value = String(parsed);
+      renderExtensionSummary();
+    }
+
+    $('acExtendMinusBtn')?.addEventListener('click', () => {
+      applyExtendMinutes(Math.max(30, extendMinutes - 30));
+    });
+    $('acExtendPlusBtn')?.addEventListener('click', () => {
+      applyExtendMinutes(extendMinutes + 30);
+    });
+    $('acExtendMinutesInput')?.addEventListener('input', (e) => {
+      const raw = Number(e.target.value);
+      if (Number.isFinite(raw) && raw >= 1) {
+        extendMinutes = Math.floor(raw);
+        renderExtensionSummary();
+      }
+    });
+    $('acExtendMinutesInput')?.addEventListener('blur', (e) => {
+      applyExtendMinutes(e.target.value);
+    });
+    document.querySelectorAll('.ac-ext-preset').forEach((btn) => {
+      btn.addEventListener('click', () => applyExtendMinutes(Number(btn.dataset.extMin) || 150));
+    });
+
+    $('acBtnWatchAdTokens')?.addEventListener('click', () => {
+      if (window.ClipifyAccount && typeof window.ClipifyAccount.watchAdForToken === 'function') {
+        setExtendStatus('Opening rewarded ad… Complete it to earn +1 token.', '');
+        window.ClipifyAccount.watchAdForToken((res) => {
+          updateTokenBalanceDisplay();
+          if (res?.ok) {
+            setExtendStatus(`✓ +1 token earned! Balance: ${Number(res.tokens ?? getDisplayedBalance()).toFixed(2).replace(/\.00$/, '')}`, 'ok');
+          } else {
+            setExtendStatus(res?.error || 'Ad was not completed.', 'err');
+          }
+        });
+      } else if (typeof window.openClipifyTokensModal === 'function') {
+        window.openClipifyTokensModal();
+      }
+    });
+
+    $('acBtnSpendExtend')?.addEventListener('click', async () => {
+      if (spendBusy) return;
+      const info = calcAutoClipTokenCost(extendMinutes);
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.isSignedIn === 'function' && !window.ClipifyAuth.isSignedIn()) {
+        window.ClipifyAuth.requireAuth(() => {}, 'Sign in to extend your AutoClip runtime with tokens.');
+        return;
+      }
+      const btn = $('acBtnSpendExtend');
+      spendBusy = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Processing…';
+      }
+      setExtendStatus(`Spending ${info.costFormatted} tokens for +${info.minutes} minutes…`, '');
+
+      try {
+        let spendRes = { ok: false, error: 'Token API unavailable.' };
+        if (window.ClipifyAccount && typeof window.ClipifyAccount.spendTokens === 'function') {
+          spendRes = await window.ClipifyAccount.spendTokens(info.cost);
+        } else {
+          const jwt = localStorage.getItem('clipify_cf_jwt_v1') || '';
+          const r = await fetch('https://db.projectclipzy.workers.dev/api/tokens/spend', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+            body: JSON.stringify({ amount: info.cost }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (r.status === 400) spendRes = { ok: false, insufficient: true, error: d.error || 'Insufficient tokens' };
+          else if (!r.ok || d.ok === false) spendRes = { ok: false, error: d.error || `HTTP ${r.status}` };
+          else spendRes = { ok: true, tokens: Number(d.tokens ?? 0) };
+        }
+
+        if (!spendRes.ok) {
+          setExtendStatus(
+            spendRes.insufficient
+              ? `Insufficient tokens (need ${info.costFormatted}). Tap "Watch Ad for Tokens" or redeem a promo code.`
+              : (spendRes.error || 'Could not spend tokens.'),
+            'err'
+          );
+          return;
+        }
+
+        // Extend timer locally (instant persistence) and on backend SQLite
+        const curRt = getMergedRuntime(currentState?.runtime);
+        const nowMs = Date.now();
+        const curEndMs = curRt.active_until ? (Date.parse(curRt.active_until) || 0) : 0;
+        const baseMs = curEndMs > nowMs ? curEndMs : nowMs;
+        const nextUntil = new Date(baseMs + info.minutes * 60 * 1000).toISOString();
+        saveLocalRuntime(Object.assign({}, curRt, {
+          active_until: nextUntil,
+          cooldown_until: '',
+          expired: false,
+          in_cooldown: false,
+          purchased_minutes: Number(curRt.purchased_minutes || 0) + info.minutes,
+        }));
+
+        const extRes = await apiJson('/api/autoclip/runtime/extend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ minutes: info.minutes }),
+        });
+        if (extRes.ok && extRes.data?.runtime) {
+          saveLocalRuntime(extRes.data.runtime);
+        }
+        renderRuntimeClock();
+        updateTokenBalanceDisplay();
+        setExtendStatus(`✓ Added +${info.minutes} minutes (${info.costFormatted} tokens spent)!`, 'ok');
+      } catch (err) {
+        setExtendStatus(err?.message || 'Network error while extending timer.', 'err');
+      } finally {
+        spendBusy = false;
+        if (btn) btn.disabled = false;
+        renderExtensionSummary();
+      }
+    });
+
+    window.addEventListener('clipify:sessionChanged', updateTokenBalanceDisplay);
+    window.addEventListener('clipify:authChanged', updateTokenBalanceDisplay);
     $('acBtnPause')?.addEventListener('click', async () => {
       await apiJson('/api/autoclip/pause', { method: 'POST' });
       await loadFullState();
@@ -657,6 +1040,33 @@
     trigger?.addEventListener('click', () => menu?.classList.toggle('open'));
     $('acCatSearchInput')?.addEventListener('input', () => {
       renderCategoryPicker(currentState?.config?.categories || []);
+    });
+
+    function addCustomCategory() {
+      const inp = $('acCustomCatInput');
+      const raw = String(inp?.value || '').trim().slice(0, 48);
+      if (!raw) return;
+      const customList = getAllCustomCategories();
+      if (!customList.some((x) => x.toLowerCase() === raw.toLowerCase())) {
+        customList.push(raw);
+      }
+      saveLocalCustomCategories(customList);
+      const selected = new Set(Array.isArray(currentState?.config?.categories) ? currentState.config.categories : []);
+      selected.add(raw);
+      if (inp) inp.value = '';
+      if (currentState && currentState.config) {
+        currentState.config.custom_categories = customList;
+        currentState.config.categories = Array.from(selected);
+      }
+      saveConfigPatch({ custom_categories: customList, categories: Array.from(selected) });
+      renderCategoryPicker(Array.from(selected));
+    }
+    $('acAddCustomCatBtn')?.addEventListener('click', addCustomCategory);
+    $('acCustomCatInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addCustomCategory();
+      }
     });
 
     $('acCustomSearch')?.addEventListener('change', (e) => saveConfigPatch({ custom_search: e.target.value }));
@@ -871,6 +1281,8 @@
       wireBetaGate();
       wireDashboardControls();
     }
+    startRuntimeTicker();
+    renderExtensionSummary();
     refreshBetaStatus();
   };
 

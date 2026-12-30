@@ -18,6 +18,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "enabled": False,
     "mode": "videos",  # "videos" (Mode B) | "livestreams" (Mode A)
     "categories": ["Gaming", "GTA 5", "Podcasts"],
+    "custom_categories": [],
     "custom_search": "",
     "language": "en",
     "region": "US",
@@ -36,6 +37,15 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "discover_twitch": True,
     "privacy": "public",
     "direct_links": {},
+}
+
+DEFAULT_RUNTIME: Dict[str, Any] = {
+    "duration_minutes": 60,
+    "active_until": "",
+    "cooldown_until": "",
+    "last_started_at": "",
+    "purchased_minutes": 0,
+    "expired": False,
 }
 
 DEFAULT_SCHEDULE: Dict[str, Any] = {
@@ -154,11 +164,23 @@ class AutoClipStorage:
                         instagram_status TEXT NOT NULL DEFAULT 'pending',
                         instagram_url TEXT,
                         instagram_error TEXT,
+                        tiktok_status TEXT NOT NULL DEFAULT 'pending',
+                        tiktok_url TEXT,
+                        tiktok_error TEXT,
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     )
                     """
                 )
+                # Idempotent migration for existing databases missing TikTok columns
+                existing_cols = {r[1] for r in cur.execute("PRAGMA table_info(clips)").fetchall()}
+                for col_name, col_def in (
+                    ("tiktok_status", "TEXT NOT NULL DEFAULT 'pending'"),
+                    ("tiktok_url", "TEXT"),
+                    ("tiktok_error", "TEXT"),
+                ):
+                    if col_name not in existing_cols:
+                        cur.execute(f"ALTER TABLE clips ADD COLUMN {col_name} {col_def}")
                 cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS seen_sources (
@@ -240,6 +262,16 @@ class AutoClipStorage:
             if k in DEFAULT_BRANDING:
                 cur[k] = v
         return self._set_json_setting("branding", cur)
+
+    def get_runtime(self) -> Dict[str, Any]:
+        return self._get_json_setting("runtime", DEFAULT_RUNTIME)
+
+    def save_runtime(self, updates: Dict[str, Any]) -> Dict[str, Any]:
+        cur = self.get_runtime()
+        for k, v in (updates or {}).items():
+            if k in DEFAULT_RUNTIME:
+                cur[k] = v
+        return self._set_json_setting("runtime", cur)
 
     # --- Beta Access ---
 
@@ -426,6 +458,7 @@ class AutoClipStorage:
         status: str = "ready",
         youtube_status: str = "pending",
         instagram_status: str = "pending",
+        tiktok_status: str = "pending",
     ) -> Dict[str, Any]:
         clip_id = f"clip_{uuid.uuid4().hex[:10]}"
         now = utc_now_iso()
@@ -436,9 +469,9 @@ class AutoClipStorage:
                     """
                     INSERT INTO clips (
                         id, job_id, filename, file_path, title, description, tags_json,
-                        duration_sec, source_url, status, youtube_status, instagram_status,
+                        duration_sec, source_url, status, youtube_status, instagram_status, tiktok_status,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         clip_id,
@@ -453,6 +486,7 @@ class AutoClipStorage:
                         status,
                         youtube_status,
                         instagram_status,
+                        tiktok_status,
                         now,
                         now,
                     ),

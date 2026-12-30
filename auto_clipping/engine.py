@@ -196,6 +196,102 @@ class AutoClipEngine:
     def is_worker_running(self) -> bool:
         return bool(self._worker_thread and self._worker_thread.is_alive())
 
+    def get_runtime_state(self) -> Dict[str, Any]:
+        rt = self.storage.get_runtime()
+        now_utc = datetime.now(timezone.utc)
+        active_until_raw = str(rt.get("active_until") or "").strip()
+        cooldown_until_raw = str(rt.get("cooldown_until") or "").strip()
+        expired_flag = bool(rt.get("expired", False))
+        remaining_sec = 0
+        cooldown_remaining_sec = 0
+        in_cooldown = False
+        is_active = False
+
+        if active_until_raw:
+            try:
+                au_dt = datetime.fromisoformat(active_until_raw.replace("Z", "+00:00"))
+                diff = int((au_dt - now_utc).total_seconds())
+                if diff > 0:
+                    remaining_sec = diff
+                    is_active = True
+                    expired_flag = False
+                else:
+                    expired_flag = True
+            except Exception:
+                pass
+
+        if cooldown_until_raw:
+            try:
+                cd_dt = datetime.fromisoformat(cooldown_until_raw.replace("Z", "+00:00"))
+                cd_diff = int((cd_dt - now_utc).total_seconds())
+                if cd_diff > 0:
+                    cooldown_remaining_sec = cd_diff
+                    in_cooldown = True
+            except Exception:
+                pass
+
+        if expired_flag and not is_active:
+            in_cooldown = True
+
+        return {
+            "duration_minutes": int(rt.get("duration_minutes") or 60),
+            "active_until": active_until_raw,
+            "cooldown_until": cooldown_until_raw,
+            "last_started_at": str(rt.get("last_started_at") or ""),
+            "purchased_minutes": int(rt.get("purchased_minutes") or 0),
+            "active": is_active,
+            "expired": expired_flag,
+            "in_cooldown": in_cooldown,
+            "remaining_sec": remaining_sec,
+            "cooldown_remaining_sec": cooldown_remaining_sec,
+        }
+
+    def _is_runtime_expired(self) -> bool:
+        rt = self.get_runtime_state()
+        if not rt.get("active_until"):
+            return False
+        return rt.get("remaining_sec", 0) <= 0
+
+    def _enter_cooldown(self) -> Dict[str, Any]:
+        self._stop_event.set()
+        self._pause_event.clear()
+        self.storage.save_config({"enabled": False})
+        cd_until = (datetime.now(timezone.utc) + timedelta(minutes=60)).isoformat()
+        self.storage.save_runtime({
+            "expired": True,
+            "cooldown_until": cd_until,
+        })
+        self._phase = "COOLDOWN"
+        self.console.warn("TIMER", "AutoClip runtime expired. Stopped and entered cooldown — extend with tokens to resume.")
+        return self.get_runtime_state()
+
+    def extend_runtime(self, minutes: int) -> Dict[str, Any]:
+        mins = max(1, int(minutes))
+        now_utc = datetime.now(timezone.utc)
+        rt = self.storage.get_runtime()
+        base_dt = now_utc
+        active_until_raw = str(rt.get("active_until") or "").strip()
+        if active_until_raw:
+            try:
+                au_dt = datetime.fromisoformat(active_until_raw.replace("Z", "+00:00"))
+                if au_dt > now_utc:
+                    base_dt = au_dt
+            except Exception:
+                pass
+        new_until = (base_dt + timedelta(minutes=mins)).isoformat()
+        new_purchased = int(rt.get("purchased_minutes") or 0) + mins
+        self.storage.save_runtime({
+            "active_until": new_until,
+            "cooldown_until": "",
+            "expired": False,
+            "purchased_minutes": new_purchased,
+            "duration_minutes": max(60, int(rt.get("duration_minutes") or 60)),
+        })
+        if self._phase == "COOLDOWN":
+            self._phase = "STOPPED"
+        self.console.success("TIMER", f"Extended AutoClip runtime by +{mins} minute(s) (active until {new_until}).")
+        return {"ok": True, "runtime": self.get_runtime_state()}
+
     def get_state(self) -> Dict[str, Any]:
         from tools.mcp_publish import list_social_accounts
 
@@ -203,9 +299,19 @@ class AutoClipEngine:
         sched = self.storage.get_schedule()
         branding = self.storage.get_branding()
         accounts = list_social_accounts()
+        runtime = self.get_runtime_state()
 
         worker_alive = self.is_worker_running()
-        phase = self._phase if worker_alive else ("PAUSED" if self._pause_event.is_set() else ("MONITORING" if cfg.get("enabled") else "STOPPED"))
+        if worker_alive:
+            phase = self._phase
+        elif runtime.get("in_cooldown"):
+            phase = "COOLDOWN"
+        elif self._pause_event.is_set():
+            phase = "PAUSED"
+        elif cfg.get("enabled"):
+            phase = "MONITORING"
+        else:
+            phase = "STOPPED"
 
         direct_links = cfg.get("direct_links") if isinstance(cfg.get("direct_links"), dict) else {}
         merged_accounts: Dict[str, Dict[str, Any]] = {}
@@ -233,6 +339,7 @@ class AutoClipEngine:
             "config": cfg,
             "schedule": sched,
             "branding": branding,
+            "runtime": runtime,
             "accounts": merged_accounts,
         }
 
@@ -242,6 +349,23 @@ class AutoClipEngine:
         with self._lock:
             if self.is_worker_running():
                 return {"ok": False, "error": "An Auto Clipping job is already running."}
+            rt = self.get_runtime_state()
+            if rt.get("in_cooldown"):
+                return {
+                    "ok": False,
+                    "cooldown": True,
+                    "runtime": rt,
+                    "error": "AutoClip 60-minute runtime ended and is in cooldown. Extend time with tokens to resume.",
+                }
+            if not rt.get("active_until") or rt.get("remaining_sec", 0) <= 0:
+                now_utc = datetime.now(timezone.utc)
+                dur_mins = max(1, int(rt.get("duration_minutes") or 60))
+                self.storage.save_runtime({
+                    "active_until": (now_utc + timedelta(minutes=dur_mins)).isoformat(),
+                    "last_started_at": now_utc.isoformat(),
+                    "cooldown_until": "",
+                    "expired": False,
+                })
             self._pause_event.clear()
             self._stop_event.clear()
             self._last_error = ""
@@ -252,7 +376,7 @@ class AutoClipEngine:
                 daemon=True,
             )
             self._worker_thread.start()
-        return {"ok": True, "running": True, "phase": "DISCOVERING"}
+        return {"ok": True, "running": True, "phase": "DISCOVERING", "runtime": self.get_runtime_state()}
 
     def pause(self) -> Dict[str, Any]:
         self._pause_event.set()
@@ -290,7 +414,11 @@ class AutoClipEngine:
     def _discover_candidates(self, cfg: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
         from trending_service import get_youtube_trending, get_twitch_trending
 
-        cats = cfg.get("categories") or ["Gaming"]
+        base_cats = list(cfg.get("categories") or ["Gaming"])
+        custom_cats = [str(c).strip() for c in (cfg.get("custom_categories") or []) if str(c).strip()]
+        cats = list(dict.fromkeys(base_cats + [c for c in custom_cats if c in base_cats or not base_cats]))
+        if not cats:
+            cats = ["Gaming"]
         custom_q = (cfg.get("custom_search") or "").strip()
         if "All categories" in cats and not custom_q:
             query = ""
@@ -407,18 +535,165 @@ class AutoClipEngine:
         except Exception:
             return 30.0, 1280, 720
 
-    def _select_moment_windows(self, duration: float, count: int) -> List[Tuple[float, float]]:
-        clip_len = min(28.0, max(8.0, duration / max(1, count)))
-        if duration <= clip_len + 1.0:
-            return [(0.0, min(duration, clip_len))]
-        usable = max(1.0, duration - clip_len)
+    def _compute_audio_energy_bins(self, source_path: Path, duration: float, bin_sec: float = 0.5) -> List[float]:
+        """Extract a lightweight mono RMS energy envelope (1 value per bin_sec) using ffmpeg."""
+        if not source_path or not Path(source_path).exists() or duration < 5.0:
+            return []
+        try:
+            import array
+            import math
+            ffmpeg = _find_ffmpeg()
+            sr = 4000
+            cmd = [
+                ffmpeg, "-v", "error", "-i", str(source_path),
+                "-vn", "-ac", "1", "-ar", str(sr),
+                "-f", "s16le", "pipe:1",
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=min(90, max(20, int(duration * 0.4))))
+            raw = res.stdout or b""
+            if len(raw) < sr * 2:
+                return []
+            samples = array.array("h")
+            samples.frombytes(raw[: len(raw) - (len(raw) % 2)])
+            step = max(1, int(sr * bin_sec))
+            bins: List[float] = []
+            for start in range(0, len(samples), step):
+                chunk = samples[start : start + step]
+                if not chunk:
+                    break
+                sq = 0.0
+                for s in chunk:
+                    sq += float(s) * float(s)
+                bins.append(math.sqrt(sq / len(chunk)))
+            return bins
+        except Exception:
+            return []
+
+    def _select_moment_windows(
+        self,
+        duration: float,
+        count: int,
+        source_path: Optional[Path] = None,
+        min_dur: float = 16.0,
+        max_dur: float = 58.0,
+    ) -> List[Tuple[float, float]]:
+        """Detect dynamic best-moment windows snapped to natural pauses (never a static 28s)."""
+        count = max(1, int(count))
+        min_d = max(8.0, float(min_dur))
+        max_d = max(min_d + 4.0, min(180.0, float(max_dur)))
+        if duration <= min_d + 1.0:
+            return [(0.0, round(duration, 2))]
+        if duration <= max_d and count == 1:
+            return [(0.0, round(duration, 2))]
+
+        bin_sec = 0.5
+        bins = self._compute_audio_energy_bins(source_path, duration, bin_sec) if source_path else []
+
+        if len(bins) >= 12:
+            # Smooth envelope slightly (3-bin moving avg) & compute baseline/threshold
+            n = len(bins)
+            smooth = [
+                sum(bins[max(0, i - 1) : min(n, i + 2)]) / float(min(n, i + 2) - max(0, i - 1))
+                for i in range(n)
+            ]
+            # Rank windows of ~12s by energy + dynamic peak variance (speech/reaction spikes)
+            win_bins = max(4, int(round(12.0 / bin_sec)))
+            sorted_vals = sorted(smooth)
+            quiet_level = sorted_vals[max(0, int(n * 0.22))]
+            scored_peaks: List[Tuple[float, int]] = []
+            for i in range(0, max(1, n - win_bins + 1), max(1, win_bins // 3)):
+                seg = smooth[i : i + win_bins]
+                mean_e = sum(seg) / len(seg)
+                peak_e = max(seg)
+                score = mean_e * 0.65 + peak_e * 0.35
+                scored_peaks.append((score, i + win_bins // 2))
+            scored_peaks.sort(key=lambda x: x[0], reverse=True)
+
+            # Expand each peak to natural quiet boundaries with varied length inside [min_d, max_d]
+            def _snap_valley(center_idx: int, lo_idx: int, hi_idx: int) -> int:
+                lo_i = max(0, min(n - 1, lo_idx))
+                hi_i = max(lo_i, min(n - 1, hi_idx))
+                best_i = center_idx if lo_i <= center_idx <= hi_i else lo_i
+                best_v = float("inf")
+                for k in range(lo_i, hi_i + 1):
+                    if smooth[k] < best_v:
+                        best_v = smooth[k]
+                        best_i = k
+                return best_i
+
+            selected: List[Tuple[float, float]] = []
+            # Varied target spans per rank so clips naturally match hook-to-payoff arcs
+            target_spans = [34.0, 44.0, 26.0, 52.0, 31.0, 41.0, 23.0, 48.0]
+            min_gap_sec = 4.0
+
+            for _, peak_idx in scored_peaks:
+                if len(selected) >= count:
+                    break
+                peak_sec = peak_idx * bin_sec
+                target_len = max(min_d, min(max_d, target_spans[len(selected) % len(target_spans)]))
+
+                # Search natural pause before peak (8..20s lead-in) and after peak (12..36s payoff)
+                lead_lo = int(max(0, (peak_sec - target_len * 0.52) / bin_sec))
+                lead_hi = int(max(0, (peak_sec - min_d * 0.25) / bin_sec))
+                start_idx = _snap_valley(lead_lo, lead_lo, max(lead_lo, lead_hi))
+                start_sec = start_idx * bin_sec
+
+                tail_lo_sec = start_sec + min_d
+                tail_hi_sec = min(duration, start_sec + max_d)
+                # Prefer a valley near target end where energy drops below quiet threshold
+                end_search_lo = int(min(n - 1, max(0, (tail_lo_sec) / bin_sec)))
+                end_search_hi = int(min(n - 1, max(end_search_lo, (tail_hi_sec) / bin_sec)))
+                end_idx = _snap_valley(
+                    int(min(n - 1, (start_sec + target_len) / bin_sec)),
+                    end_search_lo,
+                    end_search_hi,
+                )
+                end_sec = min(duration, max(start_sec + min_d, (end_idx + 1) * bin_sec))
+                if end_sec - start_sec > max_d:
+                    end_sec = start_sec + max_d
+                # If ending was still very loud right next to quiet pause, nudge slightly later
+                if end_idx + 2 < n and smooth[end_idx] > quiet_level * 2.2 and end_sec + 1.5 <= min(duration, start_sec + max_d):
+                    end_sec = min(duration, end_sec + 1.5)
+
+                # Ensure no overlap with already selected windows
+                overlaps = any(
+                    not (end_sec + min_gap_sec <= s0 or start_sec >= e0 + min_gap_sec)
+                    for s0, e0 in selected
+                )
+                if overlaps:
+                    continue
+                selected.append((round(start_sec, 2), round(end_sec, 2)))
+
+            if selected:
+                selected.sort(key=lambda w: w[0])
+                # If video is short and we couldn't fit all non-overlapping clips, return what fits
+                return selected
+
+        # Fallback (no audio track or ffmpeg unavailable): varied lengths, never a flat 28.0s
+        varied = [24.0, 38.0, 46.0, 31.0, 52.0, 29.0, 42.0, 35.0]
         windows: List[Tuple[float, float]] = []
+        slot = duration / float(count)
+        cursor = 0.0
         for idx in range(count):
-            frac = (idx + 0.5) / max(1, count)
-            start = max(0.0, min(usable, frac * usable))
-            end = min(duration, start + clip_len)
-            windows.append((round(start, 2), round(end, 2)))
-        return windows
+            t_len = max(min_d, min(max_d, varied[idx % len(varied)], max(min_d, slot * 0.92)))
+            start = max(cursor, min(max(0.0, duration - t_len), idx * slot + (slot - t_len) * 0.35))
+            end = min(duration, start + t_len)
+            if end - start >= 6.0:
+                windows.append((round(start, 2), round(end, 2)))
+                cursor = end + 1.0
+        return windows or [(0.0, round(min(duration, max_d), 2))]
+
+    def _has_audio_stream(self, video_path: Path) -> bool:
+        ffprobe = _find_ffprobe()
+        cmd = [
+            ffprobe, "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(video_path),
+        ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
+            return "audio" in (res.stdout or "")
+        except Exception:
+            return True
 
     def _render_clip(
         self,
@@ -430,15 +705,26 @@ class AutoClipEngine:
         branding: Dict[str, Any],
     ) -> bool:
         ffmpeg = _find_ffmpeg()
-        dur = max(4.0, end_sec - start_sec)
+        # Clamp strictly within Instagram Reels duration bounds (3s - 90s)
+        dur = max(3.0, min(90.0, end_sec - start_sec))
 
         split_on = bool(cfg.get("split_screen", True))
         layout = cfg.get("split_screen_layout", "auto")
+        has_audio = self._has_audio_stream(source_path)
 
         inputs: List[str] = [ffmpeg, "-y", "-ss", f"{start_sec:.2f}", "-t", f"{dur:.2f}", "-i", str(source_path)]
+        next_idx = 1
+        wm_idx: Optional[int] = None
         use_wm = bool(branding.get("watermark_enabled")) and bool(branding.get("watermark_path")) and Path(branding.get("watermark_path")).exists()
         if use_wm:
             inputs.extend(["-i", str(branding["watermark_path"])])
+            wm_idx = next_idx
+            next_idx += 1
+        null_audio_idx: Optional[int] = None
+        if not has_audio:
+            inputs.extend(["-f", "lavfi", "-t", f"{dur:.2f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+            null_audio_idx = next_idx
+            next_idx += 1
 
         filter_parts: List[str] = []
         if split_on and layout != "gameplay_only":
@@ -447,7 +733,7 @@ class AutoClipEngine:
                     "[0:v]split=2[left_raw][right_raw];"
                     "[left_raw]crop=iw/2:ih:0:0,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[top_v];"
                     "[right_raw]crop=iw/2:ih:iw/2:0,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[bot_v];"
-                    "[top_v][bot_v]vstack=inputs=2[base_v]"
+                    "[top_v][bot_v]vstack=inputs=2,setsar=1,fps=30[base_v]"
                 )
             else:
                 # Gaming facecam / auto: top facecam/reaction crop + bottom gameplay crop
@@ -455,16 +741,16 @@ class AutoClipEngine:
                     "[0:v]split=2[cam_raw][game_raw];"
                     "[cam_raw]crop=iw*0.38:ih*0.42:iw*0.60:ih*0.04,scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[top_v];"
                     "[game_raw]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[bot_v];"
-                    "[top_v][bot_v]vstack=inputs=2[base_v]"
+                    "[top_v][bot_v]vstack=inputs=2,setsar=1,fps=30[base_v]"
                 )
         else:
             filter_parts.append(
-                "[0:v]scale=-2:1920,crop=1080:1920[base_v]"
+                "[0:v]scale=-2:1920,crop=1080:1920,setsar=1,fps=30[base_v]"
             )
 
         cur_label = "base_v"
 
-        if use_wm:
+        if use_wm and wm_idx is not None:
             size_pct = max(5, min(40, int(branding.get("watermark_size_pct", 14))))
             wm_w = max(48, int(1080 * size_pct / 100.0))
             wm_op = max(0.05, min(1.0, float(branding.get("watermark_opacity", 0.85))))
@@ -479,7 +765,7 @@ class AutoClipEngine:
             }.get(pos, f"W-w-{margin}:{margin}")
 
             filter_parts.append(
-                f"[1:v]format=rgba,scale={wm_w}:-1,colorchannelmixer=aa={wm_op:.2f}[wm_scaled];"
+                f"[{wm_idx}:v]format=rgba,scale={wm_w}:-1,colorchannelmixer=aa={wm_op:.2f}[wm_scaled];"
                 f"[{cur_label}][wm_scaled]overlay={pos_expr}[wm_v]"
             )
             cur_label = "wm_v"
@@ -517,6 +803,7 @@ class AutoClipEngine:
             )
             cur_label = "txt_v"
 
+        audio_map = f"{null_audio_idx}:a:0" if null_audio_idx is not None else "0:a:0"
         filter_complex = ";".join(filter_parts)
         cmd = inputs + [
             "-filter_complex",
@@ -524,21 +811,46 @@ class AutoClipEngine:
             "-map",
             f"[{cur_label}]",
             "-map",
-            "0:a?",
+            audio_map,
             "-c:v",
             "libx264",
+            "-profile:v",
+            "high",
+            "-level:v",
+            "4.1",
             "-preset",
             "veryfast",
             "-crf",
-            "23",
+            "22",
+            "-maxrate",
+            "6M",
+            "-bufsize",
+            "12M",
             "-pix_fmt",
             "yuv420p",
+            "-r",
+            "30",
+            "-vsync",
+            "cfr",
+            "-g",
+            "60",
+            "-keyint_min",
+            "60",
+            "-sc_threshold",
+            "0",
+            "-flags",
+            "+cgop",
             "-c:a",
             "aac",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
             "-b:a",
             "128k",
             "-movflags",
             "+faststart",
+            "-shortest",
             str(out_path),
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
@@ -559,7 +871,7 @@ class AutoClipEngine:
         return title[:95], desc, tags
 
     def _publish_clip(self, clip: Dict[str, Any], cfg: Dict[str, Any], target_platform: Optional[str] = None) -> Dict[str, Any]:
-        from tools.mcp_publish import publish_youtube_short, publish_instagram_reel
+        from tools.mcp_publish import publish_youtube_short, publish_instagram_reel, publish_tiktok_video
 
         clip_id = clip["id"]
         video_path = clip["file_path"]
@@ -568,8 +880,15 @@ class AutoClipEngine:
         tags = [t.lstrip("#") for t in (clip.get("tags") or ["Shorts"])]
         privacy = cfg.get("privacy", "public")
 
+        tt_privacy_map = {
+            "public": "PUBLIC_TO_EVERYONE",
+            "unlisted": "MUTUAL_FOLLOW_FRIENDS",
+            "private": "SELF_ONLY",
+        }
+
         do_yt = (target_platform in (None, "youtube")) and bool(cfg.get("publish_youtube", True)) and clip.get("youtube_status") != "published"
         do_ig = (target_platform in (None, "instagram")) and bool(cfg.get("publish_instagram", True)) and clip.get("instagram_status") != "published"
+        do_tt = (target_platform in (None, "tiktok")) and bool(cfg.get("publish_tiktok", True)) and clip.get("tiktok_status") != "published"
 
         if do_yt:
             self.console.info("PUBLISH", f"Uploading {clip['filename']} to YouTube Shorts...")
@@ -603,8 +922,37 @@ class AutoClipEngine:
                 self.storage.update_clip(clip_id, instagram_status="failed", instagram_error=err)
                 self.console.error("PUBLISH", f"Instagram publish failed for {clip['filename']}: {err}")
 
+        if do_tt:
+            self.console.info("PUBLISH", f"Uploading {clip['filename']} to TikTok...")
+            tt_title = f"{title} {' '.join('#' + t for t in tags[:6])}".strip()
+            res_tt = publish_tiktok_video(
+                video_path=video_path,
+                title=tt_title,
+                privacy_level=tt_privacy_map.get(privacy, "PUBLIC_TO_EVERYONE"),
+            )
+            if res_tt.get("ok") and res_tt.get("status") == "published":
+                self.storage.update_clip(
+                    clip_id,
+                    tiktok_status="published",
+                    tiktok_url=res_tt.get("url") or "",
+                    tiktok_error="",
+                )
+                self.console.success("PUBLISH", f"TikTok published: {res_tt.get('url') or res_tt.get('publish_id') or 'complete'}")
+            elif res_tt.get("status") == "pending":
+                err = res_tt.get("error") or "TikTok processing still pending."
+                self.storage.update_clip(clip_id, tiktok_status="pending", tiktok_error=err)
+                self.console.warn("PUBLISH", f"TikTok publish pending for {clip['filename']}: {err}")
+            else:
+                err = res_tt.get("error") or "TikTok upload failed"
+                self.storage.update_clip(clip_id, tiktok_status="failed", tiktok_error=err)
+                self.console.error("PUBLISH", f"TikTok publish failed for {clip['filename']}: {err}")
+
         updated = self.storage.get_clip(clip_id) or clip
-        if updated.get("youtube_status") == "published" or updated.get("instagram_status") == "published":
+        if (
+            updated.get("youtube_status") == "published"
+            or updated.get("instagram_status") == "published"
+            or updated.get("tiktok_status") == "published"
+        ):
             self.storage.update_clip(clip_id, status="published")
         return self.storage.get_clip(clip_id) or updated
 
@@ -659,6 +1007,9 @@ class AutoClipEngine:
             for cand in candidates:
                 if self._stop_event.is_set():
                     break
+                if self._is_runtime_expired():
+                    self._enter_cooldown()
+                    break
                 if not self._wait_if_paused():
                     break
                 if videos_processed >= max_videos_session or total_clips_created >= max_clips_session:
@@ -695,7 +1046,13 @@ class AutoClipEngine:
                 dur, _, _ = self._probe_video(src_file)
                 remaining_budget = max_clips_session - total_clips_created
                 target_count = min(clips_per_video, remaining_budget)
-                windows = self._select_moment_windows(dur, target_count)
+                windows = self._select_moment_windows(
+                    dur,
+                    target_count,
+                    source_path=src_file,
+                    min_dur=float(cfg.get("min_clip_duration", 16.0) or 16.0),
+                    max_dur=float(cfg.get("max_clip_duration", 58.0) or 58.0),
+                )
 
                 out_dir = job_dir / "output"
                 out_dir.mkdir(parents=True, exist_ok=True)
@@ -704,6 +1061,9 @@ class AutoClipEngine:
 
                 for idx, (st, en) in enumerate(windows):
                     if self._stop_event.is_set() or not self._wait_if_paused():
+                        break
+                    if self._is_runtime_expired():
+                        self._enter_cooldown()
                         break
                     clip_filename = f"{job_id}_v{videos_processed}_clip_{idx + 1:02d}.mp4"
                     clip_path = out_dir / clip_filename

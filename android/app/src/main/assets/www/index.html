@@ -3222,6 +3222,7 @@
             </div>
             <div class="autoclip-status-pills">
               <span class="ac-pill"><span class="ac-dot" id="acWorkerDot"></span> <strong id="acWorkerStatusText">STOPPED</strong></span>
+              <span class="ac-pill" id="acRuntimeHeaderPill">Timer: <strong id="acRuntimeHeaderText">60:00 ready</strong></span>
               <span class="ac-pill">Next run: <strong id="acNextRunText">Not scheduled</strong></span>
               <span class="ac-pill">YT: <strong id="acHeaderYtStatus">Checking...</strong></span>
               <span class="ac-pill">IG: <strong id="acHeaderIgStatus">Checking...</strong></span>
@@ -3234,6 +3235,55 @@
               <button type="button" id="acRevokeBetaBtn" class="autoclip-btn-secondary" style="padding:6px 10px;font-size:0.74rem;">Lock Beta</button>
             </div>
           </header>
+
+          <!-- AutoClip Runtime Timer, Cooldown & Token Extension Panel -->
+          <div class="ac-card ac-timer-panel" id="acTimerPanel">
+            <div class="ac-card-head" style="padding-bottom:10px;">
+              <div>
+                <h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  AutoClip Runtime &amp; Extension
+                  <span class="ac-timer-state-badge" id="acTimerStateBadge">60m Default</span>
+                  <span class="ac-discount-badge" id="acDiscountBadge" style="display:none;"></span>
+                </h3>
+                <span class="ac-card-sub" id="acTimerSubText">Runs for 60 minutes straight by default. Enters cooldown when finished unless extended with tokens.</span>
+              </div>
+              <div class="ac-timer-balance-wrap">
+                <span class="ac-pill">Balance: <strong id="acTokenBalanceText">0</strong> tokens</span>
+                <span class="ac-pill ac-timer-countdown-pill" id="acTimerCountdownPill">60:00</span>
+              </div>
+            </div>
+
+            <div class="ac-timer-body">
+              <div class="ac-timer-controls-row">
+                <div class="ac-stepper" role="group" aria-label="Adjust minutes in 30-minute increments">
+                  <button type="button" class="ac-step-btn" id="acExtendMinusBtn" aria-label="Subtract 30 minutes">−</button>
+                  <div class="ac-custom-min-wrap">
+                    <input type="number" id="acExtendMinutesInput" class="ac-input ac-min-input" min="1" step="1" value="60" aria-label="Custom minutes">
+                    <span class="ac-min-unit">min</span>
+                  </div>
+                  <button type="button" class="ac-step-btn" id="acExtendPlusBtn" aria-label="Add 30 minutes">+</button>
+                </div>
+
+                <div class="ac-preset-btns">
+                  <button type="button" class="ac-chip ac-ext-preset" data-ext-min="150">150 min — 2.25 tokens <span class="ac-mini-tag">10% OFF</span></button>
+                  <button type="button" class="ac-chip ac-ext-preset" data-ext-min="500">500 min — 7.25 tokens <span class="ac-mini-tag">13% OFF</span></button>
+                </div>
+              </div>
+
+              <div class="ac-timer-summary-bar">
+                <div class="ac-timer-summary-text">
+                  <strong id="acExtendSummaryLabel">AutoClip for 60 minutes</strong>
+                  <span id="acExtendCostDetail">Cost: 1.00 tokens · Standard rate (1.00 token/hr)</span>
+                </div>
+                <div class="ac-timer-actions">
+                  <button type="button" id="acBtnWatchAdTokens" class="ac-btn-secondary">Watch Ad for Tokens</button>
+                  <button type="button" id="acBtnSpendExtend" class="ac-btn-primary">Spend 1.00 Tokens</button>
+                </div>
+              </div>
+
+              <div id="acExtendStatusMsg" class="ac-extend-msg" style="display:none;"></div>
+            </div>
+          </div>
 
           <!-- Live Pipeline Progress Strip -->
           <div class="ac-progress-strip" id="acProgressStrip">
@@ -3283,7 +3333,11 @@
                     <span>▾</span>
                   </button>
                   <div class="ac-dropdown-menu" id="acCatDropdownMenu">
-                    <input type="text" id="acCatSearchInput" class="ac-input" placeholder="Search categories (e.g. GTA 5, Podcasts, Valorant)...">
+                    <input type="text" id="acCatSearchInput" class="ac-input" placeholder="Search categories (e.g. Gaming, Crypto, Tech & AI)...">
+                    <div class="ac-custom-cat-row">
+                      <input type="text" id="acCustomCatInput" class="ac-input" placeholder="Add custom category / niche..." maxlength="48">
+                      <button type="button" id="acAddCustomCatBtn" class="ac-btn-primary ac-btn-sm">+ Add</button>
+                    </div>
                     <div id="acCatDropdownList"></div>
                   </div>
                 </div>

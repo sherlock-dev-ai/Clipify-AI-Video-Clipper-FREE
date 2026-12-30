@@ -11,12 +11,15 @@ import os
 import sys
 import time
 import json
+import shutil
+import tempfile
+import subprocess
 import mimetypes
 import urllib.request
 import urllib.error
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -74,6 +77,9 @@ def _default_credentials() -> Dict[str, Any]:
             "client_key": os.getenv("TIKTOK_CLIENT_KEY", ""),
             "client_secret": os.getenv("TIKTOK_CLIENT_SECRET", ""),
             "access_token": os.getenv("TIKTOK_ACCESS_TOKEN", ""),
+            "refresh_token": os.getenv("TIKTOK_REFRESH_TOKEN", ""),
+            "open_id": os.getenv("TIKTOK_OPEN_ID", ""),
+            "expires_at": 0,
             "display_name": "",
         },
         "twitch": {
@@ -136,9 +142,43 @@ def disconnect_account(platform: str) -> bool:
             "enabled": False, "access_token": "", "instagram_account_id": "",
             "expires_at": 0, "display_name": "", "account_type": "",
         })
+    elif plat == "tiktok":
+        creds["tiktok"].update({
+            "enabled": False, "access_token": "", "refresh_token": "",
+            "open_id": "", "expires_at": 0, "display_name": "",
+        })
     else:
         creds[plat].update({"enabled": False, "access_token": "", "display_name": ""})
     return save_credentials(creds)
+
+
+def _find_ffmpeg() -> str:
+    for cand in (
+        shutil.which("ffmpeg"),
+        r"Z:\CLIPPOO\ffmpeg\bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+    ):
+        if cand and Path(cand).exists():
+            return str(cand)
+    return "ffmpeg"
+
+
+def _find_ffprobe() -> str:
+    for cand in (
+        shutil.which("ffprobe"),
+        r"Z:\CLIPPOO\ffmpeg\bin\ffprobe.exe",
+        r"C:\ffmpeg\bin\ffprobe.exe",
+    ):
+        if cand and Path(cand).exists():
+            return str(cand)
+    return "ffprobe"
+
+
+def _log_api_error(platform: str, stage: str, detail: str) -> None:
+    try:
+        print(f"[ClipifyPublish:{platform}] {stage}: {detail}", file=sys.stderr)
+    except Exception:
+        pass
 
 
 def _parse_http_error(exc: urllib.error.HTTPError) -> str:
@@ -148,10 +188,27 @@ def _parse_http_error(exc: urllib.error.HTTPError) -> str:
         if isinstance(data, dict):
             err = data.get("error")
             if isinstance(err, dict):
-                return err.get("message") or data.get("error_description") or raw
+                parts = []
+                if err.get("code"):
+                    parts.append(f"code={err.get('code')}")
+                if err.get("error_subcode"):
+                    parts.append(f"subcode={err.get('error_subcode')}")
+                msg = err.get("message") or data.get("error_description") or ""
+                if msg:
+                    parts.append(str(msg))
+                if err.get("log_id") or data.get("log_id"):
+                    parts.append(f"log_id={err.get('log_id') or data.get('log_id')}")
+                if err.get("fbtrace_id"):
+                    parts.append(f"fbtrace_id={err.get('fbtrace_id')}")
+                if parts:
+                    return " | ".join(parts)
+                return raw[:500]
             if isinstance(err, str):
-                return f"{err}: {data.get('error_description', '')}".strip(": ")
-        return raw[:300]
+                desc = data.get("error_description", "")
+                log_id = data.get("log_id", "")
+                out = f"{err}: {desc}".strip(": ")
+                return f"{out} (log_id={log_id})" if log_id else out
+        return raw[:500]
     except Exception:
         return str(exc)
 
@@ -596,12 +653,72 @@ def exchange_tiktok_code(code: str, redirect_uri: str) -> Dict[str, Any]:
         return {"ok": False, "error": str(exc)}
 
 
+def refresh_tiktok_token(force: bool = False) -> Dict[str, Any]:
+    """Refresh TikTok OAuth access token using refresh_token when expired or forced."""
+    creds = load_credentials()
+    tt = creds.setdefault("tiktok", {})
+    token = (tt.get("access_token") or "").strip()
+    expires_at = float(tt.get("expires_at") or 0)
+    if not force and token and (expires_at == 0 or expires_at - 120 > time.time()):
+        return {"ok": True, "access_token": token}
+
+    refresh_tok = (tt.get("refresh_token") or os.getenv("TIKTOK_REFRESH_TOKEN", "")).strip()
+    client_key = (tt.get("client_key") or os.getenv("TIKTOK_CLIENT_KEY", "")).strip()
+    client_secret = (tt.get("client_secret") or os.getenv("TIKTOK_CLIENT_SECRET", "")).strip()
+    if not (refresh_tok and client_key and client_secret):
+        if token and not force:
+            return {"ok": True, "access_token": token}
+        return {
+            "ok": False,
+            "error": "TikTok OAuth token expired or missing. Provide client_key, client_secret, and refresh_token (or reconnect TikTok).",
+        }
+
+    body = urllib.parse.urlencode({
+        "client_key": client_key,
+        "client_secret": client_secret,
+        "grant_type": "refresh_token",
+        "refresh_token": refresh_tok,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://open.tiktokapis.com/v2/oauth/token/",
+        data=body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            tok_data = json.loads(resp.read().decode("utf-8"))
+        new_token = (tok_data.get("access_token") or "").strip()
+        if not new_token:
+            detail = json.dumps(tok_data)[:400]
+            _log_api_error("tiktok", "token_refresh", detail)
+            return {"ok": False, "error": f"TikTok token refresh returned no access_token: {detail}"}
+        tt["access_token"] = new_token
+        if tok_data.get("refresh_token"):
+            tt["refresh_token"] = tok_data["refresh_token"]
+        if tok_data.get("open_id"):
+            tt["open_id"] = tok_data["open_id"]
+        tt["expires_at"] = int(time.time()) + int(tok_data.get("expires_in", 86400))
+        tt["enabled"] = True
+        creds["tiktok"] = tt
+        save_credentials(creds)
+        return {"ok": True, "access_token": new_token}
+    except urllib.error.HTTPError as exc:
+        detail = _parse_http_error(exc)
+        _log_api_error("tiktok", f"token_refresh HTTP {exc.code}", detail)
+        return {"ok": False, "error": f"TikTok token refresh failed ({exc.code}): {detail}"}
+    except Exception as exc:
+        _log_api_error("tiktok", "token_refresh", str(exc))
+        return {"ok": False, "error": f"TikTok token refresh failed: {exc}"}
+
+
 def verify_tiktok_account() -> Dict[str, Any]:
+    ref = refresh_tiktok_token(force=False)
+    if not ref.get("ok"):
+        return {"ok": False, "connected": False, "error": ref.get("error") or "TikTok account is not connected yet."}
+    token = ref["access_token"]
     creds = load_credentials()
     tt = creds.get("tiktok", {})
-    token = (tt.get("access_token") or "").strip()
-    if not token:
-        return {"ok": False, "connected": False, "error": "TikTok account is not connected yet."}
     req = urllib.request.Request(
         "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
         headers={"Authorization": f"Bearer {token}"},
@@ -609,9 +726,14 @@ def verify_tiktok_account() -> Dict[str, Any]:
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+        err_obj = data.get("error") or {}
+        if err_obj.get("code") and str(err_obj.get("code")).lower() != "ok":
+            detail = f"code={err_obj.get('code')} | {err_obj.get('message', '')} | log_id={err_obj.get('log_id', '')}"
+            _log_api_error("tiktok", "verify_account", detail)
+            return {"ok": False, "connected": False, "error": f"TikTok verify error: {detail}"}
         user = (data.get("data") or {}).get("user") or {}
         if not user:
-            err = (data.get("error") or {}).get("message") or "No TikTok user info returned for token."
+            err = err_obj.get("message") or "No TikTok user info returned for token."
             return {"ok": False, "connected": False, "error": err}
         display = user.get("display_name") or user.get("username") or "TikTok User"
         tt["display_name"] = display
@@ -621,8 +743,15 @@ def verify_tiktok_account() -> Dict[str, Any]:
         save_credentials(creds)
         return {"ok": True, "connected": True, "account_name": display, "open_id": tt.get("open_id", "")}
     except urllib.error.HTTPError as exc:
-        return {"ok": False, "connected": False, "error": _parse_http_error(exc)}
+        if exc.code == 401:
+            ref2 = refresh_tiktok_token(force=True)
+            if ref2.get("ok"):
+                return verify_tiktok_account()
+        detail = _parse_http_error(exc)
+        _log_api_error("tiktok", f"verify_account HTTP {exc.code}", detail)
+        return {"ok": False, "connected": False, "error": f"TikTok verification failed ({exc.code}): {detail}"}
     except Exception as exc:
+        _log_api_error("tiktok", "verify_account", str(exc))
         return {"ok": False, "connected": False, "error": str(exc)}
 
 
@@ -829,20 +958,190 @@ def publish_youtube_short(
     return {"ok": False, "platform": "youtube", "error": "YouTube upload failed after token refresh."}
 
 
+def _probe_media_info(video_path: Path) -> Dict[str, Any]:
+    """Probe container/video/audio properties via ffprobe for Reels/TikTok compliance checks."""
+    ffprobe = _find_ffprobe()
+    cmd = [
+        ffprobe, "-v", "error",
+        "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,pix_fmt,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels",
+        "-of", "json", str(video_path),
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if res.returncode != 0 or not res.stdout.strip():
+            return {}
+        data = json.loads(res.stdout)
+        fmt = data.get("format") or {}
+        streams = data.get("streams") or []
+        v_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
+        a_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
+        fps = 0.0
+        rate_str = str(v_stream.get("avg_frame_rate") or v_stream.get("r_frame_rate") or "0/1")
+        if "/" in rate_str:
+            num, den = rate_str.split("/", 1)
+            if float(den or 0) > 0:
+                fps = float(num or 0) / float(den)
+        else:
+            fps = float(rate_str or 0)
+        return {
+            "duration": float(fmt.get("duration") or 0.0),
+            "format_name": str(fmt.get("format_name") or ""),
+            "v_codec": str(v_stream.get("codec_name") or ""),
+            "pix_fmt": str(v_stream.get("pix_fmt") or ""),
+            "width": int(v_stream.get("width") or 0),
+            "height": int(v_stream.get("height") or 0),
+            "fps": fps,
+            "has_audio": bool(a_stream),
+            "a_codec": str(a_stream.get("codec_name") or ""),
+            "sample_rate": int(a_stream.get("sample_rate") or 0),
+            "channels": int(a_stream.get("channels") or 0),
+        }
+    except Exception:
+        return {}
+
+
+def is_instagram_reels_compliant(info: Dict[str, Any]) -> bool:
+    if not info:
+        return False
+    dur = float(info.get("duration") or 0.0)
+    fps = float(info.get("fps") or 0.0)
+    return (
+        3.0 <= dur <= 90.0
+        and info.get("v_codec") == "h264"
+        and info.get("pix_fmt") == "yuv420p"
+        and int(info.get("width") or 0) == 1080
+        and int(info.get("height") or 0) == 1920
+        and 29.5 <= fps <= 30.5
+        and bool(info.get("has_audio"))
+        and info.get("a_codec") == "aac"
+        and int(info.get("sample_rate") or 0) in (44100, 48000)
+        and int(info.get("channels") or 0) == 2
+        and "mp4" in str(info.get("format_name") or "")
+    )
+
+
+def build_instagram_reels_ffmpeg_cmd(
+    src_path: Path,
+    dst_path: Path,
+    has_audio: bool = True,
+    max_duration: float = 90.0,
+) -> List[str]:
+    """Build strict Instagram Reels-compliant FFmpeg command."""
+    ffmpeg = _find_ffmpeg()
+    cmd: List[str] = [ffmpeg, "-y", "-i", str(src_path)]
+    if not has_audio:
+        cmd.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+    if max_duration > 0:
+        cmd.extend(["-t", f"{max_duration:.2f}"])
+    cmd.extend([
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+        "-c:v", "libx264",
+        "-profile:v", "high",
+        "-level:v", "4.1",
+        "-pix_fmt", "yuv420p",
+        "-r", "30",
+        "-vsync", "cfr",
+        "-g", "60",
+        "-keyint_min", "60",
+        "-sc_threshold", "0",
+        "-flags", "+cgop",
+        "-crf", "22",
+        "-maxrate", "6M",
+        "-bufsize", "12M",
+        "-preset", "veryfast",
+    ])
+    if has_audio:
+        cmd.extend(["-map", "0:v:0", "-map", "0:a:0"])
+    else:
+        cmd.extend(["-map", "0:v:0", "-map", "1:a:0", "-shortest"])
+    cmd.extend([
+        "-c:a", "aac",
+        "-ar", "48000",
+        "-ac", "2",
+        "-b:a", "128k",
+        "-movflags", "+faststart",
+        str(dst_path),
+    ])
+    return cmd
+
+
+def ensure_instagram_reels_compliant(
+    video_path: Path,
+    on_progress: Optional[Any] = None,
+) -> Tuple[Path, Optional[Path], Optional[str]]:
+    """Ensure MP4 satisfies Instagram Reels specs (1080x1920 H.264 CFR 30fps yuv420p closed GOP + AAC 48kHz stereo + faststart, 3-90s)."""
+    info = _probe_media_info(video_path)
+    dur = float(info.get("duration") or 0.0)
+    if dur > 0 and dur < 3.0:
+        return video_path, None, f"Instagram Reels requires duration between 3s and 90s (got {dur:.1f}s)."
+    if is_instagram_reels_compliant(info):
+        return video_path, None, None
+
+    if on_progress:
+        on_progress(10, "Encoding video for Instagram Reels compliance (1080x1920 H.264/AAC)...")
+    tmp_dir = Path(tempfile.mkdtemp(prefix="clipify_ig_"))
+    tmp_out = tmp_dir / f"{video_path.stem}_ig_reels.mp4"
+    cmd = build_instagram_reels_ffmpeg_cmd(
+        video_path,
+        tmp_out,
+        has_audio=bool(info.get("has_audio", True)),
+        max_duration=90.0,
+    )
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if res.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size < 4096:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            tail = (res.stderr or "")[-400:]
+            _log_api_error("instagram", "reels_transcode", tail)
+            return video_path, None, f"Failed to encode Instagram Reels-compliant MP4: {tail}"
+        return tmp_out, tmp_dir, None
+    except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return video_path, None, f"Instagram Reels transcode error: {exc}"
+
+
+def verify_public_media_url(media_url: str, timeout: int = 12) -> Tuple[bool, str]:
+    """Verify a public Instagram media URL is reachable and serves video/mp4 Content-Type."""
+    url = str(media_url or "").strip()
+    if not url.lower().startswith("https://"):
+        return False, "Instagram media_url must be a public HTTPS URL."
+    for method, extra_headers in (("HEAD", {}), ("GET", {"Range": "bytes=0-0"})):
+        try:
+            req = urllib.request.Request(url, method=method, headers={"User-Agent": "ClipifyAI/7.0", **extra_headers})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = int(getattr(resp, "status", 200))
+                ctype = str(resp.headers.get("Content-Type") or "").lower()
+                if status not in (200, 206):
+                    return False, f"Media URL returned HTTP {status}."
+                if "video/mp4" not in ctype:
+                    return False, f"Media URL Content-Type must be video/mp4 (got '{ctype or 'missing'}')."
+                return True, ""
+        except urllib.error.HTTPError as exc:
+            if method == "HEAD" and exc.code in (403, 405):
+                continue
+            return False, f"Media URL check failed (HTTP {exc.code}): {exc.reason}"
+        except Exception as exc:
+            if method == "HEAD":
+                continue
+            return False, f"Media URL unreachable: {exc}"
+    return False, "Media URL verification failed."
+
+
 def publish_instagram_reel(
     video_path: str,
     caption: str = "",
     share_to_feed: bool = True,
     on_progress: Optional[Any] = None,
+    media_url: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Publish a Short as an Instagram Reel using Meta Graph API v21.0 Resumable Upload."""
+    """Publish a Short as an Instagram Reel using Meta Graph API v21.0 with strict Reels encoding and polling."""
     v_path, err, _ = _validate_video_file(video_path)
     if err or v_path is None:
         return {"ok": False, "platform": "instagram", "error": err}
 
     creds = load_credentials().get("instagram", {})
-    token = creds.get("access_token") or os.getenv("INSTAGRAM_ACCESS_TOKEN", "")
-    ig_user_id = creds.get("instagram_account_id") or os.getenv("INSTAGRAM_ACCOUNT_ID", "")
+    token = (creds.get("access_token") or os.getenv("INSTAGRAM_ACCESS_TOKEN", "")).strip()
+    ig_user_id = (creds.get("instagram_account_id") or os.getenv("INSTAGRAM_ACCOUNT_ID", "")).strip()
 
     if not token or not ig_user_id:
         return {
@@ -852,61 +1151,129 @@ def publish_instagram_reel(
             "error": "Instagram Professional account not connected. Connect Meta OAuth or configure Instagram Access Token & Business Account ID.",
         }
 
-    file_size = v_path.stat().st_size
+    tmp_dir: Optional[Path] = None
+    upload_path = v_path
     try:
-        # Step 1: Create Resumable Reels container
-        if on_progress:
-            on_progress(15, "Creating Instagram Reels upload container...")
         create_url = f"https://graph.facebook.com/v21.0/{urllib.parse.quote(ig_user_id)}/media"
-        payload = urllib.parse.urlencode({
-            "media_type": "REELS",
-            "upload_type": "resumable",
-            "caption": (caption or "")[:2200],
-            "share_to_feed": "true" if share_to_feed else "false",
-            "access_token": token,
-        }).encode("utf-8")
-        req1 = urllib.request.Request(create_url, data=payload, method="POST")
-        with urllib.request.urlopen(req1, timeout=30) as r1:
-            c_data = json.loads(r1.read().decode("utf-8"))
-        container_id = c_data.get("id")
-        upload_uri = c_data.get("uri") or f"https://rupload.facebook.com/ig-api-upload/v21.0/{container_id}"
-        if not container_id:
-            return {"ok": False, "platform": "instagram", "error": f"Instagram failed to create container: {c_data}"}
 
-        # Step 2: Upload video binary to rupload
+        if media_url:
+            if on_progress:
+                on_progress(12, "Verifying public Instagram media URL & Content-Type...")
+            ok_url, url_err = verify_public_media_url(media_url)
+            if not ok_url:
+                _log_api_error("instagram", "media_url_check", url_err)
+                return {"ok": False, "platform": "instagram", "error": url_err}
+            if on_progress:
+                on_progress(25, "Creating Instagram Reels container from public URL...")
+            payload = urllib.parse.urlencode({
+                "media_type": "REELS",
+                "video_url": media_url.strip(),
+                "caption": (caption or "")[:2200],
+                "share_to_feed": "true" if share_to_feed else "false",
+                "access_token": token,
+            }).encode("utf-8")
+            req1 = urllib.request.Request(create_url, data=payload, method="POST")
+            with urllib.request.urlopen(req1, timeout=30) as r1:
+                c_data = json.loads(r1.read().decode("utf-8"))
+            container_id = c_data.get("id")
+            if not container_id:
+                _log_api_error("instagram", "create_container_url", json.dumps(c_data)[:400])
+                return {"ok": False, "platform": "instagram", "error": f"Instagram failed to create container: {c_data}"}
+        else:
+            upload_path, tmp_dir, enc_err = ensure_instagram_reels_compliant(v_path, on_progress=on_progress)
+            if enc_err:
+                return {"ok": False, "platform": "instagram", "error": enc_err}
+            file_size = upload_path.stat().st_size
+
+            # Step 1: Create Resumable Reels container
+            if on_progress:
+                on_progress(20, "Creating Instagram Reels upload container...")
+            payload = urllib.parse.urlencode({
+                "media_type": "REELS",
+                "upload_type": "resumable",
+                "caption": (caption or "")[:2200],
+                "share_to_feed": "true" if share_to_feed else "false",
+                "access_token": token,
+            }).encode("utf-8")
+            req1 = urllib.request.Request(create_url, data=payload, method="POST")
+            with urllib.request.urlopen(req1, timeout=30) as r1:
+                c_data = json.loads(r1.read().decode("utf-8"))
+            container_id = c_data.get("id")
+            upload_uri = c_data.get("uri") or f"https://rupload.facebook.com/ig-api-upload/v21.0/{container_id}"
+            if not container_id:
+                _log_api_error("instagram", "create_container", json.dumps(c_data)[:400])
+                return {"ok": False, "platform": "instagram", "error": f"Instagram failed to create container: {c_data}"}
+
+            # Step 2: Upload compliant video binary to rupload
+            if on_progress:
+                on_progress(50, "Uploading Reels-compliant MP4 to Meta rupload...")
+            with open(upload_path, "rb") as f:
+                video_bytes = f.read()
+            req2 = urllib.request.Request(
+                upload_uri,
+                data=video_bytes,
+                headers={
+                    "Authorization": f"OAuth {token}",
+                    "offset": "0",
+                    "file_size": str(file_size),
+                    "Content-Type": "application/octet-stream",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req2, timeout=600) as r2:
+                up_res = json.loads(r2.read().decode("utf-8"))
+            if not up_res.get("success", True):
+                _log_api_error("instagram", "rupload", json.dumps(up_res)[:400])
+                return {"ok": False, "platform": "instagram", "error": f"Instagram rupload rejected file: {up_res}"}
+
+        # Step 3: Poll container status STRICTLY until FINISHED (never publish prematurely)
         if on_progress:
-            on_progress(50, "Uploading Reel binary to Meta rupload...")
-        with open(v_path, "rb") as f:
-            video_bytes = f.read()
-        req2 = urllib.request.Request(
-            upload_uri,
-            data=video_bytes,
-            headers={
-                "Authorization": f"OAuth {token}",
-                "offset": "0",
-                "file_size": str(file_size),
-                "Content-Type": "application/octet-stream",
-            },
-            method="POST",
+            on_progress(70, "Waiting for Instagram Reel processing to finish...")
+        status_url = (
+            f"https://graph.facebook.com/v21.0/{urllib.parse.quote(container_id)}"
+            f"?fields=status_code,status&access_token={urllib.parse.quote(token)}"
         )
-        with urllib.request.urlopen(req2, timeout=600) as r2:
-            up_res = json.loads(r2.read().decode("utf-8"))
-        if not up_res.get("success", True):
-            return {"ok": False, "platform": "instagram", "error": f"Instagram rupload rejected file: {up_res}"}
+        finished = False
+        last_status: Dict[str, Any] = {}
+        transient_errs = 0
+        for attempt in range(40):
+            try:
+                with urllib.request.urlopen(status_url, timeout=20) as sr:
+                    st = json.loads(sr.read().decode("utf-8"))
+                transient_errs = 0
+                last_status = st
+                sc = str(st.get("status_code") or "").upper()
+                if sc == "FINISHED":
+                    finished = True
+                    break
+                if sc in ("ERROR", "EXPIRED"):
+                    _log_api_error("instagram", f"container_{sc}", json.dumps(st)[:500])
+                    return {
+                        "ok": False,
+                        "platform": "instagram",
+                        "container_id": container_id,
+                        "error": f"Instagram couldn't process the media file ({sc}): {st.get('status') or st}",
+                    }
+            except urllib.error.HTTPError as poll_exc:
+                transient_errs += 1
+                detail = _parse_http_error(poll_exc)
+                _log_api_error("instagram", f"poll HTTP {poll_exc.code}", detail)
+                if poll_exc.code in (400, 401, 403) or transient_errs >= 4:
+                    return {"ok": False, "platform": "instagram", "error": f"Instagram status poll failed ({poll_exc.code}): {detail}"}
+            except Exception as poll_exc:
+                transient_errs += 1
+                if transient_errs >= 4:
+                    return {"ok": False, "platform": "instagram", "error": f"Instagram status poll failed: {poll_exc}"}
+            time.sleep(min(5.0, 2.0 + attempt * 0.15))
 
-        # Step 3: Poll container status until FINISHED
-        if on_progress:
-            on_progress(75, "Waiting for Instagram Reel processing...")
-        status_url = f"https://graph.facebook.com/v21.0/{urllib.parse.quote(container_id)}?fields=status_code,status&access_token={urllib.parse.quote(token)}"
-        for _ in range(24):
-            with urllib.request.urlopen(status_url, timeout=15) as sr:
-                st = json.loads(sr.read().decode("utf-8"))
-            sc = str(st.get("status_code") or "").upper()
-            if sc == "FINISHED":
-                break
-            if sc in ("ERROR", "EXPIRED"):
-                return {"ok": False, "platform": "instagram", "error": f"Instagram container processing failed: {st}"}
-            time.sleep(2.5)
+        if not finished:
+            _log_api_error("instagram", "poll_timeout", json.dumps(last_status)[:400])
+            return {
+                "ok": False,
+                "platform": "instagram",
+                "container_id": container_id,
+                "error": f"Instagram container did not reach FINISHED before timeout (last status: {last_status.get('status_code') or 'UNKNOWN'}).",
+            }
 
         # Step 4: Publish container
         if on_progress:
@@ -921,6 +1288,7 @@ def publish_instagram_reel(
             pub_res = json.loads(r4.read().decode("utf-8"))
         media_id = pub_res.get("id", "")
         if not media_id:
+            _log_api_error("instagram", "media_publish", json.dumps(pub_res)[:400])
             return {"ok": False, "platform": "instagram", "error": f"Instagram publish failed: {pub_res}"}
 
         permalink = ""
@@ -937,43 +1305,231 @@ def publish_instagram_reel(
             "ok": True,
             "platform": "instagram",
             "media_id": media_id,
+            "container_id": container_id,
             "url": permalink,
             "permalink": permalink,
             "status": "published",
         }
     except urllib.error.HTTPError as exc:
-        return {"ok": False, "platform": "instagram", "error": f"Instagram Graph API error ({exc.code}): {_parse_http_error(exc)}"}
+        detail = _parse_http_error(exc)
+        _log_api_error("instagram", f"HTTP {exc.code}", detail)
+        return {"ok": False, "platform": "instagram", "error": f"Instagram Graph API error ({exc.code}): {detail}"}
     except Exception as exc:
+        _log_api_error("instagram", "exception", str(exc))
         return {"ok": False, "platform": "instagram", "error": f"Instagram Reels publish error: {exc}"}
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def publish_tiktok_video(video_path: str, title: str = "", privacy_level: str = "PUBLIC_TO_EVERYONE") -> Dict[str, Any]:
-    """Publish a Short to TikTok via TikTok Content Posting API."""
-    v_path = Path(video_path)
-    if not v_path.is_file():
-        return {"ok": False, "error": f"Video file not found: {video_path}"}
+def _compute_tiktok_chunks(file_size: int) -> Tuple[int, int]:
+    """Return (chunk_size, total_chunk_count) complying with TikTok Content Posting API v2."""
+    min_chunk = 5 * 1024 * 1024      # 5 MB
+    default_chunk = 10 * 1024 * 1024 # 10 MB
+    max_single = 64 * 1024 * 1024    # 64 MB
+    if file_size <= max_single:
+        return file_size, 1
+    chunk_size = default_chunk
+    total_chunks = file_size // chunk_size
+    if total_chunks < 1:
+        return file_size, 1
+    # Last chunk absorbs remainder (up to 128 MB per TikTok API spec)
+    remainder = file_size - (total_chunks * chunk_size)
+    if remainder > 0 and remainder < min_chunk:
+        return chunk_size, total_chunks
+    return chunk_size, max(1, (file_size + chunk_size - 1) // chunk_size)
 
-    creds = load_credentials().get("tiktok", {})
-    token = creds.get("access_token")
 
-    if not token:
+def publish_tiktok_video(
+    video_path: str,
+    title: str = "",
+    privacy_level: str = "PUBLIC_TO_EVERYONE",
+    on_progress: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Publish a Short to TikTok via Content Posting API v2 (token refresh, chunked upload, status polling)."""
+    v_path, err, _ = _validate_video_file(video_path)
+    if err or v_path is None:
+        return {"ok": False, "platform": "tiktok", "status": "failed", "error": err}
+
+    ref = refresh_tiktok_token(force=False)
+    if not ref.get("ok"):
         return {
-            "ok": True,
-            "status": "manual_action_ready",
+            "ok": False,
             "platform": "tiktok",
-            "video_path": str(v_path.resolve()),
-            "title": title,
-            "privacy_level": privacy_level,
+            "status": "failed",
+            "needs_auth": True,
             "tiktok_upload_url": "https://www.tiktok.com/upload?lang=en",
-            "message": "TikTok API token not configured. Video package prepped for TikTok upload."
+            "error": ref.get("error") or "TikTok account not connected. Connect TikTok OAuth in Connected Accounts first.",
         }
+    token = ref["access_token"]
+    file_size = v_path.stat().st_size
+    chunk_size, total_chunks = _compute_tiktok_chunks(file_size)
 
-    return {
-        "ok": True,
-        "platform": "tiktok",
-        "video_path": str(v_path.resolve()),
-        "status": "ready_for_dispatch"
-    }
+    for attempt in range(2):
+        try:
+            # Optional creator_info query to validate allowed privacy levels
+            selected_privacy = privacy_level or "PUBLIC_TO_EVERYONE"
+            try:
+                ci_req = urllib.request.Request(
+                    "https://open.tiktokapis.com/v2/post/publish/creator_info/query/",
+                    data=b"{}",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "application/json; charset=UTF-8",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(ci_req, timeout=15) as cir:
+                    ci_data = json.loads(cir.read().decode("utf-8"))
+                options = ((ci_data.get("data") or {}).get("privacy_level_options")) or []
+                if options and selected_privacy not in options:
+                    selected_privacy = options[0]
+            except urllib.error.HTTPError as ci_exc:
+                _log_api_error("tiktok", f"creator_info HTTP {ci_exc.code}", _parse_http_error(ci_exc))
+            except Exception as ci_exc:
+                _log_api_error("tiktok", "creator_info", str(ci_exc))
+
+            # Step 1: Initialize Direct Post video upload
+            if on_progress:
+                on_progress(15, "Initializing TikTok Content Posting API upload...")
+            init_payload = {
+                "post_info": {
+                    "title": (title or v_path.stem)[:2200],
+                    "privacy_level": selected_privacy,
+                    "disable_duet": False,
+                    "disable_comment": False,
+                    "disable_stitch": False,
+                },
+                "source_info": {
+                    "source": "FILE_UPLOAD",
+                    "video_size": file_size,
+                    "chunk_size": chunk_size,
+                    "total_chunk_count": total_chunks,
+                },
+            }
+            init_req = urllib.request.Request(
+                "https://open.tiktokapis.com/v2/post/publish/video/init/",
+                data=json.dumps(init_payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(init_req, timeout=30) as ir:
+                init_res = json.loads(ir.read().decode("utf-8"))
+
+            err_obj = init_res.get("error") or {}
+            if err_obj.get("code") and str(err_obj.get("code")).lower() != "ok":
+                detail = f"code={err_obj.get('code')} | {err_obj.get('message', '')} | log_id={err_obj.get('log_id', '')}"
+                _log_api_error("tiktok", "video_init", detail)
+                return {"ok": False, "platform": "tiktok", "status": "failed", "error": f"TikTok init error: {detail}"}
+
+            init_data = init_res.get("data") or {}
+            publish_id = str(init_data.get("publish_id") or "").strip()
+            upload_url = str(init_data.get("upload_url") or "").strip()
+            if not publish_id or not upload_url:
+                detail = json.dumps(init_res)[:500]
+                _log_api_error("tiktok", "video_init_missing_fields", detail)
+                return {"ok": False, "platform": "tiktok", "status": "failed", "error": f"TikTok init missing publish_id/upload_url: {detail}"}
+
+            # Step 2: Upload video chunk(s) with Content-Range
+            with open(v_path, "rb") as f:
+                for idx in range(total_chunks):
+                    start = idx * chunk_size
+                    if idx == total_chunks - 1:
+                        data = f.read()
+                    else:
+                        data = f.read(chunk_size)
+                    end = start + len(data) - 1
+                    pct = 20 + int(((idx + 1) / max(1, total_chunks)) * 45)
+                    if on_progress:
+                        on_progress(pct, f"Uploading TikTok chunk {idx + 1}/{total_chunks}...")
+                    put_req = urllib.request.Request(
+                        upload_url,
+                        data=data,
+                        headers={
+                            "Content-Type": "video/mp4",
+                            "Content-Length": str(len(data)),
+                            "Content-Range": f"bytes {start}-{end}/{file_size}",
+                        },
+                        method="PUT",
+                    )
+                    with urllib.request.urlopen(put_req, timeout=300) as pr:
+                        code = int(getattr(pr, "status", 200))
+                        if code not in (200, 201, 204, 206):
+                            body = pr.read().decode("utf-8", errors="replace")[:400]
+                            _log_api_error("tiktok", f"chunk_{idx+1}_status_{code}", body)
+                            return {"ok": False, "platform": "tiktok", "status": "failed", "error": f"TikTok chunk upload failed ({code}): {body}"}
+
+            # Step 3: Poll publish status until PUBLISH_COMPLETE / SEND_TO_USER_INBOX / FAILED
+            if on_progress:
+                on_progress(75, "Polling TikTok publish status...")
+            status_url = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
+            last_status = "PROCESSING_UPLOAD"
+            last_payload: Dict[str, Any] = {}
+            for poll_i in range(30):
+                st_req = urllib.request.Request(
+                    status_url,
+                    data=json.dumps({"publish_id": publish_id}).encode("utf-8"),
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "application/json; charset=UTF-8",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(st_req, timeout=20) as sr:
+                    st_res = json.loads(sr.read().decode("utf-8"))
+                last_payload = st_res
+                st_err = st_res.get("error") or {}
+                if st_err.get("code") and str(st_err.get("code")).lower() != "ok":
+                    detail = f"code={st_err.get('code')} | {st_err.get('message', '')} | log_id={st_err.get('log_id', '')}"
+                    _log_api_error("tiktok", "status_fetch", detail)
+                    return {"ok": False, "platform": "tiktok", "status": "failed", "publish_id": publish_id, "error": f"TikTok status error: {detail}"}
+                st_data = st_res.get("data") or {}
+                last_status = str(st_data.get("status") or "").upper()
+                if last_status in ("PUBLISH_COMPLETE", "SEND_TO_USER_INBOX"):
+                    pub_ids = st_data.get("publicaly_available_post_id") or st_data.get("publicly_available_post_id") or []
+                    post_id = str(pub_ids[0]) if pub_ids else ""
+                    if on_progress:
+                        on_progress(100, f"TikTok publish completed ({last_status}).")
+                    return {
+                        "ok": True,
+                        "platform": "tiktok",
+                        "status": "published",
+                        "publish_state": last_status,
+                        "publish_id": publish_id,
+                        "post_id": post_id,
+                        "url": f"https://www.tiktok.com/@me/video/{post_id}" if post_id else "",
+                    }
+                if last_status == "FAILED":
+                    reason = st_data.get("fail_reason") or json.dumps(st_data)[:400]
+                    _log_api_error("tiktok", "publish_failed", str(reason))
+                    return {"ok": False, "platform": "tiktok", "status": "failed", "publish_id": publish_id, "error": f"TikTok publish failed: {reason}"}
+                time.sleep(min(5.0, 2.0 + poll_i * 0.15))
+
+            _log_api_error("tiktok", "poll_timeout", json.dumps(last_payload)[:400])
+            return {
+                "ok": False,
+                "platform": "tiktok",
+                "status": "pending",
+                "publish_id": publish_id,
+                "error": f"TikTok processing still '{last_status}' after polling timeout (publish_id={publish_id}).",
+            }
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401 and attempt == 0:
+                ref2 = refresh_tiktok_token(force=True)
+                if ref2.get("ok"):
+                    token = ref2["access_token"]
+                    continue
+            detail = _parse_http_error(exc)
+            _log_api_error("tiktok", f"HTTP {exc.code}", detail)
+            return {"ok": False, "platform": "tiktok", "status": "failed", "error": f"TikTok API error ({exc.code}): {detail}"}
+        except Exception as exc:
+            _log_api_error("tiktok", "exception", str(exc))
+            return {"ok": False, "platform": "tiktok", "status": "failed", "error": f"TikTok upload error: {exc}"}
+
+    return {"ok": False, "platform": "tiktok", "status": "failed", "error": "TikTok upload failed after token refresh."}
 
 
 def export_social_package(video_path: str, metadata_path: Optional[str] = None,

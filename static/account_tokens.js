@@ -19,12 +19,17 @@
   const API_BASE = 'https://db.projectclipzy.workers.dev';
   const SESSION_KEY = 'clipify_supabase_session_v1';
   const JWT_KEY = 'clipify_cf_jwt_v1';
+  const PROMO_STORAGE_KEY = 'clipify_redeemed_promos_v1';
+  const PROMO_CODES = {
+    'CLIPIFYPR-101100': 3,
+  };
   const isApp = !!document.getElementById('navUpdateLink') || !!window.isAndroidApp || !!document.querySelector('link[href^="static/"]');
   const TOKEN_IMG = isApp ? 'static/token.jpg' : 'assets/token.jpg';
 
   let activeSession = null;
   let pendingGateCallback = null;
   let adBusy = false;
+  let adResultCallback = null;
   let fallbackAdTimer = null;
 
   function esc(s) {
@@ -42,7 +47,64 @@
   function fmtTokens(n) {
     const v = Number(n || 0);
     if (!Number.isFinite(v)) return '0';
-    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+    const rounded = Math.round(v * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0+$/, '');
+  }
+
+  function getPromoUserKey() {
+    loadSessionFromStorage();
+    const uid = activeSession?.user_id || activeSession?.id || activeSession?.username || '';
+    return String(uid).trim().toLowerCase() || '__guest__';
+  }
+
+  function getRedeemedPromos(userKey) {
+    try {
+      const map = JSON.parse(localStorage.getItem(PROMO_STORAGE_KEY) || '{}');
+      const list = map && typeof map === 'object' ? map[userKey] : [];
+      return Array.isArray(list) ? list.map((x) => String(x).toUpperCase()) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function markPromoRedeemed(userKey, code) {
+    try {
+      const map = JSON.parse(localStorage.getItem(PROMO_STORAGE_KEY) || '{}');
+      const next = map && typeof map === 'object' ? map : {};
+      const list = new Set(Array.isArray(next[userKey]) ? next[userKey] : []);
+      list.add(String(code).toUpperCase());
+      next[userKey] = Array.from(list);
+      localStorage.setItem(PROMO_STORAGE_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
+  async function redeemPromoCode(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) return { ok: false, error: 'Please enter a promo code.' };
+    if (!getJwt()) {
+      return { ok: false, needsAuth: true, error: 'Sign in first to redeem a promo code.' };
+    }
+    const bonus = PROMO_CODES[code];
+    if (!bonus) {
+      return { ok: false, invalid: true, error: 'Invalid promo code.' };
+    }
+    const userKey = getPromoUserKey();
+    const already = getRedeemedPromos(userKey);
+    if (already.includes(code)) {
+      return { ok: false, alreadyRedeemed: true, error: 'Promo code already redeemed.' };
+    }
+    const res = await rewardTokens(bonus);
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Could not credit promo tokens.' };
+    }
+    markPromoRedeemed(userKey, code);
+    return {
+      ok: true,
+      code,
+      amount: bonus,
+      tokens: res.tokens,
+      message: `+${bonus} tokens added!`,
+    };
   }
 
   function getJwt() {
@@ -237,9 +299,13 @@
 
   window.onAdMobRewardResult = async function (purpose, rewarded, errorMsg) {
     setAdButtonsBusy(false);
+    const cbExternal = adResultCallback;
+    adResultCallback = null;
     if (purpose === 'token') {
       if (!rewarded) {
-        setAccountAdStatus(errorMsg || 'Ad not completed. Watch the full ad to earn +1 token.', '#f87171');
+        const msg = errorMsg || 'Ad not completed. Watch the full ad to earn +1 token.';
+        setAccountAdStatus(msg, '#f87171');
+        if (typeof cbExternal === 'function') cbExternal({ ok: false, error: msg });
         return;
       }
       setAccountAdStatus('Ad completed! Crediting +1 token…', '#a1a1aa');
@@ -249,6 +315,7 @@
       } else {
         setAccountAdStatus(res.error || 'Could not credit token reward.', '#f87171');
       }
+      if (typeof cbExternal === 'function') cbExternal(res);
       return;
     }
 
@@ -285,22 +352,26 @@
     }, 1000);
   }
 
-  function triggerWatchAdForToken() {
+  function triggerWatchAdForToken(onComplete) {
     if (adBusy) return;
     if (!getJwt()) {
       if (window.ClipifyAuth && typeof window.ClipifyAuth.openAuthModal === 'function') {
         window.ClipifyAuth.openAuthModal({ startup: false, reason: 'Sign in with Google or Discord to earn tokens.' });
       }
+      if (typeof onComplete === 'function') onComplete({ ok: false, error: 'Sign in required.' });
       return;
     }
+    adResultCallback = typeof onComplete === 'function' ? onComplete : null;
     if (hasAndroidAdMob()) {
       setAdButtonsBusy(true);
       setAccountAdStatus('Loading Google AdMob rewarded ad…', '#a1a1aa');
       try {
         window.AndroidBridge.showRewardedAd('token');
       } catch (_) {
+        adResultCallback = null;
         setAdButtonsBusy(false);
         setAccountAdStatus('Could not start ad right now.', '#f87171');
+        if (typeof onComplete === 'function') onComplete({ ok: false, error: 'Could not start ad right now.' });
       }
       return;
     }
@@ -397,6 +468,14 @@
           <div style="font-size:0.78rem;color:#a1a1aa;line-height:1.4;">Complete 1 short rewarded ad to earn <b style="color:#fff;">+1 Token</b>. Spend 1 token to generate instantly without waiting for an ad.</div>
           <div id="catAdStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
         </div>
+        <div class="cat-card">
+          <div style="font-size:0.72rem;color:#a1a1aa;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;">Promo Code</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="catPromoInput" placeholder="Enter promo code…" autocomplete="off" spellcheck="false" style="flex:1;height:40px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:0 12px;color:#fafafa;font-size:0.86rem;letter-spacing:0.04em;outline:none;">
+            <button type="button" class="cat-btn cat-btn-primary" id="catRedeemBtn" style="white-space:nowrap;">Redeem</button>
+          </div>
+          <div id="catPromoStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
+        </div>
         <div id="catRefreshMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:14px;"></div>
         <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:6px;border-top:1px solid #262626;">
           <button type="button" class="cat-btn" id="catLogoutBtn">Sign Out</button>
@@ -425,7 +504,38 @@
 
     $('catCloseBtn').addEventListener('click', () => wrap.classList.remove('open'));
     wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.classList.remove('open'); });
-    $('catWatchAdBtn').addEventListener('click', triggerWatchAdForToken);
+    $('catWatchAdBtn').addEventListener('click', () => triggerWatchAdForToken());
+
+    async function handlePromoSubmit() {
+      const inp = $('catPromoInput');
+      const btn = $('catRedeemBtn');
+      const statusEl = $('catPromoStatus');
+      const code = (inp?.value || '').trim();
+      if (!btn || !statusEl) return;
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+      statusEl.style.color = '#a1a1aa';
+      statusEl.textContent = '';
+      const res = await redeemPromoCode(code);
+      btn.disabled = false;
+      btn.textContent = 'Redeem';
+      if (res.ok) {
+        statusEl.style.color = '#4ade80';
+        statusEl.textContent = res.message || `+${res.amount} tokens added!`;
+        if (inp) inp.value = '';
+        refreshUI();
+      } else {
+        statusEl.style.color = '#f87171';
+        statusEl.textContent = res.error || 'Invalid promo code.';
+      }
+    }
+    $('catRedeemBtn')?.addEventListener('click', handlePromoSubmit);
+    $('catPromoInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handlePromoSubmit();
+      }
+    });
     $('catRefreshBtn').addEventListener('click', async () => {
       const msg = $('catRefreshMsg');
       if (msg) { msg.style.color = '#a1a1aa'; msg.textContent = 'Syncing balance…'; }
@@ -606,6 +716,8 @@
     fetchTokenBalance,
     rewardTokens,
     spendTokens,
+    redeemPromoCode,
+    watchAdForToken: triggerWatchAdForToken,
   };
   window.ClipifyGetAccountSession = function () {
     loadSessionFromStorage();

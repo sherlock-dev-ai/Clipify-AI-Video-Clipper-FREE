@@ -8488,13 +8488,27 @@ def updater_check():
                     local_v_data = {}
                 local_patch_id = str(local_v_data.get("patch_id") or "")
                 local_asset_updated_at = str(local_v_data.get("asset_updated_at") or "")
-                if (
-                    late_t == curr_t
-                    and remote_patch_id
-                    and local_patch_id
-                    and not local_patch_id.startswith("700000")
-                    and (remote_patch_id != local_patch_id or (remote_asset_updated_at and local_asset_updated_at and remote_asset_updated_at > local_asset_updated_at))
-                ):
+                def _iso_to_ts(s: str) -> float:
+                    if not s:
+                        return 0.0
+                    try:
+                        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+                    except Exception:
+                        return 0.0
+                same_tag_patch_newer = False
+                if late_t == curr_t and remote_patch_id:
+                    if not local_patch_id:
+                        same_tag_patch_newer = True
+                    elif local_patch_id.startswith("patch_"):
+                        rem_ts = _iso_to_ts(remote_asset_updated_at)
+                        loc_ts = _iso_to_ts(local_asset_updated_at)
+                        if rem_ts > 0 and (loc_ts == 0 or (rem_ts - loc_ts) > 3600):
+                            same_tag_patch_newer = True
+                    elif remote_patch_id != local_patch_id:
+                        same_tag_patch_newer = True
+                    elif remote_asset_updated_at and (not local_asset_updated_at or _iso_to_ts(remote_asset_updated_at) > _iso_to_ts(local_asset_updated_at)):
+                        same_tag_patch_newer = True
+                if same_tag_patch_newer:
                     result["update_available"] = True
                     result["patch_available"] = True
                     result["latest_patch_id"] = remote_patch_id
@@ -8755,8 +8769,11 @@ def updater_apply():
                 tf_path.unlink(missing_ok=True)
                 raise RuntimeError("Update archive is missing app.py or version.json; aborting to protect installation.")
             try:
+                def _uv_tuple(vs: str) -> tuple[int, ...]:
+                    ns = [int(x) for x in re.findall(r"\d+", str(vs or ""))[:4]]
+                    return tuple(ns + [0] * (3 - len(ns))) if ns else (0, 0, 0)
                 zver = json.loads(zchk.read("version.json").decode("utf-8-sig", errors="replace")).get("version", "")
-                if zver and APP_VERSION.startswith("v6.") and not str(zver).startswith("v6."):
+                if zver and _uv_tuple(zver) < _uv_tuple(APP_VERSION):
                     tf_path.unlink(missing_ok=True)
                     raise RuntimeError(f"Refusing downgrade from {APP_VERSION} to legacy {zver}.")
             except RuntimeError:
@@ -10140,7 +10157,7 @@ def autoclip_config():
     payload = request.get_json(silent=True) or {}
     if isinstance(payload.get("config"), dict):
         autoclip_storage.save_config(payload["config"])
-    elif any(k in payload for k in ("enabled", "mode", "categories", "custom_search", "language", "region", "min_views", "clips_per_video", "max_clips_per_session", "max_videos_per_session", "split_screen", "split_screen_layout", "review_before_publish", "publish_youtube", "publish_instagram", "publish_twitch", "publish_tiktok", "discover_youtube", "discover_twitch", "privacy")):
+    elif any(k in payload for k in ("enabled", "mode", "categories", "custom_categories", "custom_search", "language", "region", "min_views", "clips_per_video", "max_clips_per_session", "max_videos_per_session", "split_screen", "split_screen_layout", "review_before_publish", "publish_youtube", "publish_instagram", "publish_twitch", "publish_tiktok", "discover_youtube", "discover_twitch", "privacy")):
         autoclip_storage.save_config(payload)
     if isinstance(payload.get("schedule"), dict):
         autoclip_storage.save_schedule(payload["schedule"])
@@ -10182,11 +10199,26 @@ def autoclip_get_watermark_file():
 @_beta_guard
 def autoclip_start():
     payload = request.get_json(silent=True) or {}
-    autoclip_storage.save_config({"enabled": True})
     cats = payload.get("categories") if isinstance(payload.get("categories"), list) else None
     res = autoclip_engine.start_manual_run(categories_override=cats)
+    if res.get("ok"):
+        autoclip_storage.save_config({"enabled": True})
     status_code = 200 if res.get("ok") else 409
     return jsonify(res), status_code
+
+
+@app.post("/api/autoclip/runtime/extend")
+@_beta_guard
+def autoclip_runtime_extend():
+    payload = request.get_json(silent=True) or {}
+    try:
+        minutes = int(payload.get("minutes") or 0)
+    except Exception:
+        minutes = 0
+    if minutes < 1 or minutes > 10080:
+        return jsonify({"ok": False, "error": "Minutes must be between 1 and 10080."}), 400
+    res = autoclip_engine.extend_runtime(minutes)
+    return jsonify({**res, "state": autoclip_engine.get_state()})
 
 
 @app.post("/api/autoclip/pause")

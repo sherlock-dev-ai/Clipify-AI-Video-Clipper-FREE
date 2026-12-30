@@ -1,71 +1,95 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798608151,
-  "file_count": 121,
+  "generated_at": 1798615784,
+  "file_count": 93,
   "files": {
-    "app.py": {
-      "sha256": "d263236290d1f5fceeca759ef184dfd3ca663550ba43640779636b86abff9a78",
-      "size": 569716
-    },
-    "main.py": {
-      "sha256": "d7af663b62c7c7a054ef2346efee31bf2fd2a42d58c54442b32bfc89c1ad89bd",
-      "size": 416966
-    },
-    "stories_service.py": {
-      "sha256": "a0e6713ab411c69c0d16bc1dfcbe982d391e6809b1cf15903b32ee9b192a29aa",
-      "size": 88518
-    },
-    "story_visuals.py": {
-      "sha256": "c2867a7c2d4a121c2e96a16683ee0f0e5b8e3716d090f314611554be625cd31c",
-      "size": 34213
-    },
-    "sludge_service.py": {
-      "sha256": "beca07830f0b6b373859db04ae8a07ae33986b39893703af0802e77e096495f8",
-      "size": 40616
-    },
     "ai_video_service.py": {
       "sha256": "2a9fcf07e80b75ae6fb6db536ad6e1af946752cd96ba1d59a6baba3ac8001bf3",
       "size": 68951
+    },
+    "app.py": {
+      "sha256": "f81c3b5956cab16f95dee076a95e10a60f606b51c4040183ba732b3860ac21cd",
+      "size": 571293
+    },
+    "auto_clipping/__init__.py": {
+      "sha256": "74cfc8c847aae19fc36eb0aded29642a26405f9ad9813ab61a1ad8b19aa1cd95",
+      "size": 455
+    },
+    "auto_clipping/beta_auth.py": {
+      "sha256": "25eb73102888eb97be86aaa375e89a6058d989a7be4d1cf3518f0c696038d3f6",
+      "size": 5387
+    },
+    "auto_clipping/console.py": {
+      "sha256": "03fa471d8466618f3907685fa11d28c6fc94209adea3ee50e1779c63f3f0dd85",
+      "size": 4594
+    },
+    "auto_clipping/engine.py": {
+      "sha256": "4153ae88a31901859ba2440f992a9affbeacdea4705a6d2b6057b0da06df916c",
+      "size": 48778
+    },
+    "auto_clipping/storage.py": {
+      "sha256": "141ad450f7e8f79fa1dbb62ded6e558d720b502c7447de26ea766a7679d91737",
+      "size": 19418
+    },
+    "clipify/platform/__init__.py": {
+      "sha256": "0b03a3081f936c4f9e26f48f272488c3e4357432de89c581b6acda0d7b39ad22",
+      "size": 501
+    },
+    "clipify/platform/binary_locator.py": {
+      "sha256": "73ee51316ef0ae079beee687ab8ebefbe712aa7144a03238c4e61145b81031fd",
+      "size": 6172
+    },
+    "clipify/platform/gpu_manager.py": {
+      "sha256": "326b4f5ca60182b40f89384abf456756ade77caf2d8057b56496897d315eb74b",
+      "size": 15124
+    },
+    "clipify/platform/hardware.py": {
+      "sha256": "ff9eecc565452293dff2e99e0cb6da03e52ffcefce3458806d7cd88c13c568fc",
+      "size": 6156
+    },
+    "clipify/platform/ollama_adapter.py": {
+      "sha256": "e6f660787b1d0be64c762f5000cb464a106a27a571dfc9506377517a2a500df3",
+      "size": 2592
+    },
+    "clipify/platform/paths.py": {
+      "sha256": "f092ddf2370d70ac61959631369eff7b05d62064ebe3bed870191c0858030a91",
+      "size": 3603
+    },
+    "clipify/project/project_format.py": {
+      "sha256": "a552794846e00f73cf2cee373fc8960ec8e30be250035c62b9c04d74c4414f6e",
+      "size": 4301
+    },
+    "clippedai_runtime.py": {
+      "sha256": "03f948c018a189a2d04bd62f9670a8e545d355b5cba804984849488af0d20629",
+      "size": 12251
+    },
+    "global_chat_service.py": {
+      "sha256": "885c8d9317c60dc4b4b0104cda12179baa69be74e1917188991936eb0adf265a",
+      "size": 42741
     },
     "highlight_engine.py": {
       "sha256": "1a0fb8c6b13fab454760081463091365adec86b3076b66344fb669fcf83c9708",
       "size": 22808
     },
-    "v7_service.py": {
-      "sha256": "64477235c8e1f09adb3e69b7bb3511f6c8f57389b6748a08f1d042f2048ae5fb",
-      "size": 36896
+    "hindi_transliterator.py": {
+      "sha256": "1f3dc8c6d530622ea337056f9d27568de82c153c0cdcc921fc3826a279603675",
+      "size": 3979
     },
-    "trending_service.py": {
-      "sha256": "b0cdb6ed592c108074cea2bd515bc1293439ba9b9b0bd616da307b447d7d6e78",
-      "size": 18502
+    "main.py": {
+      "sha256": "d7af663b62c7c7a054ef2346efee31bf2fd2a42d58c54442b32bfc89c1ad89bd",
+      "size": 416966
     },
-    "version.json": {
-      "sha256": "5b2564e232f7246340f83370a31848b829806dc6d8ac833728bb62340bb7986a",
-      "size": 133
+    "server_config.py": {
+      "sha256": "dd68914dbedac335890714dbd28538e54cbb4b31ad06b286bc1a72937f39bd89",
+      "size": 848
     },
-    "templates/_sidebar_nav.html": {
-      "sha256": "c1ab9a61b7424cb3e7f345a4cba896b0c67289d9d38544064fbff322dff293f3",
-      "size": 9954
-    },
-    "templates/index.html": {
-      "sha256": "7a4c5fc1a47cdb259c6c0c5e94e996796dc988671bace6252d7df69455d87db3",
-      "size": 307564
-    },
-    "templates/live.html": {
-      "sha256": "9410cd06acebbd685fbfd52addad259bf110df48dc34a97a353120af173198c4",
-      "size": 63407
-    },
-    "templates/narrate.html": {
-      "sha256": "5794b455b239b11735937c9004b2612efd120afdc7d15f53ccd782ba40a95c5b",
-      "size": 32219
-    },
-    "templates/uninstall.html": {
-      "sha256": "985ac45174eaec4f6a4d40896c068515c38f698fc01df5a08e5a0f6c24ac3b43",
-      "size": 13920
+    "sludge_service.py": {
+      "sha256": "beca07830f0b6b373859db04ae8a07ae33986b39893703af0802e77e096495f8",
+      "size": 40616
     },
     "static/account_tokens.js": {
-      "sha256": "4d2c884ecb602e2d92f308178208efd2c62b1f927cd730984f902c446745c972",
-      "size": 27853
+      "sha256": "7551457debe1d4bbe20af5584c9552ae26b4faace02fe09ee266244c83a4c635",
+      "size": 32555
     },
     "static/ai_engine_bar.js": {
       "sha256": "cbe2d44a6168f1baa08eb9ce07fbc1ec6a85cf2b61e916bd4af27eb23d98e87a",
@@ -91,17 +115,13 @@
       "sha256": "5c6ee3c406623b5dd452bba9c1853b4c4ac533801380ac1db570ec81aa4a4ea1",
       "size": 274847
     },
-    "static/author-avatar.png": {
-      "sha256": "c212ca53ce2627e99fed52264ba6533084d63fe918fc1517858fc25afaf826b1",
-      "size": 16205
-    },
     "static/auto_clip.css": {
-      "sha256": "17b02ec8332659784a8459716dd8f931ca2754030f35b457f598e4bc87f50693",
-      "size": 18953
+      "sha256": "6145aed5ad1a653344bad2c045b6b82cfd4d48b83ca9854f860beee833648340",
+      "size": 23224
     },
     "static/auto_clip.js": {
-      "sha256": "a8c86d251cb71ae3332620c5465fa09b51f75862cd2b6cba78c17cf29391edf1",
-      "size": 38643
+      "sha256": "86a14c97e249a77efb814cab22327a810e2ad9dbd5fb323acb32e2b8247494cb",
+      "size": 55392
     },
     "static/beta_matrix.js": {
       "sha256": "72499560b1d3d1f4bc7f8066336c383aad00ca1838d260dbc8948cbc9e429b28",
@@ -127,17 +147,9 @@
       "sha256": "3c08a5d83d9632ac6e03d766b1c80db5fd5f8ca97bf565a9896b0b2b11a199b0",
       "size": 13426
     },
-    "static/clipify-ai-mark.png": {
-      "sha256": "37cae498963ae5c5c90a1c9da551d50d7f69797e96443ab89a180766e1f24dcd",
-      "size": 1142213
-    },
     "static/clippy.js": {
       "sha256": "75533de157161a26e1038ae6235034a2448995d0bffb68e65b8ae6f1345f27de",
       "size": 27610
-    },
-    "static/clipzy-project-logo.png": {
-      "sha256": "8baf96f8fb5ba417475962520350c3498621c948f7b1be6c46aa4ead1f4aea6f",
-      "size": 1126082
     },
     "static/components.css": {
       "sha256": "cfd3404d9672fa1783947150403937a66b7b343e79e7b1fed8da3792d9760c07",
@@ -147,10 +159,6 @@
       "sha256": "cfd3404d9672fa1783947150403937a66b7b343e79e7b1fed8da3792d9760c07",
       "size": 5162
     },
-    "static/design_system/design_system.md": {
-      "sha256": "07856ddf944092579e170f677f310b80032f9460634b7c316edaa78189a0780b",
-      "size": 3453
-    },
     "static/design_system/tokens.css": {
       "sha256": "ded83e01417bbc4fc228ef5b5efcac2584554f610f977bf0a8a9a35e2519b350",
       "size": 3325
@@ -158,18 +166,6 @@
     "static/design_system/tokens.json": {
       "sha256": "fa729323d7135c27b8b450516c353b5e182d5c779145dce4704a188670e2d261",
       "size": 3907
-    },
-    "static/design_system.md": {
-      "sha256": "07856ddf944092579e170f677f310b80032f9460634b7c316edaa78189a0780b",
-      "size": 3453
-    },
-    "static/favicon.ico": {
-      "sha256": "2c14946268e324acb77907be6bbde71ba85d2f0fa275b5353a25e6e6283fe207",
-      "size": 88378
-    },
-    "static/favicon.svg": {
-      "sha256": "14a684dee0e20fb09c9944e7aa780bc9548146b9f2b4f37a718d89f6c2c7ec7c",
-      "size": 312
     },
     "static/forest_game.js": {
       "sha256": "d16413bd59b872072320338b2904e8feaf860f14260ba5273b7d243d39f5f2a6",
@@ -182,10 +178,6 @@
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
       "size": 8492
-    },
-    "static/icon.png": {
-      "sha256": "37cae498963ae5c5c90a1c9da551d50d7f69797e96443ab89a180766e1f24dcd",
-      "size": 1142213
     },
     "static/live.css": {
       "sha256": "fb9af422dbb5f17531183c9c2a5c421b933d51e1a07fa9bcc3763322c6dc1b7a",
@@ -219,125 +211,9 @@
       "sha256": "05b2e6974487903058b06b371ee36f5bd95357dfae7bda3b745bee8d0deaa273",
       "size": 25265
     },
-    "static/narrate_thumbs/gta5_stunts_27.jpg": {
-      "sha256": "ca6d89674f5b35fe3bff97ba044ae807dba1d6f9702aca012c13464318880f28",
-      "size": 14004
-    },
-    "static/narrate_thumbs/mc_blockvista_4k.jpg": {
-      "sha256": "7cb62a7868d20c0f338df34105a20cb5f758b07574555282e6addd4c2a7eebc9",
-      "size": 12109
-    },
-    "static/narrate_thumbs/mc_majeey_2k.jpg": {
-      "sha256": "c4ab2deb804d5a61d0dca6cf20642b7b28ab784e21b0620bb11a4785f23a0de8",
-      "size": 9337
-    },
-    "static/narrate_thumbs/mc_parkour_63.jpg": {
-      "sha256": "196090048c1e87719ba2c173dbae64374ea721b16a669d8a5339ecf9c4987497",
-      "size": 13827
-    },
-    "static/narrate_thumbs/tiktok_parkour_35.jpg": {
-      "sha256": "7cbcae1cb93690d369f533e276bfb2c38e0206f97862fe95bcd586b4e596e457",
-      "size": 16044
-    },
-    "static/narrate_thumbs/vert_parkour_11.jpg": {
-      "sha256": "bc2fe8c953108df60071ecca6066ce1a208b948f164c839df42db77ebd770951",
-      "size": 18182
-    },
-    "static/narrate_thumbs/vidssave_parkour_2k.jpg": {
-      "sha256": "ec000c2ace93363e012ce64619a1417bb3bdbe58c04d801048adfc3fbaf77eea",
-      "size": 12521
-    },
     "static/neko_fluid.js": {
       "sha256": "c6e6ff85b90295c30be47b5f250d38ac6d056a2c0dc7f01f1d5acdce1c0e905b",
       "size": 38580
-    },
-    "static/neko_sprites.png": {
-      "sha256": "a4b9e2dc5c1748ddffb1e39b3f989caddb1baafc1f8c29dcfde1fb4bee97f1a8",
-      "size": 1508
-    },
-    "static/oneko.gif": {
-      "sha256": "f4c5688eb8ee6f22b08ab8df361222307dc6fe2d5bdcfa12582cea694707e66d",
-      "size": 3316
-    },
-    "static/pets/butterfly.png": {
-      "sha256": "d5d79ca8f2fd974ad36fc400a71d1c681d6a9b7f02e5db5dc403a937c69d767d",
-      "size": 6244
-    },
-    "static/pets/deer.png": {
-      "sha256": "b38a05d397bd70d5e4aa468b38e055caa217c78b5f1db6d46e5d95f56350f536",
-      "size": 10963
-    },
-    "static/pets/dog.png": {
-      "sha256": "46c3edc4cd59a30899326d4c3a51d5bbbf76041d928e9400256b2361b0c2956d",
-      "size": 9991
-    },
-    "static/pets/dragon.png": {
-      "sha256": "1aff9dcc020b788a18d8bb69031608619ccae273fc9390cfa52f00eb93162c5c",
-      "size": 10159
-    },
-    "static/pets/eagle.png": {
-      "sha256": "34405a311c73be172954f9cacab0d6251b9e3c4fe2b8e7605f042b763b50ecd6",
-      "size": 7097
-    },
-    "static/pets/fox.png": {
-      "sha256": "9e745225b57772ec43673fdc0e47ddb912f6a4fdd1e3bab92a7b1bc7a90bcc5b",
-      "size": 10682
-    },
-    "static/pets/frog.png": {
-      "sha256": "5c7ce59cee42013761f85c6eff7e35cc0a23c6cc897dcb6fe4707d348746bba7",
-      "size": 31435
-    },
-    "static/pets/horse.png": {
-      "sha256": "47c8339f671ffdc25204d0697f25177058220ee1a94d26c283e855e01af00ee5",
-      "size": 9857
-    },
-    "static/pets/kitsune.png": {
-      "sha256": "253c1ae9ad6b48af9a511f7716f450246974c3689a82d2cc67d91d89c1894a41",
-      "size": 11090
-    },
-    "static/pets/octopus.png": {
-      "sha256": "dd95e0ef92c537b0a55698a786b74d76c02e9c44542020deded515c69b0a98ff",
-      "size": 5451
-    },
-    "static/pets/owl.png": {
-      "sha256": "b3b06d932ea03796c6ef8fe382d4031d26bf2c9ce0d9203dbcb0047185317c46",
-      "size": 7752
-    },
-    "static/pets/panda.png": {
-      "sha256": "48fdfd56d8e3f7c8a73b84d0b7b90d33c462a69a0ed10ced4ea13526bfebe1d5",
-      "size": 9324
-    },
-    "static/pets/penguin.png": {
-      "sha256": "39b720594835090dbb2df1997859c0f63e38189805f85dca946b0596062a12e1",
-      "size": 7205
-    },
-    "static/pets/phoenix.png": {
-      "sha256": "6465b0ad8907876723c401fa5e68ccc0de0a9dd398abc2fb2bf304f4d7d7f76a",
-      "size": 10605
-    },
-    "static/pets/rabbit.png": {
-      "sha256": "e927de8640cea6e69bc80d8ad1e048eedd786de9fdbda9b0692c16e36ecd85da",
-      "size": 8544
-    },
-    "static/pets/shark.png": {
-      "sha256": "a20a434dda2ec8ee3e761e7b03179f9b1481c79ff952dd715d18d20076d84dca",
-      "size": 5738
-    },
-    "static/pets/spider.png": {
-      "sha256": "ccb248e8cb333374b96411ef5d20535ed6ef225e9226806d216bd3933feb0366",
-      "size": 6028
-    },
-    "static/pets/tiger.png": {
-      "sha256": "51602be9d2ef32a53f4488fd765794da636affedc8eaa1dd9d03c7a75809b77e",
-      "size": 10127
-    },
-    "static/pets/turtle.png": {
-      "sha256": "c10ed7b01455229f25fd08b5ccad14834375817e9a33660b257d5d03fb59aa85",
-      "size": 6119
-    },
-    "static/pets/wolf.png": {
-      "sha256": "f26192e29be12853e07ccfa5d5418765d8507635f3a55028a96c9a3f0d43eb9f",
-      "size": 9351
     },
     "static/pipeline_status.js": {
       "sha256": "d39d3faa38aa46bfb95e4a1db0022693b78b800d6d4e1388d9b882e210392962",
@@ -383,10 +259,6 @@
       "sha256": "94c79c07ed7625ced07f67a2a2bc1775078b013d5e028c759a7b798be835c30c",
       "size": 42258
     },
-    "static/sludge_examples/example_clip_poster.jpg": {
-      "sha256": "3f6142d36738c2c96d4ad0e0ed6ed246566769738e04b38dbd4a9278a043d524",
-      "size": 62856
-    },
     "static/stilt_walker.js": {
       "sha256": "b3af433f1a779600fe4243dff7115e1511cdddd511894079dd1e2d3cf17597df",
       "size": 60582
@@ -399,10 +271,6 @@
       "sha256": "482e221b92b42bceb692a40957e4e991b830a2bdcd2ce8ae2c5964506b17b1b9",
       "size": 8176
     },
-    "static/story_example_poster.jpg": {
-      "sha256": "87446969bd9bf4f5cb8e7ed223d8336dd2114697e9c019b3959bffc4b46dd0ac",
-      "size": 42202
-    },
     "static/studio.css": {
       "sha256": "ed6472accb73bb743da3862a8ae46e55db1d9b1ad84ac394863184259e463258",
       "size": 9741
@@ -411,9 +279,9 @@
       "sha256": "d50cec328a484448a4db1f6553f9c289663c4444412a14912fd77b9f6e67f4e3",
       "size": 152327
     },
-    "static/token.jpg": {
-      "sha256": "9cdf25a7768de3b500bea89960d1ab9e656c3d7aeaed438943f3f3be29c0e6bd",
-      "size": 214269
+    "static/supabase_auth.js": {
+      "sha256": "9279cf39bc70a2f3fec16ac5de9672ab9fbd108b7828cedb86c2e7bea0d481f4",
+      "size": 23703
     },
     "static/tokens.css": {
       "sha256": "ded83e01417bbc4fc228ef5b5efcac2584554f610f977bf0a8a9a35e2519b350",
@@ -455,37 +323,57 @@
       "sha256": "4ba49092c12aafeeb930bf82b492bbfb3e71541a06132d9e95dc3e931f68ecb9",
       "size": 16175
     },
-    "auto_clipping/__init__.py": {
-      "sha256": "74cfc8c847aae19fc36eb0aded29642a26405f9ad9813ab61a1ad8b19aa1cd95",
-      "size": 455
+    "stories_service.py": {
+      "sha256": "a0e6713ab411c69c0d16bc1dfcbe982d391e6809b1cf15903b32ee9b192a29aa",
+      "size": 88518
     },
-    "auto_clipping/beta_auth.py": {
-      "sha256": "25eb73102888eb97be86aaa375e89a6058d989a7be4d1cf3518f0c696038d3f6",
-      "size": 5387
+    "story_visuals.py": {
+      "sha256": "c2867a7c2d4a121c2e96a16683ee0f0e5b8e3716d090f314611554be625cd31c",
+      "size": 34213
     },
-    "auto_clipping/console.py": {
-      "sha256": "03fa471d8466618f3907685fa11d28c6fc94209adea3ee50e1779c63f3f0dd85",
-      "size": 4594
+    "templates/_sidebar_nav.html": {
+      "sha256": "c1ab9a61b7424cb3e7f345a4cba896b0c67289d9d38544064fbff322dff293f3",
+      "size": 9954
     },
-    "auto_clipping/engine.py": {
-      "sha256": "0e3e2940ad3cf3fb0c06f9b1d9374eabd103b411b3a37688e0b5e61b4e45a4fb",
-      "size": 39738
+    "templates/index.html": {
+      "sha256": "108c05d344982fc0f0ba83b9b42084f65f02738029cf58e7f0ae4d3055ce3d24",
+      "size": 311087
     },
-    "auto_clipping/storage.py": {
-      "sha256": "564f3f86fbb29a27123f09c9e7104e1e5a10b59304e2f45fdb8ec1cfad2a1f48",
-      "size": 18009
+    "templates/live.html": {
+      "sha256": "db8aea41a375bbade7faab4af3052cc53203541c80386a25cd368bbcac5acc63",
+      "size": 63407
     },
-    "static/supabase_auth.js": {
-      "sha256": "9279cf39bc70a2f3fec16ac5de9672ab9fbd108b7828cedb86c2e7bea0d481f4",
-      "size": 23703
+    "templates/narrate.html": {
+      "sha256": "4d1d80f4b57c161b9294954e81b90335169ba09f253c03857ca8669d567ee272",
+      "size": 32219
     },
-    "supabase/auth_profiles_avatars.sql": {
-      "sha256": "95c88eff3e568c0a71be3c1bcccd06089fa808eb3e6ca2df67bb8ef2fad8cb93",
-      "size": 14288
+    "templates/uninstall.html": {
+      "sha256": "985ac45174eaec4f6a4d40896c068515c38f698fc01df5a08e5a0f6c24ac3b43",
+      "size": 13920
     },
-    "global_chat_service.py": {
-      "sha256": "885c8d9317c60dc4b4b0104cda12179baa69be74e1917188991936eb0adf265a",
-      "size": 42741
+    "tools/mcp_publish.py": {
+      "sha256": "ad72c49609091678b8ee616695b802e1d9f45534014f0c888f9e78fcb1b86f8d",
+      "size": 79729
+    },
+    "trending_service.py": {
+      "sha256": "b0cdb6ed592c108074cea2bd515bc1293439ba9b9b0bd616da307b447d7d6e78",
+      "size": 18502
+    },
+    "uninstall_app.py": {
+      "sha256": "a46442e354ef341d94261b2d7085c1f13c529c2bb7d5d0a7da68f7bce8c97992",
+      "size": 9528
+    },
+    "v7_service.py": {
+      "sha256": "64477235c8e1f09adb3e69b7bb3511f6c8f57389b6748a08f1d042f2048ae5fb",
+      "size": 36896
+    },
+    "windows_process.py": {
+      "sha256": "d34843b5df0bd0353661ca59f96f52c6780defe40e88f97f4b09e731e0ad19d8",
+      "size": 777
+    },
+    "version.json": {
+      "sha256": "6baf27d5c99fd32a77522e62f7de5486e33f2c0f929f343c26d1c2a3924fc636",
+      "size": 140
     }
   }
 }

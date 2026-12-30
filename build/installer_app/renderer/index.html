@@ -411,19 +411,33 @@
 
         <div class="install-right runner-workspace" id="game-workspace">
           <section class="card card-game runner-card" aria-labelledby="runner-title">
+            <div class="inst-game-topbar">
+              <div class="inst-game-switcher" role="tablist" aria-label="Switch mini-game">
+                <button type="button" id="inst-sw-stilt" class="inst-sw-btn active" role="tab" aria-selected="true">Stilt Walker</button>
+                <button type="button" id="inst-sw-forest" class="inst-sw-btn" role="tab" aria-selected="false">Forest Runner</button>
+              </div>
+              <div class="inst-game-right-controls">
+                <div id="inst-char-picker" class="inst-char-picker">
+                  <button type="button" class="inst-char-btn active" data-inst-char="flamingo">Flamingo</button>
+                  <button type="button" class="inst-char-btn" data-inst-char="goat">Goat</button>
+                  <button type="button" class="inst-char-btn" data-inst-char="duck">Duck</button>
+                </div>
+                <div class="runner-controls">
+                  <button class="runner-toggle" id="btn-game-toggle" data-test="game-toggle" type="button" aria-label="Pause game">Pause</button>
+                </div>
+              </div>
+            </div>
             <div class="runner-stage">
+              <canvas id="stilt-game" width="880" height="270" tabindex="0" aria-label="Stilt Walker. Hold and release or drag right to walk."></canvas>
               <canvas id="forest-game" width="880" height="270" tabindex="0" aria-label="Forest runner. Press Space or Up arrow to jump over forest hazards."></canvas>
               <!-- Score HUD — visible overlay inside the game stage -->
               <div class="runner-hud" aria-hidden="true">
                 <span class="runner-hud-label">Score</span>
-                <strong class="runner-hud-score" id="game-score-vis">0</strong>
+                <strong class="runner-hud-score" id="game-score-vis">0m</strong>
                 <span class="runner-hud-sep">|</span>
                 <span class="runner-hud-label">Best</span>
-                <strong class="runner-hud-best" id="game-best-vis">0</strong>
+                <strong class="runner-hud-best" id="game-best-vis">0m</strong>
               </div>
-            </div>
-            <div class="runner-controls">
-              <button class="runner-toggle" id="btn-game-toggle" data-test="game-toggle" type="button" aria-label="Pause game">Pause</button>
             </div>
             <!-- Screen-reader score mirrors (updated by forest_game.js, forwarded to visible HUD by game init) -->
             <span class="sr-only" id="game-score" aria-label="Current score">0</span>
@@ -577,6 +591,7 @@
   </div>
 
   <script src="forest_world.js"></script>
+  <script src="stilt_walker.js"></script>
   <script src="forest_game.js"></script>
   <script src="download_warning.js"></script>
   <script src="app.js"></script>

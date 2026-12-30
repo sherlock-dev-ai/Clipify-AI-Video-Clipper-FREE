@@ -63,9 +63,14 @@
 
     syncHud() {
       if (this.scoreElement) this.scoreElement.textContent = String(this.score || 0);
-      const scoreVis = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('game-score-vis') : null;
-      if (scoreVis) scoreVis.textContent = String(this.score || 0);
       if (this.bestElement) this.bestElement.textContent = String(this.best || 0);
+      const stiltActive = typeof document !== 'undefined' && document.getElementById('inst-sw-stilt')?.classList.contains('active');
+      if (!stiltActive && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        const scoreVis = document.getElementById('game-score-vis');
+        const bestVis = document.getElementById('game-best-vis');
+        if (scoreVis) scoreVis.textContent = String(this.score || 0);
+        if (bestVis) bestVis.textContent = String(this.best || 0);
+      }
       const bestVis = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('game-best-vis') : null;
       if (bestVis) bestVis.textContent = String(this.best || 0);
     }

@@ -26,6 +26,9 @@
     focusModel: null,
     manualNight: false,
     game: null,
+    stiltGame: null,
+    activeGame: 'stilt',
+    gameWired: false,
     lastDiskKey: '',
     navigationBusy: false,
     diskRequest: 0,
@@ -194,7 +197,10 @@ const $ = (id) => {
   // ------------------------------------------------------------ screens
 
   function show(name) {
-    if (state.screen === 'install' && name !== 'install') state.game?.setVisible(false);
+    if (state.screen === 'install' && name !== 'install') {
+      state.game?.setVisible(false);
+      state.stiltGame?.setVisible(false);
+    }
     state.screen = name;
     document.querySelectorAll('.screen').forEach((screen) => {
       screen.hidden = screen.dataset.screen !== name;
@@ -1348,49 +1354,140 @@ const $ = (id) => {
     }
   }
 
-  // --------------------------------------------------------------- game
+  // --------------------------------------------------------------- game (Stilt Walker + Forest Runner)
+
+  function switchMiniGame(which) {
+    const target = which === 'forest' ? 'forest' : 'stilt';
+    state.activeGame = target;
+    const stiltCanvas = document.getElementById('stilt-game');
+    const forestCanvas = document.getElementById('forest-game');
+    const swStilt = document.getElementById('inst-sw-stilt');
+    const swForest = document.getElementById('inst-sw-forest');
+    const charPicker = document.getElementById('inst-char-picker');
+    const scoreVis = document.getElementById('game-score-vis');
+    const bestVis = document.getElementById('game-best-vis');
+    const toggle = document.getElementById('btn-game-toggle');
+
+    if (swStilt) {
+      swStilt.classList.toggle('active', target === 'stilt');
+      swStilt.setAttribute('aria-selected', String(target === 'stilt'));
+    }
+    if (swForest) {
+      swForest.classList.toggle('active', target === 'forest');
+      swForest.setAttribute('aria-selected', String(target === 'forest'));
+    }
+
+    if (target === 'stilt' && state.stiltGame) {
+      if (state.game) {
+        state.game.pause();
+        state.game.setVisible(false);
+      }
+      if (forestCanvas) forestCanvas.style.display = 'none';
+      if (stiltCanvas) stiltCanvas.style.display = 'block';
+      if (charPicker) charPicker.style.display = 'inline-flex';
+      state.stiltGame.setVisible(true);
+      state.stiltGame.start();
+      const st = state.stiltGame.getState();
+      if (scoreVis) scoreVis.textContent = `${st.meters}m`;
+      if (bestVis) bestVis.textContent = `${st.bestMeters}m`;
+      if (toggle) {
+        toggle.textContent = st.paused ? 'Resume' : 'Pause';
+        toggle.setAttribute('aria-label', st.paused ? 'Resume Stilt Walker' : 'Pause Stilt Walker');
+      }
+    } else {
+      if (state.stiltGame) state.stiltGame.setVisible(false);
+      if (stiltCanvas) stiltCanvas.style.display = 'none';
+      if (forestCanvas) forestCanvas.style.display = 'block';
+      if (charPicker) charPicker.style.display = 'none';
+      if (state.game) {
+        state.game.setVisible(true);
+        if (state.game.state === 'ready') state.game.start();
+        else if (state.game.state === 'paused') state.game.resume();
+        if (typeof state.game.syncHud === 'function') state.game.syncHud();
+        paintGameControls(state.game.state);
+      }
+      if (scoreVis) scoreVis.textContent = (state.game && state.game.score != null) ? String(state.game.score) : (document.getElementById('game-score')?.textContent || '0');
+      if (bestVis) bestVis.textContent = (state.game && state.game.best != null) ? String(state.game.best) : (document.getElementById('game-best')?.textContent || '0');
+    }
+  }
 
   function initGame() {
-    if (state.game || !window.ClipifyForestGame) return;
-    state.game = new window.ClipifyForestGame.Game(
-      $('forest-game'), $('game-score'), $('game-best'), $('game-state'), paintGameControls
-    );
-    state.game.setVisible(true);
-    state.game.start();
-
-    if (state.game && typeof state.game.syncHud === 'function') {
-      state.game.syncHud();
-    }
-
-    // Mirror the sr-only score/best text into the visible HUD elements.
-    // The Game constructor writes to #game-score and #game-best (sr-only spans).
-    // A MutationObserver picks up each change and copies it to the HUD.
+    const stiltCanvas = document.getElementById('stilt-game');
+    const forestCanvas = document.getElementById('forest-game');
     const scoreVis = document.getElementById('game-score-vis');
-    const bestVis  = document.getElementById('game-best-vis');
+    const bestVis = document.getElementById('game-best-vis');
     const scoreEl = document.getElementById('game-score');
-    const bestEl  = document.getElementById('game-best');
-    if (bestVis) bestVis.textContent = (state.game && state.game.best) ? String(state.game.best) : (bestEl ? bestEl.textContent : '0');
-    if (scoreVis) scoreVis.textContent = (state.game && state.game.score) ? String(state.game.score) : (scoreEl ? scoreEl.textContent : '0');
-    if (scoreVis || bestVis) {
-      const mo = new MutationObserver((mutations) => {
-        for (const m of mutations) {
-          if (m.target === scoreEl && scoreVis) scoreVis.textContent = scoreEl.textContent;
-          if (m.target === bestEl  && bestVis)  bestVis.textContent  = bestEl.textContent;
+    const bestEl = document.getElementById('game-best');
+
+    // Instantiate Forest Runner (starts paused until selected or if Stilt Walker is unavailable)
+    if (!state.game && forestCanvas && window.ClipifyForestGame && typeof window.ClipifyForestGame.Game === 'function') {
+      state.game = new window.ClipifyForestGame.Game(
+        forestCanvas, scoreEl, bestEl, $('game-state'), (gameState) => {
+          if (state.activeGame === 'forest') paintGameControls(gameState);
         }
-      });
-      if (scoreEl) mo.observe(scoreEl, { childList: true, characterData: true, subtree: true });
-      if (bestEl)  mo.observe(bestEl,  { childList: true, characterData: true, subtree: true });
+      );
     }
-    $('btn-game-toggle').addEventListener('click', () => {
-      continueGame();
-    });
-    // Do not burn CPU while the installer is in the background.
-    window.addEventListener('blur', () => {
-      if (state.game) state.game.pause();
-    });
+
+    // Instantiate Stilt Walker (default active mini-game)
+    if (!state.stiltGame && stiltCanvas && window.ClipifyStiltWalker && typeof window.ClipifyStiltWalker.Game === 'function') {
+      state.stiltGame = new window.ClipifyStiltWalker.Game(stiltCanvas, {
+        onScore: (m, best) => {
+          if (state.activeGame !== 'stilt') return;
+          if (scoreVis) scoreVis.textContent = `${m}m`;
+          if (bestVis) bestVis.textContent = `${best}m`;
+        },
+        onCharChange: (c) => {
+          document.querySelectorAll('[data-inst-char]').forEach((b) => {
+            b.classList.toggle('active', b.getAttribute('data-inst-char') === c);
+          });
+        },
+      });
+    }
+
+    if (!state.gameWired) {
+      state.gameWired = true;
+      const syncCharBtns = (c) => {
+        document.querySelectorAll('[data-inst-char]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-inst-char') === c);
+        });
+      };
+      if (state.stiltGame) syncCharBtns(state.stiltGame.getState().character);
+
+      document.getElementById('inst-sw-stilt')?.addEventListener('click', () => switchMiniGame('stilt'));
+      document.getElementById('inst-sw-forest')?.addEventListener('click', () => switchMiniGame('forest'));
+      document.querySelectorAll('[data-inst-char]').forEach((b) => {
+        b.addEventListener('click', () => {
+          if (state.stiltGame) state.stiltGame.setCharacter(b.getAttribute('data-inst-char'));
+        });
+      });
+
+      // Mirror Forest Runner's sr-only score/best text ONLY when Forest Runner is active
+      if (scoreVis || bestVis) {
+        const mo = new MutationObserver((mutations) => {
+          if (state.activeGame !== 'forest') return;
+          for (const m of mutations) {
+            if (m.target === scoreEl && scoreVis) scoreVis.textContent = scoreEl.textContent;
+            if (m.target === bestEl && bestVis) bestVis.textContent = bestEl.textContent;
+          }
+        });
+        if (scoreEl) mo.observe(scoreEl, { childList: true, characterData: true, subtree: true });
+        if (bestEl) mo.observe(bestEl, { childList: true, characterData: true, subtree: true });
+      }
+
+      $('btn-game-toggle').addEventListener('click', () => {
+        continueGame();
+      });
+      // Do not burn CPU while the installer is in the background.
+      window.addEventListener('blur', () => {
+        if (state.game) state.game.pause();
+      });
+    }
+
+    switchMiniGame(state.stiltGame ? state.activeGame : 'forest');
   }
 
   function paintGameControls(gameState) {
+    if (state.activeGame !== 'forest') return;
     const toggle = $('btn-game-toggle');
     if (!toggle) return;
     if (gameState === 'gameover') {
@@ -1404,6 +1501,15 @@ const $ = (id) => {
   }
 
   function continueGame() {
+    if (state.activeGame === 'stilt' && state.stiltGame) {
+      const paused = state.stiltGame.pause();
+      const toggle = $('btn-game-toggle');
+      if (toggle) {
+        toggle.textContent = paused ? 'Resume' : 'Pause';
+        toggle.setAttribute('aria-label', paused ? 'Resume Stilt Walker' : 'Pause Stilt Walker');
+      }
+      return;
+    }
     if (!state.game) return;
     if (state.game.state === 'playing') state.game.pause();
     else if (state.game.state === 'paused') state.game.resume();
@@ -1704,7 +1810,7 @@ const $ = (id) => {
       renderSummary();
     });
     $('btn-github').addEventListener('click', () => api.openExternal('https://github.com/sherlock-dev-ai'));
-    $('btn-discord')?.addEventListener('click', () => api.openExternal('https://discord.gg/5ZBsasgryX'));
+    $('btn-discord')?.addEventListener('click', () => api.openExternal('https://discord.gg/rtzXTuC42R'));
 
     // --- pre-download warning popup ---------------------------------------
     $('btn-warn-go').addEventListener('click', () => {

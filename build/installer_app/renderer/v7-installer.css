@@ -78,6 +78,126 @@
   }
 }
 
+/* Installer dual mini-game switcher & canvas framing (CSP-safe external CSS) */
+.runner-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(196, 206, 194, 0.24) !important;
+  border-radius: 16px !important;
+  background: rgba(11, 23, 18, 0.72) !important;
+}
+.inst-game-topbar {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(9, 20, 15, 0.88);
+  border-bottom: 1px solid rgba(194, 245, 234, 0.14);
+  flex-wrap: nowrap;
+}
+.inst-game-right-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.inst-game-switcher {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(10, 20, 16, 0.68);
+  border: 1px solid rgba(194, 245, 234, 0.24);
+  flex-shrink: 0;
+}
+.inst-char-picker {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(10, 20, 16, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.inst-sw-btn {
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #b6d8ce;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.inst-sw-btn.active {
+  background: #e8fff9;
+  color: #183a3e;
+}
+.inst-char-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #a9c4bd;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.inst-char-btn.active {
+  background: rgba(121, 201, 71, 0.3);
+  color: #e4ffd0;
+}
+.runner-controls {
+  position: static !important;
+  top: auto !important;
+  right: auto !important;
+  z-index: 4 !important;
+  flex-shrink: 0;
+}
+.runner-toggle {
+  min-width: 72px !important;
+  height: 28px !important;
+  padding: 0 12px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+}
+.runner-stage {
+  position: relative !important;
+  inset: auto !important;
+  flex: 1 1 auto !important;
+  min-height: 210px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  overflow: hidden !important;
+  background: #263d30 !important;
+}
+.runner-hud {
+  top: 10px !important;
+  right: 12px !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  z-index: 3 !important;
+}
+#stilt-game,
+#forest-game {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
 .v7-inst-sub {
   font-size: 0.78rem;
   font-weight: 800;

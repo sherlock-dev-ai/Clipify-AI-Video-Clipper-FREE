@@ -438,7 +438,16 @@
             return { ok: false, status: 429, retryAfter: 5, error: 'Please wait 5s before sending another message.' };
           }
           if (relay.status >= 400) {
-            const detail = String(relay.error || relay.raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+            const rawDetail = String(relay.error || relay.raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            let detail = rawDetail.slice(0, 160);
+            if (/error[\s-]*1101|worker threw exception/i.test(rawDetail)) {
+              detail = 'Cloudflare Worker Error 1101 (unhandled exception in POST /api/messages). Fix the db Worker backend.';
+            } else if (rawDetail.startsWith('{')) {
+              try {
+                const ej = JSON.parse(rawDetail);
+                detail = String(ej.error || ej.title || ej.detail || rawDetail).slice(0, 160);
+              } catch (_) {}
+            }
             return { ok: false, status: relay.status, error: `Cloud HTTP ${relay.status}: ${detail || 'Worker error'}` };
           }
         }

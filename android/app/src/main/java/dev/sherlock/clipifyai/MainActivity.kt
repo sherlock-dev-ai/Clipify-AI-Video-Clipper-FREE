@@ -289,6 +289,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun describeAdLoadError(code: Int, message: String): String {
+        val lower = message.lowercase(Locale.US)
+        if (lower.contains("publisher data not found")) {
+            return "AdMob publisher/ad unit not found or not active yet (code 3). Check App ID, ad unit ID, Payments & Play Store linking in AdMob console."
+        }
         val hint = when (code) {
             0 -> "AdMob internal error (code 0)"
             1 -> "Invalid ad unit request (code 1)"
@@ -358,7 +362,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     onLoaded?.invoke(null)
                     // Automatic backoff retry for background preload (max 3 attempts: 3s, 8s, 20s)
-                    if (adLoadRetryCount < 3 && (loadAdError.code == 0 || loadAdError.code == 2 || loadAdError.code == 3)) {
+                    // Skip rapid retries on permanent publisher config errors to avoid throttling.
+                    val isPublisherMissing = loadAdError.message.lowercase(Locale.US).contains("publisher data not found")
+                    if (!isPublisherMissing && adLoadRetryCount < 3 && (loadAdError.code == 0 || loadAdError.code == 2 || loadAdError.code == 3)) {
                         val delays = longArrayOf(3000L, 8000L, 20000L)
                         val delayMs = delays[adLoadRetryCount]
                         adLoadRetryCount += 1
@@ -3015,7 +3021,9 @@ class MainActivity : AppCompatActivity() {
                                 out.put("ok", false)
                                 val errMsg = try {
                                     val j = JSONObject(raw)
-                                    j.optString("error").ifBlank { snippet }
+                                    j.optString("error")
+                                        .ifBlank { j.optString("title") }
+                                        .ifBlank { snippet }
                                 } catch (_: Exception) {
                                     snippet.ifBlank { "Cloud HTTP ${resp.code}" }
                                 }

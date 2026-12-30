@@ -15,6 +15,8 @@
   let accumulatedGeneric = [];
   let searchDebounceTimer = null;
   let isLoading = false;
+  let activeFetchSeq = 0;
+  let activeFetchController = null;
 
   // DOM Elements cache
   let platformBtns = null;
@@ -198,7 +200,16 @@
   }
 
   async function fetchTrendingData(forceSpin = false, appendMode = false) {
-    if (isLoading) return;
+    if (appendMode && isLoading) return;
+    if (!appendMode && activeFetchController) {
+      try { activeFetchController.abort(); } catch (_) {}
+      activeFetchController = null;
+    }
+    const fetchSeq = ++activeFetchSeq;
+    const reqPlatform = currentPlatform;
+    const reqQuery = currentQuery;
+    const reqRegion = currentRegion;
+    const reqPage = currentPage;
     isLoading = true;
 
     if (refreshBtn) refreshBtn.classList.add('spinning');
@@ -212,18 +223,27 @@
       renderSkeletons();
     }
 
+    const controller = new AbortController();
+    activeFetchController = controller;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { controller.abort(); } catch (_) {}
+    }, 15000);
+
     try {
       const refreshParam = forceSpin ? `&refresh=1&_t=${Date.now()}` : '';
-      const url = `/api/trending/${currentPlatform}?q=${encodeURIComponent(currentQuery)}&region=${encodeURIComponent(currentRegion)}&page=${currentPage}${refreshParam}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
+      const url = `/api/trending/${reqPlatform}?q=${encodeURIComponent(reqQuery)}&region=${encodeURIComponent(reqRegion)}&page=${reqPage}${refreshParam}`;
       const resp = await fetch(url, { signal: controller.signal }).catch(() => null);
       clearTimeout(timer);
 
+      if (fetchSeq !== activeFetchSeq) return;
+
       if (resp && resp.ok) {
         const data = await resp.json();
+        if (fetchSeq !== activeFetchSeq) return;
         updateMetaStatus(data);
-        if (currentPlatform === 'youtube') {
+        if (reqPlatform === 'youtube') {
           if (appendMode) {
             accumulatedYtLive = mergeUniqueByUrl(accumulatedYtLive, data.live_streams);
             accumulatedYtVideos = mergeUniqueByUrl(accumulatedYtVideos, data.gameplay_videos);
@@ -243,25 +263,32 @@
           }
         }
       } else {
-        const errMsg = resp ? `HTTP ${resp.status} while fetching live ${currentPlatform} discovery.` : `Network timeout or server unreachable for ${currentPlatform}.`;
-        updateMetaStatus({ error: errMsg, cached: false, region: currentRegion, next_page: null });
+        const errMsg = timedOut
+          ? `Live ${reqPlatform} discovery timed out. Try refreshing.`
+          : (resp ? `HTTP ${resp.status} while fetching live ${reqPlatform} discovery.` : `Network timeout or server unreachable for ${reqPlatform}.`);
+        updateMetaStatus({ error: errMsg, cached: false, region: reqRegion, next_page: null });
         if (!appendMode) renderErrorState(errMsg);
       }
     } catch (err) {
+      if (fetchSeq !== activeFetchSeq) return;
       console.warn('Could not load trending data:', err);
-      const msg = err && err.name === 'AbortError'
-        ? `Live ${currentPlatform} discovery timed out. Try refreshing.`
+      const msg = (err && err.name === 'AbortError')
+        ? `Live ${reqPlatform} discovery timed out. Try refreshing.`
         : (err && err.message) || 'Could not load trending data.';
-      updateMetaStatus({ error: msg, cached: false, region: currentRegion, next_page: null });
+      updateMetaStatus({ error: msg, cached: false, region: reqRegion, next_page: null });
       if (!appendMode) renderErrorState(msg);
     } finally {
-      isLoading = false;
-      if (loadMoreBtn) {
-        loadMoreBtn.disabled = false;
-        loadMoreBtn.textContent = 'Load More Trending Results';
-      }
-      if (refreshBtn) {
-        setTimeout(() => refreshBtn.classList.remove('spinning'), 300);
+      clearTimeout(timer);
+      if (fetchSeq === activeFetchSeq) {
+        isLoading = false;
+        activeFetchController = null;
+        if (loadMoreBtn) {
+          loadMoreBtn.disabled = false;
+          loadMoreBtn.textContent = 'Load More Trending Results';
+        }
+        if (refreshBtn) {
+          setTimeout(() => refreshBtn.classList.remove('spinning'), 300);
+        }
       }
     }
   }

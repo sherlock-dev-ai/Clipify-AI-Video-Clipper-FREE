@@ -849,18 +849,31 @@ class MainActivity : AppCompatActivity() {
             binding.btnHeaderUpdate.text = "↑ $clean"
             binding.btnHeaderUpdate.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
             binding.tvUpdateCalloutText.text = "Update available · $clean"
+            binding.layoutUpdateCallout.elevation = 24f * resources.displayMetrics.density
             binding.layoutUpdateCallout.visibility = View.VISIBLE
+            binding.layoutUpdateCallout.bringToFront()
             binding.layoutUpdateCallout.alpha = 0f
             binding.layoutUpdateCallout.translationY = -8f
-            binding.layoutUpdateCallout.post {
-                val btnCenter = binding.btnHeaderUpdate.left + (binding.btnHeaderUpdate.width / 2f)
-                val calloutW = binding.layoutUpdateCallout.width.toFloat()
+            val alignToButton = {
+                val btnW = binding.btnHeaderUpdate.width
+                val btnCenter = binding.btnHeaderUpdate.left + (btnW / 2f)
+                val calloutW = if (binding.layoutUpdateCallout.width > 0) {
+                    binding.layoutUpdateCallout.width.toFloat()
+                } else {
+                    binding.layoutUpdateCallout.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    )
+                    binding.layoutUpdateCallout.measuredWidth.toFloat()
+                }
                 val parentW = binding.headerLayout.width.toFloat()
-                if (calloutW > 0f && parentW > 0f) {
+                if (btnW > 0 && calloutW > 0f && parentW > 0f) {
                     val targetX = (btnCenter - calloutW / 2f).coerceIn(8f, (parentW - calloutW - 8f).coerceAtLeast(8f))
                     binding.layoutUpdateCallout.x = targetX
                 }
             }
+            binding.layoutUpdateCallout.post(alignToButton)
+            binding.headerLayout.postDelayed(alignToButton, 120L)
             binding.layoutUpdateCallout.animate()
                 .alpha(1f)
                 .translationY(0f)
@@ -871,6 +884,7 @@ class MainActivity : AppCompatActivity() {
                 repeatMode = android.view.animation.Animation.REVERSE
                 repeatCount = android.view.animation.Animation.INFINITE
             }
+            binding.tvUpdateArrow.clearAnimation()
             binding.tvUpdateArrow.startAnimation(bounce)
         }
     }
@@ -2877,10 +2891,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersionName(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "5.0.6-beta"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "7.0.0"
             } catch (_: Exception) {
-                "5.0.6-beta"
+                "7.0.0"
             }
+        }
+
+        @JavascriptInterface
+        fun getAppVersionCode(): Int {
+            return BuildConfig.VERSION_CODE
         }
 
         @JavascriptInterface

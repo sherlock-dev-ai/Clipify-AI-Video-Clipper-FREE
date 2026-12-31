@@ -5,13 +5,43 @@
   const DISCORD_URL = 'https://discord.gg/rtzXTuC42R';
   const isMobileRuntime = () => !!(window.isAndroidApp || window.AndroidBridge || /Android|wv\)/i.test(navigator.userAgent || ''));
 
-  function currentUser() {
+  function currentSession() {
     try {
-      const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
-      if (s && s.username) return String(s.username).trim();
+      return JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null') || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function currentUser() {
+    const s = currentSession();
+    if (s && s.username) return String(s.username).trim();
+    return '';
+  }
+
+  function currentEmail() {
+    const s = currentSession();
+    if (s && s.email) return String(s.email).trim().toLowerCase();
+    try {
+      const cu = JSON.parse(localStorage.getItem('clipify_cf_user_v1') || 'null');
+      if (cu && cu.email) return String(cu.email).trim().toLowerCase();
     } catch (_) {}
     return '';
   }
+
+  function currentJwt() {
+    try {
+      if (window.ClipifyAuth && typeof window.ClipifyAuth.getToken === 'function') {
+        const t = String(window.ClipifyAuth.getToken() || '').trim();
+        if (t) return t;
+      }
+      return String(localStorage.getItem('clipify_cf_jwt_v1') || '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  const ADMIN_EMAIL = 'gauthamnairindia@gmail.com';
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -36,10 +66,14 @@
 
   function apiHeaders(extra) {
     const u = safeHeaderValue(currentUser());
+    const em = safeHeaderValue(currentEmail());
+    const jwt = safeHeaderValue(currentJwt());
     return Object.assign({
       'Content-Type': 'application/json',
       'X-Clipify-Platform': isMobileRuntime() ? 'android' : 'windows',
       ...(u ? { 'X-Clipify-User': u } : {}),
+      ...(em ? { 'X-Clipify-Email': em } : {}),
+      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
     }, extra || {});
   }
 
@@ -408,6 +442,18 @@
     ));
   }
 
+  function isCurrentUserAdmin() {
+    const em = currentEmail();
+    const u = currentUser().toLowerCase();
+    if (em === ADMIN_EMAIL || u === ADMIN_EMAIL || u === 'sherlock.fy') return true;
+    try {
+      if (em && String(localStorage.getItem('clipify_user_role_' + em) || '').toLowerCase() === 'admin') return true;
+      if (u && String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase() === 'admin') return true;
+    } catch (_) {}
+    return false;
+  }
+  window.ClipifyIsAdminUser = isCurrentUserAdmin;
+
   function ensureAdminModal() {
     let el = document.getElementById('v7AdminModal');
     if (el) return el;
@@ -420,7 +466,7 @@
         <div class="v7-modal-title-row">
           <div>
             <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">🔒 Admin Panel</h3>
-            <div style="font-size:0.72rem;color:#a1a1aa;">sherlock.fy only · Password protected</div>
+            <div style="font-size:0.72rem;color:#a1a1aa;">gauthamnairindia@gmail.com · @sherlock.fy · Role Manager</div>
           </div>
           <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
         </div>
@@ -436,15 +482,17 @@
 
         <div id="v7AdminBodyView" style="display:none;">
           <div class="v7-field">
-            <label for="v7AdminUsername">Username</label>
-            <input type="text" id="v7AdminUsername" placeholder="Enter exact Clipify username">
+            <label for="v7AdminUsername">Username or Gmail</label>
+            <input type="text" id="v7AdminUsername" placeholder="Enter Gmail (name@gmail.com) or username">
           </div>
           <div class="v7-field">
             <label for="v7AdminRole">Role</label>
             <select id="v7AdminRole">
-              <option value="normal">Normal (1/hr AI Video &amp; Stories)</option>
+              <option value="admin">Admin (Full Panel + All Perks + Badge)</option>
+              <option value="vip">VIP (Unlimited + Themes + Bubbles + Badge)</option>
               <option value="bug_hunter">Bug Hunter (10x / hr + Badge)</option>
-              <option value="vip">VIP (Unlimited + 24h Pin + Glow)</option>
+              <option value="early_access">Early Access (10x / hr + Early Badge)</option>
+              <option value="normal">Normal (1/hr AI Video &amp; Stories)</option>
             </select>
           </div>
           <div style="display:flex;gap:8px;">
@@ -454,10 +502,10 @@
           <div id="v7AdminMsg" style="font-size:0.8rem;min-height:18px;margin-top:6px;color:#a1a1aa;"></div>
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid #27272a;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span style="font-size:0.74rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;">Current VIPs &amp; Bug Hunters</span>
+              <span style="font-size:0.74rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;">Assigned Roles</span>
               <button type="button" id="v7AdminRefreshRolesBtn" style="background:none;border:none;color:#a5b4fc;font-size:0.72rem;cursor:pointer;">Refresh</button>
             </div>
-            <div id="v7AdminRolesList" style="max-height:140px;overflow-y:auto;font-size:0.78rem;color:#d4d4d8;">None.</div>
+            <div id="v7AdminRolesList" style="max-height:160px;overflow-y:auto;font-size:0.78rem;color:#d4d4d8;">None.</div>
           </div>
         </div>
       </div>
@@ -465,21 +513,31 @@
     document.body.appendChild(el);
     el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
 
+    const roleDisplay = (r) => ({
+      admin: 'Admin',
+      vip: 'VIP',
+      bug_hunter: 'Bug Hunter',
+      early_access: 'Early Access',
+      normal: 'Normal',
+    }[String(r || 'normal').toLowerCase()] || r);
+
     const loadPrivilegedList = async () => {
       const box = el.querySelector('#v7AdminRolesList');
       if (!box) return;
       const r = await fetch('/api/admin/roles', { headers: adminHeaders() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !Array.isArray(d.users) || !d.users.length) {
-        box.textContent = 'No active VIPs or Bug Hunters.';
+        box.textContent = 'No assigned special roles yet.';
         return;
       }
-      box.innerHTML = d.users.map((u) => `
+      box.innerHTML = d.users.map((u) => {
+        const label = u.email && u.email !== u.username ? `${u.username} (${u.email})` : u.username;
+        return `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #18181b;">
-          <span><b>@${esc(u.username)}</b> · ${esc(u.role)}</span>
-          <button type="button" data-revoke-user="${esc(u.username)}" style="background:#18181b;color:#fca5a5;border:1px solid #3f3f46;border-radius:6px;padding:2px 8px;font-size:0.7rem;cursor:pointer;">Revoke</button>
-        </div>
-      `).join('');
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;"><b>${esc(label)}</b> · ${esc(roleDisplay(u.role))}</span>
+          <button type="button" data-revoke-user="${esc(u.username)}" style="background:#18181b;color:#fca5a5;border:1px solid #3f3f46;border-radius:6px;padding:2px 8px;font-size:0.7rem;cursor:pointer;flex-shrink:0;">Revoke</button>
+        </div>`;
+      }).join('');
       box.querySelectorAll('[data-revoke-user]').forEach((b) => {
         b.addEventListener('click', async () => {
           const tu = b.getAttribute('data-revoke-user');
@@ -488,19 +546,23 @@
             headers: adminHeaders(),
             body: JSON.stringify({ username: tu, role: 'normal' }),
           });
-          if (rr.ok) loadPrivilegedList();
+          if (rr.ok) {
+            try { localStorage.removeItem('clipify_user_role_' + String(tu).toLowerCase()); } catch (_) {}
+            loadPrivilegedList();
+          }
         });
       });
     };
+    el._loadRoles = loadPrivilegedList;
 
-    const doUnlock = async () => {
-      const pw = (el.querySelector('#v7AdminPasswordInput')?.value || '').trim();
+    const doUnlock = async (skipPw) => {
+      const pw = skipPw ? '' : (el.querySelector('#v7AdminPasswordInput')?.value || '').trim();
       const lMsg = el.querySelector('#v7AdminLockMsg');
-      if (!pw) { if (lMsg) lMsg.textContent = 'Enter the admin password.'; return; }
+      if (!skipPw && !pw) { if (lMsg) lMsg.textContent = 'Enter the admin password.'; return; }
       const r = await fetch('/api/admin/unlock', {
         method: 'POST',
         headers: apiHeaders(),
-        body: JSON.stringify({ password: pw }),
+        body: JSON.stringify({ password: pw, email: currentEmail() }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) {
@@ -514,63 +576,82 @@
       if (lMsg) lMsg.textContent = '';
       loadPrivilegedList();
     };
-    el.querySelector('#v7AdminUnlockBtn')?.addEventListener('click', doUnlock);
+    el._doUnlock = doUnlock;
+    el.querySelector('#v7AdminUnlockBtn')?.addEventListener('click', () => doUnlock(false));
     el.querySelector('#v7AdminPasswordInput')?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); doUnlock(); }
+      if (e.key === 'Enter') { e.preventDefault(); doUnlock(false); }
     });
     el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', loadPrivilegedList);
 
     const msg = el.querySelector('#v7AdminMsg');
     el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', async () => {
       const target = (el.querySelector('#v7AdminUsername')?.value || '').trim();
-      if (!target) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username first.'; return; }
+      if (!target) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username or Gmail first.'; return; }
       const r = await fetch(`/api/admin/user-role?username=${encodeURIComponent(target)}`, { headers: adminHeaders() });
       const d = await r.json();
       if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Lookup failed.'; return; }
-      el.querySelector('#v7AdminRole').value = d.role === 'admin' ? 'vip' : d.role;
+      el.querySelector('#v7AdminRole').value = ['admin', 'vip', 'bug_hunter', 'early_access', 'normal'].includes(d.role) ? d.role : 'normal';
       msg.style.color = '#a5b4fc';
-      msg.textContent = `@${d.username}: role=${d.role}, coins=${Number(d.coins || 0).toFixed(2)}`;
+      msg.textContent = `${d.username}: role=${roleDisplay(d.role)}, coins=${Number(d.coins || 0).toFixed(2)}`;
     });
     el.querySelector('#v7AdminAssignBtn')?.addEventListener('click', async () => {
       const target = (el.querySelector('#v7AdminUsername')?.value || '').trim();
       const role = el.querySelector('#v7AdminRole')?.value || 'normal';
+      if (!target) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username or Gmail address.'; return; }
+      const isEmail = target.includes('@');
       const r = await fetch('/api/admin/assign-role', {
         method: 'POST',
         headers: adminHeaders(),
-        body: JSON.stringify({ username: target, role }),
+        body: JSON.stringify({ username: target, email: isEmail ? target.toLowerCase() : '', role }),
       });
       const d = await r.json();
       if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Role assignment failed.'; return; }
+      try {
+        const key = String(d.username || target).trim().toLowerCase();
+        if (role === 'normal') localStorage.removeItem('clipify_user_role_' + key);
+        else localStorage.setItem('clipify_user_role_' + key, role);
+      } catch (_) {}
       msg.style.color = '#4ade80';
-      msg.textContent = `✓ Assigned @${d.username} → ${d.role} (${d.cloud_synced ? 'cloud synced' : 'saved locally — run supabase/fix_roles_sync.sql once for cloud badge sync'})`;
+      msg.textContent = `✓ Assigned ${d.username} → ${roleDisplay(d.role)} (${d.cloud_synced ? 'cloud synced' : 'saved locally'})`;
       try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
       loadPrivilegedList();
     });
     return el;
   }
 
+  function openAdminModal() {
+    lockAndCloseAdminModal();
+    const modal = ensureAdminModal();
+    modal.hidden = false;
+    const uLow = currentUser().toLowerCase();
+    if ((currentEmail() === ADMIN_EMAIL || uLow === ADMIN_EMAIL || uLow === 'sherlock.fy') && typeof modal._doUnlock === 'function') {
+      modal._doUnlock(true);
+    }
+  }
+  window.openClipifyAdminPanel = openAdminModal;
+
   function syncAdminVisibility() {
     const existing = document.getElementById('navAdminPanelBtn');
-    const isAdminWin = !isMobileRuntime() && currentUser().toLowerCase() === 'sherlock.fy';
-    if (!isAdminWin) {
+    const isAdmin = isCurrentUserAdmin();
+    if (!isAdmin) {
       if (existing) existing.remove();
       lockAndCloseAdminModal();
       return;
     }
     if (existing) return;
     const nav = document.querySelector('aside.sidebar nav');
-    if (!nav) return;
-    const btn = document.createElement('a');
-    btn.id = 'navAdminPanelBtn';
-    btn.href = '#admin';
-    btn.className = 'v7-admin-nav-btn';
-    btn.innerHTML = '<span>🔒 Admin Panel</span>';
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      lockAndCloseAdminModal();
-      ensureAdminModal().hidden = false;
-    });
-    nav.appendChild(btn);
+    if (nav) {
+      const btn = document.createElement('a');
+      btn.id = 'navAdminPanelBtn';
+      btn.href = '#admin';
+      btn.className = 'v7-admin-nav-btn';
+      btn.innerHTML = '<span>🔒 Admin Panel</span>';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        openAdminModal();
+      });
+      nav.appendChild(btn);
+    }
   }
 
   // -------------------------------------------------------------------------

@@ -32,11 +32,20 @@ SUPABASE_KEY = ""
 DISCORD_URL = os.environ.get("CLIPIFY_DISCORD_URL", "https://discord.gg/rtzXTuC42R")
 
 ADMIN_USERNAME = "sherlock.fy"
+ADMIN_EMAIL = "gauthamnairindia@gmail.com"
 # SHA-256 hash of admin panel unlock password (never stored in plaintext in frontend JS/HTML)
 ADMIN_PASSWORD_HASH = "bb4d3bd125603e48cf30c795c427afd9da53f3a70482aa98ca3b8bbe1980d021"
-VALID_ROLES = ("normal", "bug_hunter", "vip")
+VALID_ROLES = ("normal", "early_access", "bug_hunter", "vip", "admin")
+ROLE_LABELS: dict[str, str] = {
+    "normal": "Normal",
+    "early_access": "Early Access",
+    "bug_hunter": "Bug Hunter",
+    "vip": "VIP",
+    "admin": "Admin",
+}
 ROLE_LIMITS_PER_HOUR: dict[str, int | None] = {
     "normal": 1,
+    "early_access": 10,
     "bug_hunter": 10,   # Reconciled 5x vs 10x -> 10x (matches cooldown modal copy)
     "vip": None,        # Unlimited
     "admin": None,      # Unlimited
@@ -86,12 +95,16 @@ def _v7_conn() -> sqlite3.Connection:
     conn.execute(
         """CREATE TABLE IF NOT EXISTS user_roles (
             username TEXT PRIMARY KEY,
+            email TEXT NOT NULL DEFAULT '',
             role TEXT NOT NULL DEFAULT 'normal',
             coins NUMERIC NOT NULL DEFAULT 5.0,
             updated_at INTEGER NOT NULL,
             updated_by TEXT NOT NULL DEFAULT 'system'
         )"""
     )
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(user_roles)").fetchall()}
+    if "email" not in cols:
+        conn.execute("ALTER TABLE user_roles ADD COLUMN email TEXT NOT NULL DEFAULT ''")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS usage_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -187,8 +200,56 @@ def verify_admin_password(password: str) -> bool:
     return hmac.compare_digest(digest, ADMIN_PASSWORD_HASH)
 
 
-def is_admin_allowed(username: str, platform_hdr: str, user_agent: str) -> bool:
-    return clean_username(username).lower() == ADMIN_USERNAME and is_windows_desktop(platform_hdr, user_agent)
+def clean_email(raw: str) -> str:
+    s = str(raw or "").strip().lower()
+    if not s or "@" not in s or len(s) > 120:
+        return ""
+    if not re.match(r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$", s):
+        return ""
+    return s
+
+
+def is_admin_email(email: str) -> bool:
+    return clean_email(email) == ADMIN_EMAIL
+
+
+def is_admin_allowed(username: str, platform_hdr: str, user_agent: str, email: str = "") -> bool:
+    if is_admin_email(email):
+        return True
+    u = clean_username(username).lower()
+    if u in (ADMIN_EMAIL, ADMIN_USERNAME):
+        return True
+    # Also allow users explicitly assigned the 'admin' role in SQLite
+    if u:
+        with _DB_LOCK:
+            conn = _v7_conn()
+            try:
+                row = conn.execute(
+                    "SELECT role FROM user_roles WHERE lower(username) = lower(?) OR (email != '' AND lower(email) = lower(?))",
+                    (u, clean_email(email) or u),
+                ).fetchone()
+                if row and str(row["role"]).strip().lower() == "admin":
+                    return True
+            finally:
+                conn.close()
+    return False
+
+
+def _admin_authorized_with_pw_or_email(
+    admin_username: str,
+    admin_password: str,
+    platform_hdr: str,
+    user_agent: str,
+    admin_email: str = "",
+) -> tuple[bool, bool]:
+    """Returns (allowed, auth_ok). Verified Gmail admin or Discord sherlock.fy can unlock directly."""
+    if not is_admin_allowed(admin_username, platform_hdr, user_agent, email=admin_email):
+        return False, False
+    if is_admin_email(admin_email) or clean_username(admin_username).lower() in (ADMIN_EMAIL, ADMIN_USERNAME):
+        return True, True
+    if verify_admin_password(admin_password):
+        return True, True
+    return True, False
 
 
 def unlock_admin_panel(
@@ -196,12 +257,15 @@ def unlock_admin_panel(
     admin_password: str,
     platform_hdr: str,
     user_agent: str,
+    admin_email: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    if not is_admin_allowed(admin_username, platform_hdr, user_agent):
-        return 403, {"ok": False, "error": "Unauthorized. Admin Panel is restricted to sherlock.fy on Windows."}
-    if not verify_admin_password(admin_password):
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    if not allowed:
+        return 403, {"ok": False, "error": f"Unauthorized. Admin Panel is restricted to {ADMIN_EMAIL} and {ADMIN_USERNAME}."}
+    if not auth_ok:
         return 403, {"ok": False, "locked": True, "error": "Incorrect admin password."}
-    return 200, {"ok": True, "unlocked": True, "username": ADMIN_USERNAME}
+    who = clean_email(admin_email) or clean_username(admin_username) or ADMIN_USERNAME
+    return 200, {"ok": True, "unlocked": True, "username": who, "email": clean_email(admin_email), "valid_roles": list(VALID_ROLES)}
 
 
 def list_privileged_roles(
@@ -209,16 +273,19 @@ def list_privileged_roles(
     platform_hdr: str,
     user_agent: str,
     admin_password: str = "",
+    admin_email: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    if not is_admin_allowed(admin_username, platform_hdr, user_agent):
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    if not allowed:
         return 403, {"ok": False, "error": "Unauthorized."}
-    if not verify_admin_password(admin_password):
+    if not auth_ok:
         return 403, {"ok": False, "locked": True, "error": "Admin password required."}
     with _DB_LOCK:
         conn = _v7_conn()
         try:
             rows = conn.execute(
-                "SELECT username, role, coins, updated_at, updated_by FROM user_roles WHERE lower(role) IN ('vip', 'bug_hunter') ORDER BY role DESC, username ASC"
+                "SELECT username, email, role, coins, updated_at, updated_by FROM user_roles "
+                "WHERE lower(role) IN ('admin', 'vip', 'bug_hunter', 'early_access') ORDER BY role DESC, username ASC"
             ).fetchall()
             users = [dict(r) for r in rows]
         finally:
@@ -227,14 +294,15 @@ def list_privileged_roles(
 
 
 def reset_all_privileged_roles() -> int:
-    """Demote all existing VIP and Bug Hunter rows (excluding sherlock.fy) back to normal."""
+    """Demote all existing VIP and Bug Hunter rows (excluding sherlock.fy / admin email) back to normal."""
     now_ts = int(time.time())
     with _DB_LOCK:
         conn = _v7_conn()
         try:
             cur = conn.execute(
-                "UPDATE user_roles SET role = 'normal', updated_at = ?, updated_by = ? WHERE lower(role) IN ('vip', 'bug_hunter') AND lower(username) != ?",
-                (now_ts, ADMIN_USERNAME, ADMIN_USERNAME),
+                "UPDATE user_roles SET role = 'normal', updated_at = ?, updated_by = ? "
+                "WHERE lower(role) IN ('vip', 'bug_hunter', 'early_access') AND lower(username) != ? AND lower(email) != ?",
+                (now_ts, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_EMAIL),
             )
             conn.commit()
             return int(cur.rowcount or 0)
@@ -242,24 +310,30 @@ def reset_all_privileged_roles() -> int:
             conn.close()
 
 
-def get_user_role(username: str, is_vip_legacy: bool = False) -> str:
+def get_user_role(username: str, is_vip_legacy: bool = False, email: str = "") -> str:
+    em = clean_email(email)
     u = clean_username(username)
-    if not u:
-        return "normal"
-    if u.lower() == ADMIN_USERNAME:
+    if em == ADMIN_EMAIL or u.lower() == ADMIN_EMAIL or u.lower() == ADMIN_USERNAME:
         return "admin"
+    if not u and not em:
+        return "normal"
 
     # Try cloud Supabase first if column exists
-    ok, _, data = _sb_req("GET", "clipify_accounts", params={"username": f"ilike.{u}", "select": "username,role"})
-    if ok and isinstance(data, list) and data and isinstance(data[0], dict) and data[0].get("role"):
-        r = str(data[0]["role"]).strip().lower()
-        if r in ROLE_LIMITS_PER_HOUR:
-            return r
+    if u:
+        ok, _, data = _sb_req("GET", "clipify_accounts", params={"username": f"ilike.{u}", "select": "username,role"})
+        if ok and isinstance(data, list) and data and isinstance(data[0], dict) and data[0].get("role"):
+            r = str(data[0]["role"]).strip().lower()
+            if r in ROLE_LIMITS_PER_HOUR:
+                return r
 
     with _DB_LOCK:
         conn = _v7_conn()
         try:
-            row = conn.execute("SELECT role FROM user_roles WHERE lower(username) = lower(?)", (u,)).fetchone()
+            row = None
+            if em:
+                row = conn.execute("SELECT role FROM user_roles WHERE lower(email) = lower(?) OR lower(username) = lower(?)", (em, em)).fetchone()
+            if not row and u:
+                row = conn.execute("SELECT role FROM user_roles WHERE lower(username) = lower(?) OR lower(email) = lower(?)", (u, u)).fetchone()
             if row and str(row["role"]).lower() in ROLE_LIMITS_PER_HOUR:
                 return str(row["role"]).lower()
         finally:
@@ -354,7 +428,7 @@ def _fetch_cloud_roles_map() -> dict[str, list[str]]:
                     if not uk:
                         continue
                     vals = v if isinstance(v, list) else str(v or "").replace(";", ",").split(",")
-                    clean = [str(x).strip().lower() for x in vals if str(x).strip().lower() in ("admin", "vip", "bug_hunter")]
+                    clean = [str(x).strip().lower() for x in vals if str(x).strip().lower() in ("admin", "vip", "bug_hunter", "early_access")]
                     if clean:
                         out[uk] = sorted(set(clean))
                 return out
@@ -406,43 +480,48 @@ def assign_role(
     platform_hdr: str,
     user_agent: str,
     admin_password: str = "",
+    admin_email: str = "",
+    target_email: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    if not is_admin_allowed(admin_username, platform_hdr, user_agent):
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    if not allowed:
         return 403, {"ok": False, "error": "Unauthorized."}
-    if not verify_admin_password(admin_password):
+    if not auth_ok:
         return 403, {"ok": False, "locked": True, "error": "Admin password required."}
 
-    target = clean_username(target_username)
-    role = str(new_role or "").strip().lower()
+    raw_target = str(target_username or "").strip()
+    em = clean_email(target_email) or clean_email(raw_target)
+    target = clean_email(raw_target) if em and raw_target.lower() == em else clean_username(raw_target)
+    if not target and em:
+        target = em
+    role = str(new_role or "").strip().lower().replace(" ", "_")
     if not target:
-        return 400, {"ok": False, "error": "Enter a valid target username."}
+        return 400, {"ok": False, "error": "Enter a valid username or Gmail address."}
     if role not in VALID_ROLES:
         return 400, {"ok": False, "error": f"Role must be one of: {', '.join(VALID_ROLES)}."}
 
+    actor = clean_email(admin_email) or clean_username(admin_username) or ADMIN_EMAIL
     cloud_synced = False
-    ok_acc, _, acc_rows = _sb_req("GET", "clipify_accounts", params={"username": f"ilike.{target}", "select": "username"})
-    if ok_acc and isinstance(acc_rows, list) and acc_rows:
-        exact_name = acc_rows[0]["username"]
-        ok_upd, _, _ = _sb_req("PATCH", "clipify_accounts", params={"username": f"eq.{exact_name}"}, body={"role": role})
-        cloud_synced = bool(ok_upd)
-        _sb_req("POST", "clipify_admin_audit", body={"admin_username": ADMIN_USERNAME, "target_username": exact_name, "new_role": role})
-
     manifest_ok = _sync_roles_manifest_cloud(target, role)
-    cloud_synced = bool(cloud_synced or manifest_ok)
+    cloud_synced = bool(manifest_ok)
 
     now_ts = int(time.time())
     with _DB_LOCK:
         conn = _v7_conn()
         try:
             conn.execute(
-                """INSERT INTO user_roles (username, role, coins, updated_at, updated_by)
-                   VALUES (?, ?, 5.0, ?, ?)
-                   ON CONFLICT(username) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
-                (target, role, now_ts, ADMIN_USERNAME),
+                """INSERT INTO user_roles (username, email, role, coins, updated_at, updated_by)
+                   VALUES (?, ?, ?, 5.0, ?, ?)
+                   ON CONFLICT(username) DO UPDATE SET
+                     email=CASE WHEN excluded.email != '' THEN excluded.email ELSE user_roles.email END,
+                     role=excluded.role,
+                     updated_at=excluded.updated_at,
+                     updated_by=excluded.updated_by""",
+                (target, em, role, now_ts, actor),
             )
             conn.execute(
                 "INSERT INTO admin_audit (admin_username, target_username, new_role, created_at) VALUES (?, ?, ?, ?)",
-                (ADMIN_USERNAME, target, role, now_ts),
+                (actor, target, role, now_ts),
             )
             conn.commit()
         finally:
@@ -451,23 +530,43 @@ def assign_role(
     return 200, {
         "ok": True,
         "username": target,
+        "email": em,
         "role": role,
+        "role_label": ROLE_LABELS.get(role, role),
         "limit_per_hour": ROLE_LIMITS_PER_HOUR[role],
         "cloud_synced": cloud_synced,
     }
 
 
-def lookup_user_role(admin_username: str, target_username: str, platform_hdr: str, user_agent: str, admin_password: str = "") -> tuple[int, dict[str, Any]]:
-    if not is_admin_allowed(admin_username, platform_hdr, user_agent):
+def lookup_user_role(
+    admin_username: str,
+    target_username: str,
+    platform_hdr: str,
+    user_agent: str,
+    admin_password: str = "",
+    admin_email: str = "",
+) -> tuple[int, dict[str, Any]]:
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    if not allowed:
         return 403, {"ok": False, "error": "Unauthorized."}
-    if not verify_admin_password(admin_password):
+    if not auth_ok:
         return 403, {"ok": False, "locked": True, "error": "Admin password required."}
-    target = clean_username(target_username)
+    raw_target = str(target_username or "").strip()
+    em = clean_email(raw_target)
+    target = em or clean_username(raw_target)
     if not target:
-        return 400, {"ok": False, "error": "Username required."}
-    role = get_user_role(target)
+        return 400, {"ok": False, "error": "Username or Gmail required."}
+    role = get_user_role(target, email=em)
     coins = get_user_coins(target)
-    return 200, {"ok": True, "username": target, "role": role, "coins": coins, "limit_per_hour": ROLE_LIMITS_PER_HOUR.get(role)}
+    return 200, {
+        "ok": True,
+        "username": target,
+        "email": em,
+        "role": role,
+        "role_label": ROLE_LABELS.get(role, role),
+        "coins": coins,
+        "limit_per_hour": ROLE_LIMITS_PER_HOUR.get(role),
+    }
 
 
 # ---------------------------------------------------------------------------

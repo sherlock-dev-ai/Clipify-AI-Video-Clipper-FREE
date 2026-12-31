@@ -924,11 +924,11 @@
 
     $('acBtnWatchAdTokens')?.addEventListener('click', () => {
       if (window.ClipifyAccount && typeof window.ClipifyAccount.watchAdForToken === 'function') {
-        setExtendStatus('Opening rewarded ad… Complete it to earn +1 token.', '');
+        setExtendStatus('Opening rewarded ad… Complete it to earn +0.1 token.', '');
         window.ClipifyAccount.watchAdForToken((res) => {
           updateTokenBalanceDisplay();
           if (res?.ok) {
-            setExtendStatus(`✓ +1 token earned! Balance: ${Number(res.tokens ?? getDisplayedBalance()).toFixed(2).replace(/\.00$/, '')}`, 'ok');
+            setExtendStatus(`✓ +0.1 token earned! Balance: ${Number(res.tokens ?? getDisplayedBalance()).toFixed(2).replace(/\.?0+$/, '')}`, 'ok');
           } else {
             setExtendStatus(res?.error || 'Ad was not completed.', 'err');
           }

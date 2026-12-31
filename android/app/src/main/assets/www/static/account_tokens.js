@@ -1,13 +1,13 @@
 /* Clipify AI — Account, Cloudflare D1 Tokens API & Google AdMob Rewarded Ads
  * Backend: https://db.projectclipzy.workers.dev (Authorization: Bearer <JWT>)
  *   GET  /api/tokens         -> { tokens: number }
- *   POST /api/tokens/reward  -> { amount: 1 } -> { ok: true, tokens: number }
+ *   POST /api/tokens/reward  -> { amount: 0.1 } -> { ok: true, tokens: number }
  *   POST /api/tokens/spend   -> { amount: 1 } -> { ok: true, tokens: number } | 400 { error: "Insufficient tokens" }
  *
  * Flows:
  *   - Guest tries to generate -> prompts sign-in / create account (Google or Discord).
  *   - Signed-in user tries to generate -> opens Clip Gate modal: Spend 1 Token OR Watch 1 Ad (Free).
- *   - Account & Token section -> shows live Cloudflare D1 balance + "Watch Ad (+1 Token)".
+ *   - Account & Token section -> shows live Cloudflare D1 balance + "Watch Ad (+0.1 Token)".
  *   - Android uses native AdMob Rewarded Ads (AndroidBridge.showRewardedAd); reward/generation
  *     fires strictly inside OnUserEarnedRewardListener (window.onAdMobRewardResult).
  */
@@ -17,6 +17,7 @@
   window.__clipifyAccountTokensInit = true;
 
   const API_BASE = 'https://db.projectclipzy.workers.dev';
+  const AD_REWARD_AMOUNT = 0.1;
   const SESSION_KEY = 'clipify_supabase_session_v1';
   const JWT_KEY = 'clipify_cf_jwt_v1';
   const PROMO_STORAGE_KEY = 'clipify_redeemed_promos_v1';
@@ -213,9 +214,10 @@
     }
   }
 
-  async function rewardTokens(amount = 1) {
+  async function rewardTokens(amount = AD_REWARD_AMOUNT) {
     const jwt = getJwt();
     if (!jwt) return { ok: false, status: 401, error: 'Sign in required.' };
+    const cleanAmt = Math.round((Number(amount) || AD_REWARD_AMOUNT) * 100) / 100;
     try {
       const r = await fetch(`${API_BASE}/api/tokens/reward`, {
         method: 'POST',
@@ -223,7 +225,7 @@
           'Content-Type': 'application/json',
           Authorization: `Bearer ${jwt}`,
         },
-        body: JSON.stringify({ amount: Number(amount) || 1 }),
+        body: JSON.stringify({ amount: cleanAmt }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) {
@@ -291,7 +293,7 @@
     const gateBtn = document.getElementById('cgWatchAdBtn');
     if (acctBtn) {
       acctBtn.disabled = !!busy;
-      acctBtn.textContent = busy ? 'Loading Ad…' : 'Watch Ad (+1 Token)';
+      acctBtn.textContent = busy ? 'Loading Ad…' : `Watch Ad (+${AD_REWARD_AMOUNT} Token)`;
     }
     if (gateBtn) {
       gateBtn.disabled = !!busy;
@@ -305,15 +307,15 @@
     adResultCallback = null;
     if (purpose === 'token') {
       if (!rewarded) {
-        const msg = errorMsg || 'Ad not completed. Watch the full ad to earn +1 token.';
+        const msg = errorMsg || `Ad not completed. Watch the full ad to earn +${AD_REWARD_AMOUNT} token.`;
         setAccountAdStatus(msg, '#f87171');
         if (typeof cbExternal === 'function') cbExternal({ ok: false, error: msg });
         return;
       }
-      setAccountAdStatus('Ad completed! Crediting +1 token…', '#a1a1aa');
-      const res = await rewardTokens(1);
+      setAccountAdStatus(`Ad completed! Crediting +${AD_REWARD_AMOUNT} token…`, '#a1a1aa');
+      const res = await rewardTokens(AD_REWARD_AMOUNT);
       if (res.ok) {
-        setAccountAdStatus(`✓ +1 Token added! Balance: ${fmtTokens(res.tokens)}`, '#4ade80');
+        setAccountAdStatus(`✓ +${AD_REWARD_AMOUNT} Token added! Balance: ${fmtTokens(res.tokens)}`, '#4ade80');
       } else {
         setAccountAdStatus(res.error || 'Could not credit token reward.', '#f87171');
       }
@@ -499,9 +501,9 @@
                 <div style="font-size:1.95rem;line-height:1.1;font-weight:900;font-variant-numeric:tabular-nums;" id="catTokenBalance">0</div>
               </div>
             </div>
-            <button type="button" class="cat-btn cat-btn-primary" id="catWatchAdBtn" style="white-space:nowrap;">Watch Ad (+1 Token)</button>
+            <button type="button" class="cat-btn cat-btn-primary" id="catWatchAdBtn" style="white-space:nowrap;">Watch Ad (+0.1 Token)</button>
           </div>
-          <div style="font-size:0.78rem;color:#a1a1aa;line-height:1.4;">Complete 1 short rewarded ad to earn <b style="color:#fff;">+1 Token</b>. Spend 1 token to generate instantly without waiting for an ad.</div>
+          <div style="font-size:0.78rem;color:#a1a1aa;line-height:1.4;">Complete 1 short rewarded ad to earn <b style="color:#fff;">+0.1 Token</b> (10 ads = 1 token). Spend 1 token to generate instantly without waiting for an ad.</div>
           <div id="catAdStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
         </div>
         <div class="cat-card">
@@ -513,8 +515,9 @@
           <div id="catPromoStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
         </div>
         <div id="catRefreshMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:14px;"></div>
-        <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:6px;border-top:1px solid #262626;">
-          <button type="button" class="cat-btn" id="catLogoutBtn">Sign Out</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px;border-top:1px solid #262626;">
+          <button type="button" class="cat-btn" id="catAdminPanelBtn" style="display:none;border-color:#52525b;">🔒 Admin Panel</button>
+          <button type="button" class="cat-btn" id="catLogoutBtn" style="margin-left:auto;">Sign Out</button>
         </div>
       </div>
     `;
@@ -534,6 +537,16 @@
       $('catHeroPfp').src = safeAvatar(activeSession.avatar_url || activeSession.pfp_url);
       $('catTokenBalance').textContent = fmtTokens(activeSession.tokens);
       $('catAcctIdPill').textContent = activeSession.user_id ? `ID: ${String(activeSession.user_id).slice(0, 10)}` : 'Active';
+      const admBtn = $('catAdminPanelBtn');
+      if (admBtn) {
+        const em = String(activeSession.email || '').trim().toLowerCase();
+        const un = String(activeSession.username || '').trim().toLowerCase();
+        const isAdm = (typeof window.ClipifyIsAdminUser === 'function' && window.ClipifyIsAdminUser())
+          || em === 'gauthamnairindia@gmail.com'
+          || un === 'sherlock.fy'
+          || un === 'gauthamnairindia@gmail.com';
+        admBtn.style.display = isAdm ? 'inline-flex' : 'none';
+      }
       updateBadges();
     }
     window.__clipifyAcctRefreshUI = refreshUI;
@@ -541,6 +554,10 @@
     $('catCloseBtn').addEventListener('click', () => wrap.classList.remove('open'));
     wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.classList.remove('open'); });
     $('catWatchAdBtn').addEventListener('click', () => triggerWatchAdForToken());
+    $('catAdminPanelBtn')?.addEventListener('click', () => {
+      wrap.classList.remove('open');
+      if (typeof window.openClipifyAdminPanel === 'function') window.openClipifyAdminPanel();
+    });
 
     async function handlePromoSubmit() {
       const inp = $('catPromoInput');

@@ -84,18 +84,6 @@
             android:layout_marginEnd="6dp" />
 
         <ImageButton
-            android:id="@+id/btn_header_tour"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@drawable/bg_icon_btn_round"
-            android:padding="7dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_nav_assistant"
-            android:tint="#E4E4E7"
-            android:contentDescription="Clippy AI Assistant"
-            android:layout_marginEnd="6dp" />
-
-        <ImageButton
             android:id="@+id/btn_header_github"
             android:layout_width="32dp"
             android:layout_height="32dp"
@@ -125,6 +113,47 @@
         android:background="#000000"
         app:layout_constraintTop_toBottomOf="@id/header_divider"
         app:layout_constraintBottom_toTopOf="@id/bottom_nav_scroll" />
+
+    <!-- Animated "Update available" arrow callout pointing right up at btn_header_update -->
+    <LinearLayout
+        android:id="@+id/layout_update_callout"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:visibility="gone"
+        android:elevation="24dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="84dp"
+        app:layout_constraintTop_toBottomOf="@id/header_layout"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:id="@+id/tv_update_arrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="▲"
+            android:textColor="#22C55E"
+            android:textSize="13sp"
+            android:includeFontPadding="false"
+            android:layout_marginBottom="-4dp" />
+
+        <TextView
+            android:id="@+id/tv_update_callout_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Update available!"
+            android:textColor="#ECFDF5"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:background="@drawable/bg_pill_dark" />
+    </LinearLayout>
 
     <!-- Progress Indicator Overlay -->
     <ProgressBar

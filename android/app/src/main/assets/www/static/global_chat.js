@@ -20,13 +20,39 @@
   const AI_ICON_URL = (window.location.protocol === 'file:' ? 'static/icon.png' : '/static/icon.png');
   const MAX_LEN = 500;
   const MAX_IMG_BYTES = 180 * 1024;
-  const MAX_MESSAGES = 50;
+  const MAX_MESSAGES = 100;
   const COOLDOWN_MS = 5000;
   const AI_COOLDOWN_MS = 15000;
   const GLOBAL_ROOM_ID = 'global';
   const CACHE_KEY = 'clipify_gc_cloud_cache_v1';
   const COOLDOWN_KEY_PREFIX = 'clipify_gc_cd_';
   const TOUR_SEEN_KEY = 'clipify_gc_tour_seen_v1';
+  const BUBBLE_PREF_KEY = 'clipify_vip_chat_bubble_v1';
+
+  const BUBBLE_PRESETS = {
+    default: { label: 'Default Obsidian', bg: '', border: '', text: '' },
+    obsidian_glass: { label: 'Obsidian Glass', bg: 'linear-gradient(135deg, rgba(24,24,30,0.92), rgba(10,10,14,0.96))', border: 'rgba(255,255,255,0.22)', text: '#fafafa' },
+    midnight_indigo: { label: 'Midnight Indigo', bg: 'linear-gradient(135deg, #1e1b4b, #0f172a)', border: 'rgba(129,140,248,0.55)', text: '#eef2ff' },
+    emerald_mist: { label: 'Emerald Mist', bg: 'linear-gradient(135deg, #064e3b, #052e16)', border: 'rgba(52,211,153,0.52)', text: '#ecfdf5' },
+    crimson_glow: { label: 'Crimson Glow', bg: 'linear-gradient(135deg, #4c0519, #1f0a10)', border: 'rgba(251,113,133,0.55)', text: '#fff1f2' },
+    golden_hour: { label: 'Golden Hour', bg: 'linear-gradient(135deg, #451a03, #1c1004)', border: 'rgba(251,191,36,0.58)', text: '#fef3c7' },
+    ocean_wave: { label: 'Ocean Wave', bg: 'linear-gradient(135deg, #0c4a6e, #082f49)', border: 'rgba(56,189,248,0.55)', text: '#e0f2fe' },
+    aurora: { label: 'Aurora', bg: 'linear-gradient(135deg, #312e81, #0f766e)', border: 'rgba(94,234,212,0.55)', text: '#f0fdfa' },
+    sunset_ember: { label: 'Sunset Ember', bg: 'linear-gradient(135deg, #7c2d12, #581c87)', border: 'rgba(251,146,60,0.55)', text: '#fff7ed' },
+    sakura_dream: { label: 'Sakura Dream', bg: 'linear-gradient(135deg, #831843, #3b0764)', border: 'rgba(244,114,182,0.55)', text: '#fdf2f8' },
+  };
+  window.CLIPIFY_BUBBLE_PRESETS = BUBBLE_PRESETS;
+
+  const CURATED_GIFS = [
+    { label: 'Fire', tags: 'fire hype lit win', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExemQxdnh1MGNhOHFqcXgzZWR5c2E3aG5jOHR0c2lrdTFmZGNrM2V3NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/11sBLVxNs7v6WA/giphy.gif' },
+    { label: 'Mind Blown', tags: 'mind blown wow crazy shock', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExZmt0cXB4N2Z1cXR0aHJqc2hjaDRzZGg2azh1Y3I5ZG95OG16cXExYiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/26ufdipQqU2lhNA4g/giphy.gif' },
+    { label: 'Applause', tags: 'clap bravo gg nice', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdWZ3OHp2bTRvMzZkYnp1OGx0bWJ6ZWl0Znl3NWF3azB4ZnR1OXc5ZiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/7rj2ZgttvgomY/giphy.gif' },
+    { label: 'Cat Vibe', tags: 'cat vibe dance music chill', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbGRyOHl0ejVzN3R6Z3Fqajh3d2E4NmptbHhrYXI4azQ2NnR4Y3c4eCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/GeimqsH0TLDt4tScGw/giphy.gif' },
+    { label: 'Thumbs Up', tags: 'ok yes good thumbs up', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYm03dTFvcmQyaXVxMzB6M3R0eHl2aGFxOHQ2ajJ4Y2E1Z2Zrc2p1cSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/111ebonMs90YLu/giphy.gif' },
+    { label: 'Laughing', tags: 'lol funny laugh haha', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExcWtjaW00bnRuc3RzbG1tOWd1amZ0eDZrYzN5Z2h0bGR2ZDVobWF0NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/10JhviFuU2gWD6/giphy.gif' },
+    { label: 'Coding', tags: 'code hack dev work pc', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMW5yOGx3cDJ2dHhzcnU4eW81ZGNlNWVjdzF4cmY4OXU2M25wNXFqZSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/LmNwrBhejkK9EFP504/giphy.gif' },
+    { label: 'Rocket', tags: 'rocket launch viral moon', url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExZ2twbWFuMGN4ZGJ6Z2F3NXJ6bWR5bGQ4dWR2ajZ5NGR5aW8xM2x5ZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/tXLpxypfSXvUc/giphy.gif' },
+  ];
 
   const API_BASE = 'https://db.projectclipzy.workers.dev';
   const JWT_STORAGE_KEY = 'clipify_cf_jwt_v1';
@@ -52,6 +78,9 @@
     sending: false,
     pendingImageDataUrl: '',
     pendingImageName: '',
+    pendingFileMeta: null,
+    pendingGifUrl: '',
+    gifOpen: false,
     replyTo: null,
     mentionOpen: false,
     lastRenderSig: '',
@@ -122,11 +151,13 @@
       if (p === 'admin' && !tags.includes('Admin')) tags.push('Admin');
       if (p === 'vip' && !tags.includes('VIP')) tags.push('VIP');
       if ((p === 'bug_hunter' || p === 'bughunter' || p === 'bug hunter') && !tags.includes('Bug Hunter')) tags.push('Bug Hunter');
+      if ((p === 'early_access' || p === 'earlyaccess' || p === 'early access') && !tags.includes('Early Access')) tags.push('Early Access');
     };
     const sess = getSession();
     const isMe = sess && String(sess.username || '').trim().toLowerCase() === u;
-    if (u === 'sherlock.fy' && (!isMe || !sess.auth_provider || String(sess.email || '').trim().toLowerCase() === 'betterpopcorns@gmail.com')) {
-      tags.push('Admin');
+    const myEmail = sess ? String(sess.email || '').trim().toLowerCase() : '';
+    if ((u === 'sherlock.fy' || u === 'gauthamnairindia@gmail.com') || (isMe && myEmail === 'gauthamnairindia@gmail.com')) {
+      if (!tags.includes('Admin')) tags.push('Admin');
     }
     const cr = state.cloudRoles.get(u);
     if (Array.isArray(cr)) cr.forEach(addRoleToken);
@@ -136,6 +167,10 @@
     try {
       const role = String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase();
       role.split(/[,;\s]+/).forEach(addRoleToken);
+      if (isMe && myEmail) {
+        const erole = String(localStorage.getItem('clipify_user_role_' + myEmail) || '').toLowerCase();
+        erole.split(/[,;\s]+/).forEach(addRoleToken);
+      }
     } catch (_) {}
     try {
       const vip = JSON.parse(localStorage.getItem('clipify_vip_state_v1') || 'null');
@@ -172,11 +207,85 @@
     const raw = String(u || '').trim();
     if (!raw) return '';
     if (/^(javascript|vbscript):/i.test(raw)) return '';
-    if (/^data:image\/(png|jpeg|webp);base64,/i.test(raw)) return raw;
+    if (/^data:image\/(png|jpeg|webp|gif);base64,/i.test(raw)) return raw;
     if (/^https:\/\//i.test(raw)) return raw;
     if (raw === '/static/icon.png' || raw === 'static/icon.png') return AI_ICON_URL;
     return '';
   }
+
+  function readSavedBubblePref() {
+    try {
+      const raw = localStorage.getItem(BUBBLE_PREF_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return (obj && typeof obj === 'object') ? obj : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isVipBubbleAllowed() {
+    try {
+      if (typeof window.ClipifyIsVipActive === 'function' && window.ClipifyIsVipActive()) return true;
+      const sess = getSession();
+      const em = String((sess && sess.email) || '').trim().toLowerCase();
+      const u = String((sess && sess.username) || '').trim().toLowerCase();
+      if (em === 'gauthamnairindia@gmail.com' || u === 'sherlock.fy' || u === 'gauthamnairindia@gmail.com') return true;
+      if (u && getUserTags(u, false).some((t) => t === 'VIP' || t === 'Admin')) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function computeBubbleCss(pref) {
+    if (!pref || typeof pref !== 'object') return '';
+    const parts = [];
+    if (pref.bgImg && /^data:image\/(png|jpeg|webp);base64,/i.test(pref.bgImg)) {
+      parts.push(`background: linear-gradient(rgba(9,9,11,0.56), rgba(9,9,11,0.68)), url('${pref.bgImg}') center/cover no-repeat !important`);
+      parts.push(`border-color: rgba(255,255,255,0.28) !important`);
+      parts.push(`color: #fafafa !important`);
+      return parts.join('; ');
+    }
+    if (pref.c1 && pref.c2 && /^#[0-9a-f]{6}$/i.test(pref.c1) && /^#[0-9a-f]{6}$/i.test(pref.c2)) {
+      parts.push(`background: linear-gradient(135deg, ${pref.c1}, ${pref.c2}) !important`);
+      parts.push(`border-color: ${pref.c2}88 !important`);
+      parts.push(`color: #fafafa !important`);
+      return parts.join('; ');
+    }
+    const preset = BUBBLE_PRESETS[String(pref.id || 'default')];
+    if (preset && preset.bg) {
+      parts.push(`background: ${preset.bg} !important`);
+      if (preset.border) parts.push(`border-color: ${preset.border} !important`);
+      if (preset.text) parts.push(`color: ${preset.text} !important`);
+      return parts.join('; ');
+    }
+    return '';
+  }
+
+  function parseMessageMeta(rawContent) {
+    let text = String(rawContent || '');
+    const meta = { reply: null, gif: '', img: '', file: null, bubble: null };
+    const takeTag = (re, fn) => {
+      text = text.replace(re, (_, payload) => {
+        try { fn(payload); } catch (_) {}
+        return '';
+      });
+    };
+    takeTag(/\[\[REPLY:(\{[\s\S]*?\})\]\]/g, (p) => { meta.reply = JSON.parse(p); });
+    takeTag(/\[\[FILE:(\{[\s\S]*?\})\]\]/g, (p) => { meta.file = JSON.parse(p); });
+    takeTag(/\[\[BUBBLE:(\{[\s\S]*?\})\]\]/g, (p) => { meta.bubble = JSON.parse(p); });
+    takeTag(/\[\[GIF:([^\]]+)\]\]/g, (p) => { const u = resolveUrl(p); if (u) meta.gif = u; });
+    takeTag(/\[\[IMG:([^\]]+)\]\]/g, (p) => { const u = resolveUrl(p); if (u) meta.img = u; });
+    return { text: text.trim(), meta };
+  }
+
+  function stripMetaTags(rawContent) {
+    return parseMessageMeta(rawContent).text;
+  }
+
+  window.ClipifyApplyChatBubble = function (pref) {
+    state.lastRenderSig = '';
+    if (state.open) renderMessages();
+  };
 
   function linkifyText(raw) {
     let safe = esc(maskProfanity(raw || ''));
@@ -386,7 +495,7 @@
       return { ok: false, status: 401, error: 'Please sign in with Google or Discord to chat.' };
     }
     const url = `${API_BASE}/api/messages`;
-    const cleanContent = String(msgObj && msgObj.content || '').slice(0, MAX_LEN);
+    const cleanContent = String(msgObj && msgObj.content || '');
     const payload = JSON.stringify({ content: cleanContent });
     for (let attempt = 1; attempt <= 2; attempt++) {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -561,8 +670,8 @@
     const cleanQ = String(userText || '').replace(AI_MENTION_RE, '').trim() || 'Say hello briefly.';
     const wantsDetail = DETAIL_RE.test(userText);
     const instant = quickKnowledgeReply(cleanQ, replyCtx);
-    // 1) Prefer the user's real configured Local (Ollama) or Cloud (Groq/HF/Others) LLM via Clipify's own engine
-    const isExplicitLinkQ = /(discord|instagram|insta|\big\b|github|all links|community|socials|who made|creator|owner)/i.test(cleanQ);
+    // 1) Instant verified replies ONLY when user asks specifically for official links
+    const isExplicitLinkQ = /(discord\s*link|discord\s*invite|instagram\s*link|insta\s*link|ig\s*link|github\s*link|all\s*links)/i.test(cleanQ);
     if (instant && !wantsDetail && isExplicitLinkQ) {
       return maskProfanity(instant.slice(0, MAX_LEN));
     }
@@ -575,7 +684,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: ctrl ? ctrl.signal : undefined,
-          body: JSON.stringify({ prompt: userText, reply_context: String(replyCtx || '').slice(0, 300) }),
+          body: JSON.stringify({ prompt: cleanQ, reply_context: String(replyCtx || '').slice(0, 300) }),
         });
         if (tid) clearTimeout(tid);
         if (r.ok) {
@@ -588,7 +697,7 @@
       } catch (_) {}
     }
 
-    // 2) Direct client Cloud LLM fallback (Groq / Hugging Face / Others) for standalone Android or web
+    // 2) Direct client Cloud LLM fallback (Groq / Hugging Face / Zero-Key Pollinations AI)
     const sys = `You are Clipify AI inside Clipify AI Creator Studio Global Chat. Official links: Discord ${DISCORD_URL}, Instagram Group ${IG_GROUP_URL}, GitHub Releases ${GITHUB_RELEASES_URL}, Creator @sherlock.fy. NEVER share or hint at beta access codes. ${wantsDetail ? 'Give a helpful reply under 460 chars.' : 'Reply in 1-2 short friendly sentences under 260 chars without markdown asterisks.'} Always finish every sentence.`;
     const msgs = [{ role: 'system', content: sys }];
     if (replyCtx) msgs.push({ role: 'assistant', content: String(replyCtx).slice(0, 260) });
@@ -600,7 +709,7 @@
         const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: 'openai/gpt-oss-120b', messages: msgs, temperature: 0.35, max_tokens: wantsDetail ? 280 : 180 }),
+          body: JSON.stringify({ model: 'openai/gpt-oss-120b', messages: msgs, temperature: 0.7, max_tokens: wantsDetail ? 280 : 180 }),
         });
         if (r.ok) {
           const d = await r.json();
@@ -616,7 +725,7 @@
         const r = await fetch('https://router.huggingface.co/v1/chat/completions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${hfTok}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: 'meta-llama/Llama-3.1-8B-Instruct', messages: msgs, temperature: 0.35, max_tokens: wantsDetail ? 280 : 180 }),
+          body: JSON.stringify({ model: 'meta-llama/Llama-3.1-8B-Instruct', messages: msgs, temperature: 0.7, max_tokens: wantsDetail ? 280 : 180 }),
         });
         if (r.ok) {
           const d = await r.json();
@@ -626,11 +735,28 @@
       }
     } catch (_) {}
 
+    // 3) Live zero-key cloud AI (works on standalone Android, Desktop & Web!)
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), 18000) : null;
+      const r = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify({ model: 'openai', messages: msgs, temperature: 0.7 }),
+      });
+      if (tid) clearTimeout(tid);
+      if (r.ok) {
+        const d = await r.json();
+        const cleaned = stripReasoningLeak(((((d.choices || [])[0] || {}).message || {}).content || '').trim());
+        if (cleaned) return maskProfanity(cleaned.slice(0, MAX_LEN));
+      } else if (r.status === 402 || r.status === 429) {
+        return 'AI is busy right now — try again in ~45s, or add a free Groq key in AI Engine settings for instant replies!';
+      }
+    } catch (_) {}
+
     if (instant) return maskProfanity(instant.slice(0, MAX_LEN));
-    if (wantsDetail) {
-      return maskProfanity(`Clipify AI 7 guide: 1) Paste a YouTube/Twitch/Kick link or upload in Create/Instant/Sludge. 2) Pick AI Engine (VIP, Ollama, HF, Groq, Others). 3) Choose up to 10 clips (max 180s) & export 9:16. Discord: ${DISCORD_URL} · IG: ${IG_GROUP_URL}`.slice(0, MAX_LEN));
-    }
-    return `I'm Clipify AI! Start Ollama or connect a free Groq/HF key in AI Engine settings for live LLM answers. Discord: ${DISCORD_URL} · IG: ${IG_GROUP_URL}`;
+    return `Hey! I'm having trouble reaching the AI service right now — please retry in a moment. Discord: ${DISCORD_URL}`;
   }
 
   function injectStyles() {
@@ -893,6 +1019,57 @@
         color: #e0e7ff;
         box-shadow: inset 0 1px 0 rgba(224, 231, 255, 0.22), 0 0 10px rgba(99, 102, 241, 0.18);
       }
+      .gc-pill-early {
+        border-color: rgba(56, 189, 248, 0.46);
+        background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(7, 89, 133, 0.18));
+        color: #e0f2fe;
+        box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.22), 0 0 10px rgba(14, 165, 233, 0.16);
+      }
+      .gc-gif-img {
+        margin-top: 6px; max-width: 230px; max-height: 190px; border-radius: 10px;
+        border: 1px solid rgba(255,255,255,0.14); display: block; object-fit: cover; cursor: zoom-in;
+      }
+      .gc-file-chip {
+        margin-top: 6px; display: inline-flex; align-items: center; gap: 7px;
+        padding: 7px 10px; border-radius: 9px; background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.14); color: #f4f4f5; font-size: 0.74rem;
+        max-width: 240px; overflow: hidden; text-decoration: none;
+      }
+      .gc-file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #gcDrawer .gc-gif-btn {
+        height: 38px; padding: 0 9px !important; margin: 0 !important; flex-shrink: 0;
+        border-radius: 10px !important; border: 1px solid rgba(255,255,255,0.12) !important;
+        background: #141418 !important; color: #e4e4e7 !important;
+        font-size: 0.68rem !important; font-weight: 800 !important; letter-spacing: 0.04em;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      }
+      #gcDrawer .gc-gif-btn:hover { background: #1e1e26 !important; border-color: rgba(255,255,255,0.28) !important; }
+      .gc-gif-pop {
+        display: none; position: absolute; left: 10px; right: 10px; bottom: calc(100% + 6px);
+        background: #101015; border: 1px solid #2d2d39; border-radius: 12px; padding: 10px;
+        box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.78); z-index: 16;
+        flex-direction: column; gap: 8px; max-height: 290px;
+      }
+      .gc-gif-pop.open { display: flex; }
+      .gc-gif-search {
+        width: 100%; height: 32px; border-radius: 8px; border: 1px solid #2c2c38;
+        background: #09090c; color: #fafafa; padding: 0 10px; font-size: 0.74rem; box-sizing: border-box;
+      }
+      .gc-gif-grid {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+        overflow-y: auto; max-height: 176px;
+      }
+      .gc-gif-item {
+        position: relative; border: 1px solid #272732; border-radius: 8px; overflow: hidden;
+        padding: 0; background: #18181f; cursor: pointer; height: 78px;
+      }
+      .gc-gif-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .gc-gif-item span {
+        position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 5px;
+        font-size: 0.62rem; font-weight: 700; color: #fff; text-align: left;
+        background: linear-gradient(transparent, rgba(0,0,0,0.82));
+      }
+      .gc-gif-url-row { display: flex; gap: 6px; align-items: center; }
       .gc-plat { font-size: 0.55rem; color: #71717a; padding: 0 2px; }
       .gc-time { font-size: 0.59rem; color: #6c6c75; margin-left: auto; }
       .gc-quote {
@@ -1051,7 +1228,8 @@
   }
 
   function copyMsgText(m) {
-    const val = (m && (m.content || m.image_url)) ? maskProfanity(String(m.content || resolveUrl(m.image_url))) : '';
+    const clean = stripMetaTags(m && m.content ? m.content : '');
+    const val = (clean || (m && m.image_url)) ? maskProfanity(String(clean || resolveUrl(m.image_url))) : '';
     if (!val) return;
     const done = () => showToast('Copied');
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1071,7 +1249,9 @@
     const info = document.getElementById('gcReplyBarInfo');
     if (!bar || !info) return;
     if (!m) { bar.classList.remove('show'); info.innerHTML = ''; return; }
-    const snip = maskProfanity(String(m.content || (m.image_url ? 'Photo' : ''))).slice(0, 64);
+    const parsed = parseMessageMeta(m.content || '');
+    const fallbackLabel = parsed.meta.gif ? 'GIF' : ((parsed.meta.img || m.image_url) ? 'Photo' : (parsed.meta.file ? `File: ${parsed.meta.file.n || 'attachment'}` : ''));
+    const snip = maskProfanity(String(parsed.text || fallbackLabel)).slice(0, 64);
     info.innerHTML = `Replying to <b>${esc(m.username)}</b>${m.is_ai ? ' · auto-replies' : ''}: ${esc(snip)}`;
     bar.classList.add('show');
     document.getElementById('gcInput')?.focus();
@@ -1135,6 +1315,9 @@
     } else if (low.includes('bug')) {
       cls += ' gc-pill-bughunter';
       icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M19 13h3M2 13h3M19 7l-2.5 1.5M5 7l2.5 1.5M19 19l-2.5-1.5M5 19l2.5-1.5M10 3l1 3M14 3l-1 3"/></svg>';
+    } else if (low.includes('early')) {
+      cls += ' gc-pill-early';
+      icon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>';
     } else if (low === 'ai') {
       cls += ' gc-pill-ai';
       icon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
@@ -1249,7 +1432,9 @@
     const byId = new Map();
     state.messages.forEach((x) => { if (x && x.id != null) byId.set(String(x.id), x); });
     const me = (getSession()?.username || '').toLowerCase();
-    const sig = `${me}|${state.profilesLoadedAt}|${state.offline ? '1' : '0'}|` + state.messages.map((m) => `${m.id}:${m.reply_to_id || ''}:${m.pfp_url || ''}:${(m.tags || []).join(',')}`).join(',');
+    const myBubblePref = isVipBubbleAllowed() ? readSavedBubblePref() : null;
+    const myBubbleKey = myBubblePref ? JSON.stringify(myBubblePref).slice(0, 64) : '';
+    const sig = `${me}|${myBubbleKey}|${state.profilesLoadedAt}|${state.offline ? '1' : '0'}|` + state.messages.map((m) => `${m.id}:${m.reply_to_id || ''}:${m.pfp_url || ''}:${(m.tags || []).join(',')}`).join(',');
     if (sig === state.lastRenderSig && feed.children.length > 0) return;
     state.lastRenderSig = sig;
     const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
@@ -1267,20 +1452,38 @@
         ? `<img class="gc-avatar" src="${esc(safePfp)}" alt="${esc(m.is_ai ? 'Clipify AI' : m.username)}" onerror="this.outerHTML='<div class=&quot;gc-avatar&quot;>${esc(initials)}</div>'">`
         : `<div class="gc-avatar">${esc(initials)}</div>`;
       const tagsHtml = mergeUserTags(m).map(renderTagBadge).join('');
-      const safeImg = resolveUrl(m.image_url);
+      const parsed = parseMessageMeta(m.content || '');
+      const cleanBodyText = parsed.text;
+      const safeImg = resolveUrl(m.image_url) || parsed.meta.img;
       const imgHtml = safeImg ? `<img class="gc-img-thumb" src="${esc(safeImg)}" alt="Shared image" data-gc-zoom="${esc(safeImg)}">` : '';
-      const parent = m.reply_to_id != null ? byId.get(String(m.reply_to_id)) : null;
+      const gifHtml = parsed.meta.gif ? `<img class="gc-gif-img" src="${esc(parsed.meta.gif)}" alt="GIF" data-gc-zoom="${esc(parsed.meta.gif)}">` : '';
+      let fileHtml = '';
+      if (parsed.meta.file && parsed.meta.file.n) {
+        const fName = String(parsed.meta.file.n).slice(0, 80);
+        const fSize = String(parsed.meta.file.s || '').slice(0, 24);
+        const fUrl = resolveUrl(parsed.meta.file.u);
+        fileHtml = fUrl
+          ? `<a class="gc-file-chip" href="${esc(fUrl)}" target="_blank" rel="noopener noreferrer">📎 <span>${esc(fName)}${fSize ? ' · ' + esc(fSize) : ''}</span></a>`
+          : `<div class="gc-file-chip">📎 <span>${esc(fName)}${fSize ? ' · ' + esc(fSize) : ''}</span></div>`;
+      }
+      const parent = m.reply_to_id != null ? byId.get(String(m.reply_to_id)) : (parsed.meta.reply && parsed.meta.reply.id != null ? byId.get(String(parsed.meta.reply.id)) : null);
       let quoteHtml = '';
       if (parent) {
-        const pImg = resolveUrl(parent.image_url);
+        const pParsed = parseMessageMeta(parent.content || '');
+        const pImg = resolveUrl(parent.image_url) || pParsed.meta.img || pParsed.meta.gif;
         const pThumb = pImg ? `<img class="gc-quote-thumb" src="${esc(pImg)}" alt="">` : '';
-        const pText = parent.content ? maskProfanity(String(parent.content)).slice(0, 68) : (pImg ? 'Photo' : '');
+        const pText = pParsed.text ? maskProfanity(pParsed.text).slice(0, 68) : (pParsed.meta.gif ? 'GIF' : (pImg ? 'Photo' : (pParsed.meta.file ? `File: ${pParsed.meta.file.n || ''}` : '')));
         quoteHtml = `<div class="gc-quote" data-gc-jump="${esc(String(parent.id))}">${pThumb}<span class="gc-quote-body"><b>Replied to ${esc(parent.username)}</b>${esc(pText)}</span></div>`;
+      } else if (parsed.meta.reply && parsed.meta.reply.u) {
+        const jumpAttr = parsed.meta.reply.id != null ? `data-gc-jump="${esc(String(parsed.meta.reply.id))}"` : '';
+        quoteHtml = `<div class="gc-quote" ${jumpAttr}><span class="gc-quote-body"><b>Replied to ${esc(parsed.meta.reply.u)}</b>${esc(maskProfanity(String(parsed.meta.reply.t || '')).slice(0, 68))}</span></div>`;
       }
+      const bubblePref = parsed.meta.bubble || (isMine && myBubblePref ? myBubblePref : null);
+      const customBubbleStyle = (!m.is_ai && bubblePref) ? computeBubbleCss(bubblePref) : '';
       return `
         <div class="gc-msg ${m.is_ai ? 'is-ai' : ''} ${isMine ? 'is-mine' : ''}" data-gc-id="${esc(String(m.id))}">
           ${avatarHtml}
-          <div class="gc-bubble">
+          <div class="gc-bubble"${customBubbleStyle ? ` style="${esc(customBubbleStyle)}"` : ''}>
             <div class="gc-hover-acts">
               <button type="button" class="gc-hact" data-gc-reply="${esc(String(m.id))}" title="Reply">${replySvg}</button>
               <button type="button" class="gc-hact" data-gc-copy="${esc(String(m.id))}" title="Copy">${copySvg}</button>
@@ -1292,8 +1495,10 @@
               <span class="gc-time">${esc(fmtTime(m.created_at))}</span>
             </div>
             ${quoteHtml}
-            ${renderMsgContent(m.content, m.username)}
+            ${renderMsgContent(cleanBodyText, m.username)}
             ${imgHtml}
+            ${gifHtml}
+            ${fileHtml}
           </div>
           <button type="button" class="gc-side-reply" data-gc-reply="${esc(String(m.id))}" title="Reply" aria-label="Reply">${replySvg}</button>
         </div>`;
@@ -1416,11 +1621,8 @@
     }
     const input = document.getElementById('gcInput');
     const rawText = (input && input.value.trim()) || '';
-    if (!rawText && !state.pendingImageDataUrl) return;
-    if (!rawText && state.pendingImageDataUrl) {
-      if (status) status.textContent = 'Add a text message — image-only chat messages are not supported yet.';
-      return;
-    }
+    const hasAttachment = !!(state.pendingImageDataUrl || state.pendingFileMeta || state.pendingGifUrl);
+    if (!rawText && !hasAttachment) return;
     if (rawText.length > MAX_LEN) {
       if (status) status.textContent = `Max ${MAX_LEN} characters.`;
       return;
@@ -1438,9 +1640,45 @@
 
     try {
       let imageUrl = '';
-      if (state.pendingImageDataUrl) {
-        imageUrl = await cloudUploadImageDataUrl(state.pendingImageDataUrl);
+      const wireParts = [];
+      if (replyToObj && replyToObj.username) {
+        const pReply = parseMessageMeta(replyToObj.content || '');
+        const rSnip = maskProfanity(pReply.text || (pReply.meta.gif ? 'GIF' : (pReply.meta.img ? 'Photo' : (pReply.meta.file ? `File: ${pReply.meta.file.n || ''}` : '')))).slice(0, 60);
+        wireParts.push(`[[REPLY:${JSON.stringify({ id: replyToId, u: String(replyToObj.username).slice(0, 28), t: rSnip })}]]`);
       }
+      if (state.pendingGifUrl) {
+        wireParts.push(`[[GIF:${state.pendingGifUrl}]]`);
+      }
+      if (state.pendingImageDataUrl) {
+        // Try desktop local upload first if running on localhost so message stays tiny
+        let uploadedUrl = '';
+        if (!isMobileApp && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(window.location.origin || '')) {
+          try {
+            const ur = await fetch('/api/chat/upload', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ image_data_url: state.pendingImageDataUrl }),
+            });
+            const ud = await ur.json().catch(() => ({}));
+            if (ur.ok && ud.ok && ud.image_url) uploadedUrl = ud.image_url;
+          } catch (_) {}
+        }
+        imageUrl = uploadedUrl || state.pendingImageDataUrl;
+        wireParts.push(`[[IMG:${imageUrl}]]`);
+      }
+      if (state.pendingFileMeta) {
+        wireParts.push(`[[FILE:${JSON.stringify(state.pendingFileMeta)}]]`);
+      }
+      if (isVipBubbleAllowed()) {
+        const bPref = readSavedBubblePref();
+        if (bPref && (bPref.id && bPref.id !== 'default' || (bPref.c1 && bPref.c2))) {
+          const compact = bPref.c1 && bPref.c2 ? { c1: bPref.c1, c2: bPref.c2 } : { id: bPref.id };
+          wireParts.push(`[[BUBBLE:${JSON.stringify(compact)}]]`);
+        }
+      }
+      if (cleanText) wireParts.push(cleanText);
+      const wireContent = wireParts.join('\n').trim();
+
       const tags = getUserTags(sess.username, false);
       const cp = state.cloudProfiles.get(String(sess.username).trim().toLowerCase());
       const senderUid = (sess.user_id && String(sess.user_id).trim()) ? String(sess.user_id).trim() : String(sess.username).toLowerCase();
@@ -1451,7 +1689,7 @@
         pfp_url: (cp && cp.pfp_url) || resolveUrl(sess.pfp_url),
         platform: plat,
         tags,
-        content: cleanText,
+        content: wireContent,
         image_url: imageUrl,
         reply_to_id: replyToId,
         is_ai: false,
@@ -1475,6 +1713,10 @@
       setReplyTarget(null);
       state.pendingImageDataUrl = '';
       state.pendingImageName = '';
+      state.pendingFileMeta = null;
+      state.pendingGifUrl = '';
+      state.gifOpen = false;
+      document.getElementById('gcGifPop')?.classList.remove('open');
       document.getElementById('gcPreviewBar')?.classList.remove('show');
       if (res.message) mergeCloudMessage(res.message);
       else fetchMessages();
@@ -1484,13 +1726,14 @@
       const feed = document.getElementById('gcFeed');
       if (feed) feed.scrollTop = feed.scrollHeight;
 
-      // Trigger cloud-native @Clipify AI reply directly into Supabase (zero laptop dependency!)
+      // Trigger cloud-native @Clipify AI reply directly into Global Chat
       if (triggersAi && res.message) {
         const aiAge = Date.now() - state.lastAiAt;
         if (aiAge >= AI_COOLDOWN_MS) {
           state.lastAiAt = Date.now();
-          const aiText = await generateCloudAiReply(cleanText, isReplyToAi ? replyToObj.content : '');
+          const aiText = await generateCloudAiReply(cleanText, isReplyToAi ? stripMetaTags(replyToObj.content) : '');
           if (aiText) {
+            const aiReplyTag = `[[REPLY:${JSON.stringify({ id: res.message.id, u: String(sess.username).slice(0, 28), t: cleanText.slice(0, 60) })}]]\n`;
             const aiRes = await cloudInsertMessage({
               room_id: GLOBAL_ROOM_ID,
               user_id: 'clipify_ai',
@@ -1498,7 +1741,7 @@
               pfp_url: '/static/icon.png',
               platform: 'AI',
               tags: ['AI'],
-              content: maskProfanity(aiText).slice(0, MAX_LEN),
+              content: aiReplyTag + maskProfanity(aiText).slice(0, MAX_LEN),
               image_url: '',
               reply_to_id: res.message.id,
               is_ai: true,
@@ -1735,7 +1978,9 @@
       if (r.ok && d.ok && d.reply && d.provider !== 'fallback' && d.provider !== 'builtin') {
         return { ok: true, reply: stripReasoningLeak(d.reply), model: d.model || d.provider || 'AI' };
       }
-      if (d.error) return { ok: false, error: d.error };
+      if (r.status === 429 && d.error) {
+        return { ok: false, error: d.error };
+      }
     } catch (_) {}
 
     // Direct client Cloud LLM fallback (Groq / HF) if bridge/server unreachable
@@ -1776,7 +2021,27 @@
       } catch (_) {}
     }
 
-    return { ok: false, error: 'No live AI model responded yet. Start Local Ollama (qwen3:4b) or add a free Groq/HF key below or in Models Hub.' };
+    // Live zero-key cloud AI fallback so AI tab always answers even without Ollama/Groq/HF keys
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+      const r = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify({ model: 'openai', messages: msgs, temperature: 0.7 }),
+      });
+      if (tid) clearTimeout(tid);
+      if (r.ok) {
+        const d = await r.json();
+        const txt = stripReasoningLeak(((((d.choices || [])[0] || {}).message || {}).content || '').trim());
+        if (txt) return { ok: true, reply: txt, model: d.model || 'Clipify Cloud AI' };
+      } else if (r.status === 402 || r.status === 429) {
+        return { ok: false, error: 'Free AI cooldown (1 reply / 45s per network). Wait a moment or add a free Groq key in Models Hub for instant unlimited replies.' };
+      }
+    } catch (_) {}
+
+    return { ok: false, error: 'AI service is unreachable right now. Check your internet or configure Ollama / Groq / HF in Models Hub.' };
   }
 
   async function sendAiTabMessage() {
@@ -1922,11 +2187,20 @@
             <span id="gcPreviewName">Image ready</span>
             <button type="button" class="gc-close" id="gcPreviewRemove" style="width:22px;height:22px;font-size:0.7rem;">✕</button>
           </div>
+          <div class="gc-gif-pop" id="gcGifPop">
+            <input type="text" class="gc-gif-search" id="gcGifSearch" placeholder="Search reaction GIFs…">
+            <div class="gc-gif-grid" id="gcGifGrid"></div>
+            <div class="gc-gif-url-row">
+              <input type="url" class="gc-gif-search" id="gcGifUrlInput" placeholder="Paste HTTPS GIF URL…">
+              <button type="button" class="gc-send-btn" id="gcGifUrlUseBtn" style="height:32px;min-width:0;padding:0 10px!important;font-size:0.72rem!important;">Add</button>
+            </div>
+          </div>
           <div class="gc-compose-row">
-            <input type="file" id="gcFileInput" accept="image/png,image/jpeg,image/webp" hidden>
-            <button type="button" class="gc-icon-btn" id="gcAttachBtn" title="Attach image (PNG/JPG/WebP <= 180 KB)">
+            <input type="file" id="gcFileInput" accept="image/png,image/jpeg,image/webp,image/gif,*/*" hidden>
+            <button type="button" class="gc-icon-btn" id="gcAttachBtn" title="Attach image, GIF, or file">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             </button>
+            <button type="button" class="gc-gif-btn" id="gcGifBtn" title="Send a GIF">GIF</button>
             <input type="text" class="gc-input" id="gcInput" maxlength="${MAX_LEN}" placeholder="Message or @Clipify AI…">
             <button type="button" class="gc-send-btn" id="gcSendBtn">Send</button>
           </div>
@@ -1989,20 +2263,99 @@
     });
     document.getElementById('gcSignInBtn').addEventListener('click', openSignInModal);
     document.getElementById('gcAttachBtn').addEventListener('click', () => document.getElementById('gcFileInput').click());
+    const renderGifGrid = (filterQ) => {
+      const grid = document.getElementById('gcGifGrid');
+      if (!grid) return;
+      const q = String(filterQ || '').trim().toLowerCase();
+      const items = CURATED_GIFS.filter((g) => !q || g.label.toLowerCase().includes(q) || g.tags.includes(q));
+      grid.innerHTML = items.map((g) => `
+        <button type="button" class="gc-gif-item" data-gif-url="${esc(g.url)}" data-gif-lbl="${esc(g.label)}">
+          <img src="${esc(g.url)}" alt="${esc(g.label)}" loading="lazy">
+          <span>${esc(g.label)}</span>
+        </button>
+      `).join('') || '<div style="grid-column:1/-1;text-align:center;color:#71717a;font-size:0.72rem;padding:18px 0;">No matching GIFs — paste any HTTPS GIF URL below.</div>';
+      grid.querySelectorAll('[data-gif-url]').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.pendingGifUrl = b.dataset.gifUrl;
+          state.pendingImageDataUrl = '';
+          state.pendingFileMeta = null;
+          state.gifOpen = false;
+          document.getElementById('gcGifPop')?.classList.remove('open');
+          document.getElementById('gcPreviewName').textContent = `GIF: ${b.dataset.gifLbl || 'Selected'}`;
+          document.getElementById('gcPreviewBar').classList.add('show');
+          document.getElementById('gcInput')?.focus();
+        });
+      });
+    };
+    document.getElementById('gcGifBtn').addEventListener('click', () => {
+      state.gifOpen = !state.gifOpen;
+      const pop = document.getElementById('gcGifPop');
+      if (pop) pop.classList.toggle('open', state.gifOpen);
+      if (state.gifOpen) {
+        renderGifGrid(document.getElementById('gcGifSearch')?.value || '');
+        document.getElementById('gcGifSearch')?.focus();
+      }
+    });
+    document.getElementById('gcGifSearch').addEventListener('input', (e) => renderGifGrid(e.target.value));
+    document.getElementById('gcGifUrlUseBtn').addEventListener('click', () => {
+      const u = (document.getElementById('gcGifUrlInput')?.value || '').trim();
+      const status = document.getElementById('gcStatus');
+      if (!/^https:\/\//i.test(u)) {
+        if (status) status.textContent = 'Enter a valid HTTPS GIF URL.';
+        return;
+      }
+      state.pendingGifUrl = u;
+      state.pendingImageDataUrl = '';
+      state.pendingFileMeta = null;
+      state.gifOpen = false;
+      document.getElementById('gcGifUrlInput').value = '';
+      document.getElementById('gcGifPop')?.classList.remove('open');
+      document.getElementById('gcPreviewName').textContent = 'GIF URL attached';
+      document.getElementById('gcPreviewBar').classList.add('show');
+      if (status) status.textContent = '';
+    });
     document.getElementById('gcPreviewRemove').addEventListener('click', () => {
-      state.pendingImageDataUrl = ''; state.pendingImageName = '';
+      state.pendingImageDataUrl = ''; state.pendingImageName = ''; state.pendingFileMeta = null; state.pendingGifUrl = '';
       document.getElementById('gcPreviewBar').classList.remove('show');
     });
     document.getElementById('gcFileInput').addEventListener('change', async (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       const status = document.getElementById('gcStatus');
+      const fmtSize = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
       try {
-        const dataUrl = await compressImageToDataUrl(f, MAX_IMG_BYTES);
-        state.pendingImageDataUrl = dataUrl; state.pendingImageName = f.name;
-        document.getElementById('gcPreviewName').textContent = `Image: ${f.name} (${Math.round(dataUrl.length * 0.75 / 1024)} KB)`;
-        document.getElementById('gcPreviewBar').classList.add('show');
-        if (status) status.textContent = '';
+        if (/^image\/(png|jpeg|webp)$/i.test(f.type || '')) {
+          const dataUrl = await compressImageToDataUrl(f, MAX_IMG_BYTES);
+          state.pendingImageDataUrl = dataUrl; state.pendingImageName = f.name; state.pendingFileMeta = null; state.pendingGifUrl = '';
+          document.getElementById('gcPreviewName').textContent = `Image: ${f.name} (${Math.round(dataUrl.length * 0.75 / 1024)} KB)`;
+          document.getElementById('gcPreviewBar').classList.add('show');
+          if (status) status.textContent = '';
+        } else if (/^image\/gif$/i.test(f.type || '')) {
+          if (f.size <= 160 * 1024) {
+            const dataUrl = await new Promise((res, rej) => {
+              const rd = new FileReader();
+              rd.onload = () => res(rd.result);
+              rd.onerror = () => rej(new Error('Failed to read GIF.'));
+              rd.readAsDataURL(f);
+            });
+            state.pendingGifUrl = String(dataUrl); state.pendingImageDataUrl = ''; state.pendingFileMeta = null;
+            document.getElementById('gcPreviewName').textContent = `GIF: ${f.name} (${fmtSize(f.size)})`;
+            document.getElementById('gcPreviewBar').classList.add('show');
+            if (status) status.textContent = '';
+          } else {
+            state.pendingFileMeta = { n: f.name.slice(0, 64), s: fmtSize(f.size) };
+            state.pendingImageDataUrl = ''; state.pendingGifUrl = '';
+            document.getElementById('gcPreviewName').textContent = `File: ${f.name} (${fmtSize(f.size)})`;
+            document.getElementById('gcPreviewBar').classList.add('show');
+            if (status) status.textContent = 'GIF > 160 KB — attached as file label. Use GIF button for animated links.';
+          }
+        } else {
+          state.pendingFileMeta = { n: f.name.slice(0, 64), s: fmtSize(f.size) };
+          state.pendingImageDataUrl = ''; state.pendingGifUrl = '';
+          document.getElementById('gcPreviewName').textContent = `File: ${f.name} (${fmtSize(f.size)})`;
+          document.getElementById('gcPreviewBar').classList.add('show');
+          if (status) status.textContent = '';
+        }
       } catch (err) {
         if (status) status.textContent = err.message;
       }

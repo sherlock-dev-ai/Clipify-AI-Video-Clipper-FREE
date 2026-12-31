@@ -6647,7 +6647,7 @@ def _mask_secret(secret: str, prefix: str) -> str:
 
 def _is_admin_user(username: str = "") -> bool:
     u = (username or "").strip().lower()
-    return u == "sherlock.fy"
+    return u in ("sherlock.fy", "gauthamnairindia@gmail.com")
 
 
 def _is_premium_authorized(username: str = "") -> bool:
@@ -9796,7 +9796,7 @@ def clippy_chat():
         return global_chat_service._strip_reasoning_leak(txt)
 
     def _try_groq(model_override: str = "") -> tuple[str, str]:
-        gkey = str(cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
+        gkey = str(data.get("groq_api_key") or cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
         gmod = str(model_override or cfg.get("groq_model") or "openai/gpt-oss-120b").strip()
         if not gkey:
             return "", ""
@@ -9816,7 +9816,7 @@ def clippy_chat():
         return "", ""
 
     def _try_hf(model_override: str = "") -> tuple[str, str]:
-        htok = str(cfg.get("hf_token") or os.getenv("HF_TOKEN", "")).strip()
+        htok = str(data.get("hf_token") or cfg.get("hf_token") or os.getenv("HF_TOKEN", "")).strip()
         hmod = str(model_override or cfg.get("hf_model") or _HF_DEFAULT_MODEL).strip()
         if not htok:
             return "", ""
@@ -9910,6 +9910,28 @@ def clippy_chat():
                                 return jsonify({"ok": True, "reply": txt, "model": omod, "provider": "ollama"})
                 except Exception as exc:
                     print(f"[Chat AI] Ollama error: {exc}")
+
+    # Live zero-key cloud fallback so Global Chat AI always returns a real contextual reply
+    try:
+        pr = requests.post(
+            "https://text.pollinations.ai/openai",
+            headers={"Content-Type": "application/json"},
+            json={"model": "openai", "messages": messages, "temperature": 0.7},
+            timeout=20,
+        )
+        if pr.status_code == 200:
+            pj = pr.json()
+            ptxt = _clean_ai_text((((pj.get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
+            if ptxt:
+                return jsonify({"ok": True, "reply": ptxt, "model": str(pj.get("model") or "Clipify Cloud AI"), "provider": "pollinations"})
+        elif pr.status_code in (402, 429):
+            return jsonify({
+                "ok": False,
+                "error": "Free AI cooldown (1 reply / 45s per network). Try again shortly or add a free Groq / Hugging Face key in Models Hub for instant replies.",
+                "provider": "rate_limited",
+            }), 429
+    except Exception as exc:
+        print(f"[Chat AI] Pollinations fallback error: {exc}")
 
     return jsonify({
         "ok": False,
@@ -10510,18 +10532,48 @@ def _read_clipify_user_header() -> str:
     return raw.strip()
 
 
+def _read_clipify_email_header() -> str:
+    raw = (request.headers.get("X-Clipify-Email") or "").strip()
+    if "%" in raw:
+        try:
+            raw = urllib.parse.unquote(raw)
+        except Exception:
+            pass
+    em = raw.strip().lower()
+    auth_hdr = (request.headers.get("Authorization") or "").strip()
+    if auth_hdr.lower().startswith("bearer "):
+        tok = re.sub(r"[^\x21-\x7E]", "", auth_hdr[7:].strip().strip("\"'"))
+        if len(tok) >= 12:
+            try:
+                req = urllib.request.Request(
+                    "https://db.projectclipzy.workers.dev/api/me",
+                    headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
+                    method="GET",
+                )
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    if resp.status == 200:
+                        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                        if isinstance(data, dict) and data.get("email"):
+                            return str(data["email"]).strip().lower()
+            except Exception:
+                pass
+    return em
+
+
 @app.post("/api/admin/unlock")
 def api_admin_unlock():
     import v7_service
 
     payload = request.get_json(silent=True) or {}
     admin_u = _read_clipify_user_header()
+    admin_em = _read_clipify_email_header() or str(payload.get("email") or "").strip().lower()
     admin_pw = str(payload.get("password") or request.headers.get("X-Clipify-Admin-Password") or "").strip()
     code, res = v7_service.unlock_admin_panel(
         admin_username=admin_u,
         admin_password=admin_pw,
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
+        admin_email=admin_em,
     )
     return jsonify(res), code
 
@@ -10531,12 +10583,14 @@ def api_admin_list_roles():
     import v7_service
 
     admin_u = _read_clipify_user_header()
+    admin_em = _read_clipify_email_header()
     admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
     code, res = v7_service.list_privileged_roles(
         admin_username=admin_u,
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
         admin_password=admin_pw,
+        admin_email=admin_em,
     )
     return jsonify(res), code
 
@@ -10546,14 +10600,16 @@ def api_admin_user_role():
     import v7_service
 
     admin_u = _read_clipify_user_header()
+    admin_em = _read_clipify_email_header()
     admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
-    target_u = (request.args.get("username") or "").strip()
+    target_u = (request.args.get("username") or request.args.get("target") or "").strip()
     code, res = v7_service.lookup_user_role(
         admin_username=admin_u,
         target_username=target_u,
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
         admin_password=admin_pw,
+        admin_email=admin_em,
     )
     return jsonify(res), code
 
@@ -10563,16 +10619,18 @@ def api_admin_assign_role():
     import v7_service
 
     payload = request.get_json(silent=True) or {}
-    # Caller identity MUST come strictly from X-Clipify-User header + password lock
     admin_u = _read_clipify_user_header()
+    admin_em = _read_clipify_email_header() or str(payload.get("admin_email") or "").strip().lower()
     admin_pw = str(request.headers.get("X-Clipify-Admin-Password") or payload.get("admin_password") or "").strip()
     code, res = v7_service.assign_role(
         admin_username=admin_u,
-        target_username=str(payload.get("username") or ""),
+        target_username=str(payload.get("username") or payload.get("target") or ""),
         new_role=str(payload.get("role") or ""),
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
         admin_password=admin_pw,
+        admin_email=admin_em,
+        target_email=str(payload.get("email") or ""),
     )
     return jsonify(res), code
 
@@ -11278,19 +11336,34 @@ def _is_vip_for_user(username: str) -> bool:
 
 @app.get("/api/vip/status")
 def api_vip_status():
-    import stories_service
+    import v7_service
+    try:
+        import stories_service
+        cloud_models = stories_service.TOP_CLOUD_MODELS
+    except Exception:
+        cloud_models = [
+            {"id": "Qwen/Qwen2.5-72B-Instruct", "label": "Qwen 2.5 72B Instruct"},
+            {"id": "meta-llama/Llama-3.3-70B-Instruct", "label": "Llama 3.3 70B Instruct"},
+        ]
 
     uname = _vip_account_username()
+    em = _read_clipify_email_header() or (request.args.get("email") or "").strip().lower()
+    role = v7_service.get_user_role(uname, is_vip_legacy=False, email=em) if (uname or em) else "normal"
+    is_admin = role == "admin"
     acct = _get_vip_account_row(uname)
+    effective_vip = bool(acct["vip_active"] or is_admin or role == "vip")
     return jsonify({
         "ok": True,
-        "signed_in": bool(uname),
+        "signed_in": bool(uname or em),
         "username": uname,
-        "vip_active": acct["vip_active"],
-        "vip_method": acct["vip_method"],
-        "cloud_models_enabled": acct["cloud_models_enabled"],
-        "cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
-        "cloud_models": stories_service.TOP_CLOUD_MODELS,
+        "email": em,
+        "role": role,
+        "is_admin": is_admin,
+        "vip_active": effective_vip,
+        "vip_method": acct["vip_method"] or ("admin" if is_admin else ("role" if role == "vip" else "")),
+        "cloud_models_enabled": bool(acct["cloud_models_enabled"] and effective_vip),
+        "cloud_model": acct["cloud_model"] or cloud_models[0]["id"],
+        "cloud_models": cloud_models,
         "token_cost": 2500,
     })
 

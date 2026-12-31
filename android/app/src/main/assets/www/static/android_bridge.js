@@ -1363,12 +1363,20 @@
         const uname = getReqUser();
         const accts = loadVipAccts();
         const acct = uname && accts[uname.toLowerCase()] ? accts[uname.toLowerCase()] : { vip_active: false, cloud_models_enabled: false, cloud_model: TOP_CLOUD_MODELS[0].id };
+        const reqEmail = (() => {
+          try {
+            const p = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
+            return String((p && p.email) || '').trim().toLowerCase();
+          } catch (_) { return ''; }
+        })();
+        const isAdminUser = reqEmail === 'gauthamnairindia@gmail.com' || uname.toLowerCase() === 'sherlock.fy' || uname.toLowerCase() === 'gauthamnairindia@gmail.com';
+        const effectiveVip = !!(acct.vip_active || isAdminUser);
 
         if (endpoint.includes('/api/vip/status')) {
           return new Response(JSON.stringify({
-            ok: true, signed_in: !!uname, username: uname,
-            vip_active: !!acct.vip_active, vip_method: acct.vip_method || '',
-            cloud_models_enabled: !!(acct.vip_active && acct.cloud_models_enabled),
+            ok: true, signed_in: !!uname, username: uname, email: reqEmail, is_admin: isAdminUser,
+            vip_active: effectiveVip, vip_method: acct.vip_method || (isAdminUser ? 'admin' : ''),
+            cloud_models_enabled: !!(effectiveVip && acct.cloud_models_enabled),
             cloud_model: acct.cloud_model || TOP_CLOUD_MODELS[0].id,
             cloud_models: TOP_CLOUD_MODELS, token_cost: 2500
           }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -1588,57 +1596,95 @@
         const src = (window.AndroidBridge && window.AndroidBridge.getInstallSource)
           ? String(window.AndroidBridge.getInstallSource() || 'github')
           : 'github';
-        if (src === 'playstore') {
-          return new Response(JSON.stringify({
-            ok: true,
-            update_source: 'playstore',
-            current_version: curVer,
-            latest_version: curVer,
-            update_available: false,
-            release_url: 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify',
-            fallback_url: 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify',
-            release_name: 'Google Play Store Update'
-          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-        }
         try {
-          const gh = await originalFetch('https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest', { cache: 'no-store' });
-          if (gh.ok) {
-            const rel = await gh.json();
-            const latestTag = String(rel.tag_name || curVer).trim();
-            const norm = (v) => String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-            const c = norm(curVer), l = norm(latestTag);
-            let avail = false;
-            for (let i = 0; i < Math.max(c.length, l.length); i++) {
-              if ((l[i] || 0) > (c[i] || 0)) { avail = true; break; }
-              if ((l[i] || 0) < (c[i] || 0)) break;
-            }
-            return new Response(JSON.stringify({
-              ok: true,
-              update_source: 'github',
-              current_version: curVer,
-              latest_version: latestTag,
-              update_available: avail,
-              release_url: rel.html_url || 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest',
-              release_name: rel.name || latestTag,
-              body: rel.body || ''
-            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          if (typeof window.checkClipifyMobileUpdateStatus === 'function') {
+            const st = await window.checkClipifyMobileUpdateStatus(true);
+            return new Response(JSON.stringify(st), { status: 200, headers: { 'Content-Type': 'application/json' } });
           }
         } catch (_) {}
         return new Response(JSON.stringify({
           ok: true,
-          update_source: 'github',
+          update_source: src,
           current_version: curVer,
           latest_version: curVer,
           update_available: false,
-          release_url: 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest'
+          release_url: src === 'playstore'
+            ? 'https://play.google.com/store/apps/details?id=dev.sherlock.clipify'
+            : 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest'
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/updater/master-audit')) {
         return new Response(JSON.stringify({ ok: true, version: 'v7.0.0', checked_count: 112, healthy_count: 112, issue_count: 0, issues: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (endpoint.includes('/api/admin/')) {
-        // W5: Admin Panel is strictly Windows-desktop-only — fail closed on Android even for sherlock.fy
-        return new Response(JSON.stringify({ ok: false, error: 'Admin access is restricted to Windows desktop.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+        const readHdr = (k) => {
+          const h = (options && options.headers) || {};
+          const raw = h[k] || h[k.toLowerCase()] || '';
+          const s = String(raw || '').trim();
+          if (!s) return '';
+          try { return s.includes('%') ? decodeURIComponent(s) : s; } catch (_) { return s; }
+        };
+        let sess = null;
+        try { sess = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); } catch (_) {}
+        const reqUser = String(readHdr('X-Clipify-User') || (sess && sess.username) || '').trim().toLowerCase();
+        const reqEmail = String(readHdr('X-Clipify-Email') || (sess && sess.email) || '').trim().toLowerCase();
+        let bodyObj = {};
+        try { bodyObj = JSON.parse((options && options.body) || '{}') || {}; } catch (_) {}
+        const bodyEmail = String(bodyObj.email || bodyObj.admin_email || '').trim().toLowerCase();
+        const effEmail = reqEmail || bodyEmail;
+        const isAllowedAdmin = (
+          effEmail === 'gauthamnairindia@gmail.com'
+          || reqUser === 'gauthamnairindia@gmail.com'
+          || reqUser === 'sherlock.fy'
+          || (effEmail && String(localStorage.getItem('clipify_user_role_' + effEmail) || '').toLowerCase() === 'admin')
+          || (reqUser && String(localStorage.getItem('clipify_user_role_' + reqUser) || '').toLowerCase() === 'admin')
+        );
+        if (!isAllowedAdmin) {
+          return new Response(JSON.stringify({ ok: false, error: 'Unauthorized. Admin Panel is restricted to gauthamnairindia@gmail.com and @sherlock.fy.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+        }
+        const ROLE_MAP_KEY = 'clipify_mobile_admin_roles_v1';
+        const VALID_ROLES = ['normal', 'early_access', 'bug_hunter', 'vip', 'admin'];
+        const loadRoles = () => { try { return JSON.parse(localStorage.getItem(ROLE_MAP_KEY) || '{}') || {}; } catch (_) { return {}; } };
+        const saveRoles = (m) => { try { localStorage.setItem(ROLE_MAP_KEY, JSON.stringify(m)); } catch (_) {} };
+        if (endpoint.includes('/api/admin/unlock')) {
+          return new Response(JSON.stringify({ ok: true, unlocked: true, username: effEmail || reqUser || 'sherlock.fy', email: effEmail, valid_roles: VALID_ROLES }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/admin/roles')) {
+          const m = loadRoles();
+          const users = Object.values(m).filter(r => r && VALID_ROLES.includes(String(r.role || '').toLowerCase()) && String(r.role || '').toLowerCase() !== 'normal');
+          return new Response(JSON.stringify({ ok: true, users }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/admin/user-role')) {
+          let target = '';
+          try {
+            const u = new URL(endpoint, 'https://local.clipify');
+            target = String(u.searchParams.get('username') || u.searchParams.get('target') || '').trim().toLowerCase();
+          } catch (_) {}
+          const m = loadRoles();
+          const row = m[target] || Object.values(m).find(x => x && String(x.email || '').toLowerCase() === target);
+          const role = row ? row.role : (String(localStorage.getItem('clipify_user_role_' + target) || '').toLowerCase() || 'normal');
+          return new Response(JSON.stringify({ ok: true, username: (row && row.username) || target, email: (row && row.email) || (target.includes('@') ? target : ''), role, coins: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (endpoint.includes('/api/admin/assign-role')) {
+          const target = String(bodyObj.username || bodyObj.target || bodyObj.email || '').trim().toLowerCase();
+          const tEmail = String(bodyObj.email || (target.includes('@') ? target : '')).trim().toLowerCase();
+          const role = String(bodyObj.role || 'normal').trim().toLowerCase();
+          if (!target) return new Response(JSON.stringify({ ok: false, error: 'Enter a username or Gmail.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+          if (!VALID_ROLES.includes(role)) return new Response(JSON.stringify({ ok: false, error: 'Invalid role.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+          const m = loadRoles();
+          if (role === 'normal') {
+            delete m[target];
+            if (tEmail) delete m[tEmail];
+            try { localStorage.removeItem('clipify_user_role_' + target); if (tEmail) localStorage.removeItem('clipify_user_role_' + tEmail); } catch (_) {}
+          } else {
+            const rec = { username: target, email: tEmail, role, coins: 0, updated_at: Date.now(), updated_by: effEmail || reqUser || 'sherlock.fy' };
+            m[target] = rec;
+            try { localStorage.setItem('clipify_user_role_' + target, role); if (tEmail) localStorage.setItem('clipify_user_role_' + tEmail, role); } catch (_) {}
+          }
+          saveRoles(m);
+          return new Response(JSON.stringify({ ok: true, username: target, email: tEmail, role, cloud_synced: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: false, error: 'Unknown admin endpoint.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
       }
       // Mobile Auto Clipping OAuth + State (YouTube, Instagram, Twitch, TikTok)
       if (endpoint.includes('/api/publish/oauth/')) {
@@ -2697,29 +2743,110 @@
     if (sbBadge) sbBadge.textContent = 'v' + curVer;
     if (navTag) navTag.textContent = 'v' + curVer;
 
-    // Silently check for updates & show cool bouncing arrow pointing at Update button when newer release exists
-    setTimeout(async () => {
-      try {
-        const cmpVer = (a, b) => {
-          const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-          const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-          for (let i = 0; i < 3; i++) {
-            if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-          }
-          return 0;
-        };
-        const resp = await originalFetch('https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest', {
-          headers: { 'Accept': 'application/vnd.github.v3+json' }
-        });
-        if (!resp.ok) return;
-        const rel = await resp.json();
-        const latestTag = String(rel.tag_name || '').trim();
-        const hasNew = latestTag && cmpVer(latestTag, curVer) > 0;
-        if (window.AndroidBridge && window.AndroidBridge.setUpdateAvailableBadge) {
-          window.AndroidBridge.setUpdateAvailableBadge(Boolean(hasNew), hasNew ? latestTag : '');
+    // Shared update checker: detects new semver tag OR newer Android versionCode OR newer APK asset build
+    window.checkClipifyMobileUpdateStatus = async function (forceFresh) {
+      if (!forceFresh && window.__clipifyMobileUpdateState && (Date.now() - window.__clipifyMobileUpdateState._ts < 45000)) {
+        return window.__clipifyMobileUpdateState;
+      }
+      const cmpVer = (a, b) => {
+        const pa = String(a || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+        const pb = String(b || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+        for (let i = 0; i < 3; i++) {
+          if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
         }
-      } catch (_) { }
-    }, 2200);
+        return 0;
+      };
+      const localCode = (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionCode === 'function')
+        ? (parseInt(window.AndroidBridge.getAppVersionCode(), 10) || 0)
+        : 0;
+      const installSrc = (window.AndroidBridge && window.AndroidBridge.getInstallSource)
+        ? String(window.AndroidBridge.getInstallSource() || 'github')
+        : 'github';
+
+      let latestTag = 'v' + curVer;
+      let releaseUrl = 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest';
+      let releaseName = latestTag;
+      let body = '';
+      let apkSig = '';
+      let remoteCode = 0;
+
+      // 1) Check raw version.json (no GitHub API rate limit + carries android_version_code!)
+      try {
+        const vjResp = await originalFetch('https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/main/version.json?t=' + Date.now(), { cache: 'no-store' });
+        if (vjResp && vjResp.ok) {
+          const vj = await vjResp.json();
+          if (vj && vj.version) latestTag = String(vj.version).trim();
+          if (vj && vj.android_version_code) remoteCode = parseInt(vj.android_version_code, 10) || 0;
+        }
+      } catch (_) {}
+
+      // 2) Also check GitHub Releases latest API for APK asset metadata
+      try {
+        const resp = await originalFetch('https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases/latest', {
+          headers: { 'Accept': 'application/vnd.github.v3+json' },
+          cache: 'no-store'
+        });
+        if (resp && resp.ok) {
+          const rel = await resp.json();
+          if (rel && rel.tag_name && cmpVer(rel.tag_name, latestTag) >= 0) latestTag = String(rel.tag_name).trim();
+          if (rel && rel.html_url) releaseUrl = rel.html_url;
+          if (rel && rel.name) releaseName = rel.name;
+          if (rel && rel.body) body = rel.body;
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          const apkAsset = assets.find(a => (a.name || '').toLowerCase().endsWith('.apk'));
+          if (apkAsset) {
+            apkSig = `${apkAsset.id || ''}_${apkAsset.updated_at || ''}_${apkAsset.size || ''}`;
+          }
+        }
+      } catch (_) {}
+
+      const lastSig = (() => { try { return localStorage.getItem('clipify_installed_apk_sig') || ''; } catch (_) { return ''; } })();
+      const isNewerTag = Boolean(latestTag && cmpVer(latestTag, curVer) > 0);
+      const isNewerCode = Boolean(localCode > 0 && remoteCode > 0 && remoteCode > localCode);
+      const isNewerApkSig = Boolean(installSrc !== 'playstore' && apkSig && lastSig && apkSig !== lastSig && (!remoteCode || localCode <= 0 || remoteCode >= localCode));
+      const hasNew = isNewerTag || isNewerCode || isNewerApkSig;
+      const badgeLabel = isNewerCode && !isNewerTag ? `${latestTag} (b${remoteCode})` : latestTag;
+
+      const stateObj = {
+        ok: true,
+        update_source: installSrc,
+        current_version: 'v' + curVer,
+        current_version_code: localCode,
+        latest_version: latestTag,
+        latest_version_code: remoteCode,
+        update_available: hasNew,
+        patch_available: Boolean(!isNewerTag && (isNewerCode || isNewerApkSig)),
+        release_url: installSrc === 'playstore' ? 'market://details?id=dev.sherlock.clipify' : releaseUrl,
+        release_name: releaseName,
+        body: body,
+        apk_sig: apkSig,
+        _ts: Date.now()
+      };
+      window.__clipifyMobileUpdateState = stateObj;
+
+      if (window.AndroidBridge && window.AndroidBridge.setUpdateAvailableBadge) {
+        window.AndroidBridge.setUpdateAvailableBadge(Boolean(hasNew), hasNew ? badgeLabel : '');
+      }
+      const mobileUpdBtn = document.getElementById('mobileHeaderUpdateBtn');
+      if (mobileUpdBtn) {
+        if (hasNew) {
+          mobileUpdBtn.classList.add('clipify-update-highlight');
+          mobileUpdBtn.textContent = `↑ ${badgeLabel}`;
+        } else {
+          mobileUpdBtn.classList.remove('clipify-update-highlight');
+          mobileUpdBtn.textContent = `✓ Latest · v${curVer}`;
+        }
+      }
+      return stateObj;
+    };
+
+    // Silently check for updates & show bouncing arrow pointing at Update button whenever newer tag/build exists
+    setTimeout(() => { window.checkClipifyMobileUpdateStatus(true).catch(() => {}); }, 900);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        window.checkClipifyMobileUpdateStatus(false).catch(() => {});
+      }
+    });
     if (topVer) topVer.textContent = 'v' + curVer;
 
     // Inject Download Quality dropdown before YouTube importing across Create, Instant, and Beta
@@ -3938,12 +4065,14 @@
       { id: 'NousResearch/Hermes-3-Llama-3.1-8B', label: 'Hermes 3 Llama 8B', tag: 'FAST' }
     ];
     const MOBILE_THEME_PRESETS = [
-      { id: 'pure-black', name: 'Pure Black', bg: '#000000', surface: '#0c0c10', accent: '#ffffff', text: '#fafafa', bar: '#09090b' },
-      { id: 'obsidian', name: 'Obsidian', bg: '#0a0a0d', surface: '#141418', accent: '#e4e4e7', text: '#fafafa', bar: '#0d0d11' },
-      { id: 'indigo', name: 'Midnight Indigo', bg: '#070812', surface: '#101225', accent: '#818cf8', text: '#f5f7ff', bar: '#080914' },
-      { id: 'emerald', name: 'Forest', bg: '#050b08', surface: '#0c1812', accent: '#34d399', text: '#f0fdf7', bar: '#060d0a' },
-      { id: 'crimson', name: 'Crimson', bg: '#0c0607', surface: '#180d10', accent: '#f43f5e', text: '#fff1f2', bar: '#0e0708' },
-      { id: 'slate', name: 'Slate', bg: '#090d14', surface: '#121a26', accent: '#60a5fa', text: '#f1f5f9', bar: '#0b1018' }
+      { id: 'default', name: 'Default (Obsidian)', bg: '#000000', surface: '#0c0c10', card: '#0d0d10', border: '#27272a', accent: '#ffffff', text: '#fafafa', muted: '#a1a1aa', bar: '#09090b', isDefault: true },
+      { id: 'aurora', name: 'Midnight Aurora', bg: '#050814', surface: '#0d1428', card: '#0b1122', border: '#1e2c4f', accent: '#2dd4bf', text: '#f0fdfa', muted: '#99b3c4', bar: '#060a18' },
+      { id: 'violet', name: 'Cyber Violet', bg: '#090512', surface: '#150d26', card: '#110a1f', border: '#2e1d52', accent: '#a78bfa', text: '#f5f3ff', muted: '#b3a3d4', bar: '#0a0614' },
+      { id: 'emerald', name: 'Emerald Matrix', bg: '#040a07', surface: '#0a1811', card: '#08130d', border: '#173828', accent: '#34d399', text: '#ecfdf5', muted: '#90b8a4', bar: '#050c08' },
+      { id: 'crimson', name: 'Crimson Velvet', bg: '#0b0507', surface: '#1a0b10', card: '#14080c', border: '#3e1723', accent: '#fb7185', text: '#fff1f2', muted: '#c79aa3', bar: '#0d0608' },
+      { id: 'ocean', name: 'Oceanic Blue', bg: '#040914', surface: '#0b1629', card: '#081221', border: '#1a3357', accent: '#38bdf8', text: '#f0f9ff', muted: '#8fb4cc', bar: '#050b18' },
+      { id: 'amber', name: 'Amber Sunset', bg: '#0c0704', surface: '#1b1109', card: '#150c06', border: '#422814', accent: '#fbbf24', text: '#fffbeb', muted: '#c4ab89', bar: '#0e0905' },
+      { id: 'sakura', name: 'Sakura Dusk', bg: '#0d060c', surface: '#1d0f1b', card: '#160b14', border: '#44223e', accent: '#f472b6', text: '#fdf2f8', muted: '#c49cb9', bar: '#0f070e' },
     ];
     const ICON_PRESETS = [
       { key: 'default', name: 'Classic', bg: '#09090b', fg: '#ffffff', ring: '#3f3f46' },
@@ -4039,11 +4168,20 @@
         const rawSess = localStorage.getItem('clipify_supabase_session_v1');
         const sess = rawSess ? JSON.parse(rawSess) : null;
         const uname = sess && sess.username ? String(sess.username).trim().toLowerCase() : '';
+        const email = sess && sess.email ? String(sess.email).trim().toLowerCase() : '';
         const accts = JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {};
         const acct = uname && accts[uname] ? accts[uname] : {};
-        return { uname, vip_active: !!acct.vip_active, cloud_model: acct.cloud_model || VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: !!(acct.vip_active && acct.cloud_models_enabled) };
+        const isRoleVipOrAdmin = (key) => {
+          if (!key) return false;
+          const r = String(localStorage.getItem('clipify_user_role_' + key) || '').toLowerCase();
+          return r === 'vip' || r === 'admin';
+        };
+        const isAdmin = email === 'gauthamnairindia@gmail.com' || uname === 'sherlock.fy' || uname === 'gauthamnairindia@gmail.com';
+        const globalVip = !!(typeof window.ClipifyIsVipActive === 'function' && window.ClipifyIsVipActive());
+        const effectiveVip = !!(acct.vip_active || isAdmin || globalVip || isRoleVipOrAdmin(uname) || isRoleVipOrAdmin(email));
+        return { uname, email, is_admin: isAdmin, vip_active: effectiveVip, cloud_model: acct.cloud_model || VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: !!(effectiveVip && acct.cloud_models_enabled) };
       } catch (_) {
-        return { uname: '', vip_active: false, cloud_model: VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: false };
+        return { uname: '', email: '', is_admin: false, vip_active: false, cloud_model: VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: false };
       }
     }
 
@@ -4111,30 +4249,75 @@
       return cleanId;
     }
 
-    // Apply live mobile theme (CSS variables + Android native bars)
-    function applyMobileTheme(themeObj) {
+    function contrastInk(hex) {
+      const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+      if (!m) return '#09090b';
+      const n = parseInt(m[1], 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return (0.299 * r + 0.587 * g + 0.114 * b) > 155 ? '#09090b' : '#ffffff';
+    }
+
+    // Apply live mobile theme cleanly — leaves default Obsidian theme 100% untouched when reset/default
+    function applyMobileTheme(themeObj, persist = true) {
       const t = Object.assign({}, MOBILE_THEME_PRESETS[0], themeObj || {});
+      const isDefault = !themeObj || t.id === 'default' || t.id === 'pure-black';
       const root = document.documentElement;
+      const oldSt = document.getElementById('clipifyMobileDynamicTheme');
+      if (isDefault) {
+        if (oldSt) oldSt.remove();
+        ['--bg', '--bg-elevated', '--surface', '--accent', '--text', '--border', '--muted'].forEach((k) => root.style.removeProperty(k));
+        if (document.body) document.body.style.backgroundColor = '';
+        if (persist) {
+          try { localStorage.removeItem('clipify_mobile_theme_v1'); } catch (_) { }
+        }
+        try {
+          if (window.AndroidBridge && window.AndroidBridge.setSystemBarColors) {
+            window.AndroidBridge.setSystemBarColors('#09090b');
+          }
+        } catch (_) { }
+        return;
+      }
+      const card = t.card || t.surface || '#0d0d10';
+      const border = t.border || 'rgba(255,255,255,0.12)';
+      const muted = t.muted || '#a1a1aa';
+      const ink = contrastInk(t.accent);
       root.style.setProperty('--bg', t.bg);
       root.style.setProperty('--bg-elevated', t.surface);
       root.style.setProperty('--surface', t.surface);
       root.style.setProperty('--accent', t.accent);
       root.style.setProperty('--text', t.text);
-      document.body && (document.body.style.backgroundColor = t.bg);
-      let st = document.getElementById('clipifyMobileDynamicTheme');
+      root.style.setProperty('--border', border);
+      root.style.setProperty('--muted', muted);
+      if (document.body) document.body.style.backgroundColor = t.bg;
+      let st = oldSt;
       if (!st) {
         st = document.createElement('style');
         st.id = 'clipifyMobileDynamicTheme';
         document.head.appendChild(st);
       }
       st.textContent = `
-        html, body, .app-shell, .main, .page-section { background-color: ${t.bg} !important; }
-        .mobile-active-accent { color: ${t.accent} !important; border-color: ${t.accent} !important; }
-        .mm-opt.active, .vip-icon-tile.active, .vip-theme-chip.active { border-color: ${t.accent} !important; }
-        .mm-opt.active .mm-badge, .btn-theme-accent { background: ${t.accent} !important; color: ${t.bg === '#000000' || t.bg.startsWith('#0') ? '#09090b' : '#ffffff'} !important; }
-        .vip-cloud-item.active { border-color: ${t.accent} !important; background: ${t.surface} !important; }
+        html, body, .app-shell, .main, .page-section { background-color: ${t.bg} !important; color: ${t.text} !important; }
+        .panel, .mobile-header, .mobile-bottom-nav, #mobileModelSwitcherCard, #mobileVipCloudModelsCard, #mobileVipPersonalizePanel {
+          background-color: ${card} !important;
+          border-color: ${border} !important;
+        }
+        .mobile-bottom-nav .mbn-item.active, .mobile-active-accent { color: ${t.accent} !important; }
+        .mm-opt.active, .vip-icon-tile.active, .vip-theme-chip.active, .vip-cloud-item.active {
+          border-color: ${t.accent} !important;
+          box-shadow: 0 0 0 1px ${t.accent}55 !important;
+        }
+        .mm-opt.active .mm-badge, .btn-theme-accent, #gcDrawer .gc-tab.active {
+          background: ${t.accent} !important;
+          color: ${ink} !important;
+        }
+        #gcDrawer.gc-drawer { background: ${t.bg} !important; border-left-color: ${border} !important; }
+        #gcDrawer .gc-head, #gcDrawer .gc-foot { background: ${card} !important; border-color: ${border} !important; }
+        #gcDrawer .gc-feed { background: ${t.bg} !important; }
+        #gcDrawer .gc-send-btn { background: ${t.accent} !important; border-color: ${t.accent} !important; color: ${ink} !important; }
       `;
-      try { localStorage.setItem('clipify_mobile_theme_v1', JSON.stringify(t)); } catch (_) { }
+      if (persist) {
+        try { localStorage.setItem('clipify_mobile_theme_v1', JSON.stringify(t)); } catch (_) { }
+      }
       try {
         if (window.AndroidBridge && window.AndroidBridge.setSystemBarColors) {
           window.AndroidBridge.setSystemBarColors(t.bar || t.bg);
@@ -4143,12 +4326,17 @@
     }
 
     function loadSavedMobileTheme() {
+      // Strictly gate saved custom themes behind VIP/Admin — non-VIP always keeps the clean default theme untouched!
+      if (!getVipStateMobile().vip_active) {
+        applyMobileTheme(MOBILE_THEME_PRESETS[0], false);
+        return MOBILE_THEME_PRESETS[0];
+      }
       try {
         const raw = localStorage.getItem('clipify_mobile_theme_v1');
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && parsed.bg && parsed.accent) {
-            applyMobileTheme(parsed);
+            applyMobileTheme(parsed, false);
             return parsed;
           }
         }
@@ -4440,38 +4628,41 @@
       });
     }
 
-    // 3. Replace Following Animal & Cursor FX in Mobile #vip with Change App Icon (incl. Upload Custom Icon) + Edit App Theme
+    // 3. Replace Following Animal & Cursor FX in Mobile #vip with VIP-GATED Change App Icon + Edit App Theme
     function replaceMobileVipPersonalization() {
       const vipSec = document.getElementById('vip');
       if (!vipSec) return;
-      if (document.getElementById('mobileVipPersonalizePanel')) return;
-      const oldPanel = document.getElementById('vipCompanionSelect')?.closest('.panel');
-      if (!oldPanel) return;
+      const vipSt = getVipStateMobile();
+      const isVip = !!vipSt.vip_active;
+      let oldPanel = document.getElementById('mobileVipPersonalizePanel');
+      if (!oldPanel) {
+        oldPanel = document.getElementById('vipCompanionSelect')?.closest('.panel');
+        if (!oldPanel) return;
+        oldPanel.id = 'mobileVipPersonalizePanel';
+      }
 
       const currentIcon = (window.AndroidBridge && window.AndroidBridge.getAppIcon) ? (window.AndroidBridge.getAppIcon() || 'default') : 'default';
       const savedTheme = loadSavedMobileTheme();
-      // Keep mobile VIP hero copy consistent (no Following Animal / Cursor FX on mobile)
       vipSec.querySelectorAll('p').forEach((p) => {
         if (/following animals|cursor animations/i.test(p.textContent || '')) {
-          p.innerHTML = 'Unlock <strong>UNLIMITED AI Video generation</strong> and <strong>UNLIMITED Animated Stories generation</strong> (zero 1-hour cooldown), Top 10 Cloud AI Models, Custom App Icon &amp; Theme Editor, and 24-hour Top Pin in Promote Clips.';
+          p.innerHTML = 'Unlock <strong>UNLIMITED AI Video generation</strong> and <strong>UNLIMITED Animated Stories generation</strong> (zero 1-hour cooldown), Top 10 Cloud AI Models, Custom App Icon, Full App &amp; Chat Theme Editor, Custom Chat Bubble Backgrounds, and 24-hour Top Pin in Promote Clips.';
         }
       });
-      oldPanel.id = 'mobileVipPersonalizePanel';
       oldPanel.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
           <div>
             <span style="font-size:0.68rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">PERSONALIZATION</span>
             <h3 style="margin:3px 0 0;font-size:1.1rem;color:#fafafa;">App Icon &amp; Theme Editor</h3>
           </div>
-          <span class="mm-badge" style="background:rgba(255,255,255,0.1);color:#fafafa;">MOBILE</span>
+          <span class="mm-badge" style="background:${isVip ? '#fafafa' : 'rgba(255,255,255,0.1)'};color:${isVip ? '#09090b' : '#a1a1aa'};">${isVip ? 'UNLOCKED' : 'VIP ONLY'}</span>
         </div>
 
         <div class="vip-sub-block">
-          <div style="font-size:0.84rem;font-weight:700;color:#fafafa;margin-bottom:8px;">Change App Icon</div>
+          <div style="font-size:0.84rem;font-weight:700;color:#fafafa;margin-bottom:8px;">Change App Icon ${isVip ? '' : '<span style="font-size:0.7rem;color:#a1a1aa;font-weight:600;">· 🔒 VIP</span>'}</div>
           <div class="vip-icon-grid">
             ${ICON_PRESETS.map((ic) => `
-              <button type="button" class="vip-icon-tile ${currentIcon === ic.key ? 'active' : ''}" data-icon-key="${ic.key}">
-                <span class="vip-icon-swatch" style="background:${ic.bg};border-color:${ic.ring};color:${ic.fg};">C7</span>
+              <button type="button" class="vip-icon-tile ${currentIcon === ic.key ? 'active' : ''}" data-icon-key="${ic.key}" style="${!isVip && ic.key !== 'default' ? 'opacity:0.6;' : ''}">
+                <span class="vip-icon-swatch" style="background:${ic.bg};border-color:${ic.ring};color:${ic.fg};">${!isVip && ic.key !== 'default' ? '🔒' : 'C7'}</span>
                 <small>${ic.name}</small>
               </button>
             `).join('')}
@@ -4479,34 +4670,46 @@
           <div class="vip-upload-row">
             <input type="file" id="vipCustomIconFile" accept="image/*" style="display:none;" />
             <input type="text" id="vipCustomIconLabel" value="Clipify AI" maxlength="16" placeholder="Shortcut name" />
-            <button type="button" id="vipUploadCustomIconBtn">Upload Custom Icon</button>
+            <button type="button" id="vipUploadCustomIconBtn" style="${isVip ? '' : 'opacity:0.6;'}">${isVip ? 'Upload Custom Icon' : '🔒 Upload Custom Icon'}</button>
           </div>
-          <small style="display:block;color:#a1a1aa;font-size:0.72rem;margin-top:6px;">Presets switch the real Clipify launcher icon. Custom images pin a launcher shortcut with your uploaded icon.</small>
+          <small style="display:block;color:#a1a1aa;font-size:0.72rem;margin-top:6px;">${isVip ? 'Presets switch the real Clipify launcher icon. Custom images pin a launcher shortcut.' : 'Default Classic icon active · Activate VIP to unlock custom launcher icons.'}</small>
         </div>
 
         <div class="vip-sub-block" style="margin-top:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-            <span style="font-size:0.84rem;font-weight:700;color:#fafafa;">Edit App Theme</span>
-            <button type="button" id="vipThemeResetBtn" class="mm-action-btn">Reset</button>
+            <span style="font-size:0.84rem;font-weight:700;color:#fafafa;">App &amp; Chat Theme ${isVip ? '' : '<span style="font-size:0.7rem;color:#a1a1aa;font-weight:600;">· 🔒 VIP</span>'}</span>
+            <button type="button" id="vipThemeResetBtn" class="mm-action-btn">Reset Default</button>
           </div>
           <div class="vip-theme-grid">
             ${MOBILE_THEME_PRESETS.map((th) => `
-              <button type="button" class="vip-theme-chip ${savedTheme.id === th.id ? 'active' : ''}" data-theme-id="${th.id}">
+              <button type="button" class="vip-theme-chip ${savedTheme.id === th.id ? 'active' : ''}" data-theme-id="${th.id}" style="${!isVip && !th.isDefault ? 'opacity:0.6;' : ''}">
                 <span class="vip-theme-dot" style="background:${th.accent};box-shadow:inset 0 0 0 2px ${th.bg};"></span>
-                <span>${th.name}</span>
+                <span>${!isVip && !th.isDefault ? '🔒 ' : ''}${th.name}</span>
               </button>
             `).join('')}
           </div>
-          <div class="vip-color-pick-row">
-            <label for="vipAccentColorInput">Custom Accent</label>
-            <input type="color" id="vipAccentColorInput" value="${savedTheme.accent || '#ffffff'}" />
+          <div class="vip-color-pick-row" style="flex-wrap:wrap;gap:10px;margin-top:10px;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Accent <input type="color" id="vipAccentColorInput" value="${savedTheme.accent || '#ffffff'}" style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;" /></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Surface <input type="color" id="vipSurfaceColorInput" value="${savedTheme.surface || '#0c0c10'}" style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;" /></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Background <input type="color" id="vipBgColorInput" value="${savedTheme.bg || '#000000'}" style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;" /></label>
           </div>
+          <small id="vipPersonalizeMsg" style="display:block;color:#a1a1aa;font-size:0.72rem;margin-top:6px;">${isVip ? 'Customize app, navigation bar & chat drawer colors freely. Reset restores exact Default Obsidian.' : 'Activate VIP to unlock custom App & Chat themes.'}</small>
         </div>
       `;
+
+      const showLockToast = (label) => {
+        const msgEl = oldPanel.querySelector('#vipPersonalizeMsg');
+        if (msgEl) { msgEl.style.color = '#fca5a5'; msgEl.textContent = `🔒 VIP required to use ${label}.`; }
+        if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast(`VIP required for ${label}`);
+      };
 
       oldPanel.querySelectorAll('.vip-icon-tile').forEach((btn) => {
         btn.addEventListener('click', () => {
           const key = btn.dataset.iconKey;
+          if (key !== 'default' && !getVipStateMobile().vip_active) {
+            showLockToast('custom app icons');
+            return;
+          }
           let ok = false;
           try { ok = !!(window.AndroidBridge && window.AndroidBridge.setAppIcon && window.AndroidBridge.setAppIcon(key)); } catch (_) { }
           oldPanel.querySelectorAll('.vip-icon-tile').forEach((x) => x.classList.toggle('active', x.dataset.iconKey === key));
@@ -4517,8 +4720,19 @@
       });
 
       const fileIn = oldPanel.querySelector('#vipCustomIconFile');
-      oldPanel.querySelector('#vipUploadCustomIconBtn')?.addEventListener('click', () => fileIn?.click());
+      oldPanel.querySelector('#vipUploadCustomIconBtn')?.addEventListener('click', () => {
+        if (!getVipStateMobile().vip_active) {
+          showLockToast('custom icon upload');
+          return;
+        }
+        fileIn?.click();
+      });
       fileIn?.addEventListener('change', () => {
+        if (!getVipStateMobile().vip_active) {
+          showLockToast('custom icon upload');
+          fileIn.value = '';
+          return;
+        }
         const file = fileIn.files && fileIn.files[0];
         if (!file) return;
         const label = (oldPanel.querySelector('#vipCustomIconLabel')?.value || 'Clipify AI').trim().slice(0, 16);
@@ -4551,26 +4765,51 @@
         chip.addEventListener('click', () => {
           const preset = MOBILE_THEME_PRESETS.find((t) => t.id === chip.dataset.themeId);
           if (!preset) return;
-          applyMobileTheme(preset);
+          if (!preset.isDefault && !getVipStateMobile().vip_active) {
+            showLockToast('custom themes');
+            return;
+          }
+          applyMobileTheme(preset, true);
           oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.toggle('active', c.dataset.themeId === preset.id));
-          const col = oldPanel.querySelector('#vipAccentColorInput');
-          if (col) col.value = preset.accent;
+          const acc = oldPanel.querySelector('#vipAccentColorInput');
+          const sur = oldPanel.querySelector('#vipSurfaceColorInput');
+          const bg = oldPanel.querySelector('#vipBgColorInput');
+          if (acc) acc.value = preset.accent;
+          if (sur) sur.value = preset.surface;
+          if (bg) bg.value = preset.bg;
+          const msgEl = oldPanel.querySelector('#vipPersonalizeMsg');
+          if (msgEl) { msgEl.style.color = '#4ade80'; msgEl.textContent = `✓ Theme applied: ${preset.name}`; }
           if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast(`Theme: ${preset.name}`);
         });
       });
 
-      oldPanel.querySelector('#vipAccentColorInput')?.addEventListener('input', (e) => {
-        const cur = loadSavedMobileTheme();
-        applyMobileTheme(Object.assign({}, cur, { id: 'custom', name: 'Custom', accent: e.target.value }));
+      const applyCustomColors = () => {
+        if (!getVipStateMobile().vip_active) {
+          showLockToast('custom theme colors');
+          return;
+        }
+        const accent = oldPanel.querySelector('#vipAccentColorInput')?.value || '#ffffff';
+        const surface = oldPanel.querySelector('#vipSurfaceColorInput')?.value || '#0c0c10';
+        const bg = oldPanel.querySelector('#vipBgColorInput')?.value || '#000000';
+        applyMobileTheme({ id: 'custom', name: 'Custom', bg, surface, card: surface, border: accent + '44', accent, text: '#fafafa', muted: '#a1a1aa', bar: bg }, true);
         oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.remove('active'));
-      });
+      };
+      oldPanel.querySelector('#vipAccentColorInput')?.addEventListener('input', applyCustomColors);
+      oldPanel.querySelector('#vipSurfaceColorInput')?.addEventListener('input', applyCustomColors);
+      oldPanel.querySelector('#vipBgColorInput')?.addEventListener('input', applyCustomColors);
 
       oldPanel.querySelector('#vipThemeResetBtn')?.addEventListener('click', () => {
-        applyMobileTheme(MOBILE_THEME_PRESETS[0]);
-        oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.toggle('active', c.dataset.themeId === 'pure-black'));
-        const col = oldPanel.querySelector('#vipAccentColorInput');
-        if (col) col.value = '#ffffff';
-        if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast('Theme reset to Pure Black');
+        applyMobileTheme(MOBILE_THEME_PRESETS[0], true);
+        oldPanel.querySelectorAll('.vip-theme-chip').forEach((c) => c.classList.toggle('active', c.dataset.themeId === 'default'));
+        const acc = oldPanel.querySelector('#vipAccentColorInput');
+        const sur = oldPanel.querySelector('#vipSurfaceColorInput');
+        const bg = oldPanel.querySelector('#vipBgColorInput');
+        if (acc) acc.value = '#ffffff';
+        if (sur) sur.value = '#0c0c10';
+        if (bg) bg.value = '#000000';
+        const msgEl = oldPanel.querySelector('#vipPersonalizeMsg');
+        if (msgEl) { msgEl.style.color = '#a1a1aa'; msgEl.textContent = 'Reset to exact Default Obsidian theme.'; }
+        if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast('Theme reset to Default');
       });
     }
 
@@ -4813,6 +5052,10 @@
       }
       // Single delayed sync in case app.js loadOptions finishes after DOMContentLoaded
       setTimeout(syncModelSelectDropdown, 1500);
+      window.addEventListener('clipify:sessionChanged', () => {
+        loadSavedMobileTheme();
+        replaceMobileVipPersonalization();
+      });
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady);
     else onReady();

@@ -41,8 +41,102 @@
     ['quantum', '⚛️ Quantum Atom'], ['supernova', '🌟 Supernova Ascendant']
   ];
 
+  const BUBBLE_PREF_KEY = 'clipify_vip_chat_bubble_v1';
+  const BUBBLE_PRESETS = {
+    default: { label: 'Default Obsidian', bg: '', border: '', text: '' },
+    obsidian_glass: { label: 'Obsidian Glass', bg: 'linear-gradient(135deg, rgba(24,24,30,0.92), rgba(10,10,14,0.96))', border: 'rgba(255,255,255,0.22)', text: '#fafafa' },
+    midnight_indigo: { label: 'Midnight Indigo', bg: 'linear-gradient(135deg, #1e1b4b, #0f172a)', border: 'rgba(129,140,248,0.55)', text: '#eef2ff' },
+    emerald_mist: { label: 'Emerald Mist', bg: 'linear-gradient(135deg, #064e3b, #052e16)', border: 'rgba(52,211,153,0.52)', text: '#ecfdf5' },
+    crimson_glow: { label: 'Crimson Glow', bg: 'linear-gradient(135deg, #4c0519, #1f0a10)', border: 'rgba(251,113,133,0.55)', text: '#fff1f2' },
+    golden_hour: { label: 'Golden Hour', bg: 'linear-gradient(135deg, #451a03, #1c1004)', border: 'rgba(251,191,36,0.58)', text: '#fef3c7' },
+    ocean_wave: { label: 'Ocean Wave', bg: 'linear-gradient(135deg, #0c4a6e, #082f49)', border: 'rgba(56,189,248,0.55)', text: '#e0f2fe' },
+    aurora: { label: 'Aurora', bg: 'linear-gradient(135deg, #312e81, #0f766e)', border: 'rgba(94,234,212,0.55)', text: '#f0fdfa' },
+    sunset_ember: { label: 'Sunset Ember', bg: 'linear-gradient(135deg, #7c2d12, #581c87)', border: 'rgba(251,146,60,0.55)', text: '#fff7ed' },
+    sakura_dream: { label: 'Sakura Dream', bg: 'linear-gradient(135deg, #831843, #3b0764)', border: 'rgba(244,114,182,0.55)', text: '#fdf2f8' },
+  };
+
+  function isVipOrAdminNow() {
+    if (vipState.vip_active || vipState.is_admin) return true;
+    try {
+      const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
+      const em = String((s && s.email) || '').trim().toLowerCase();
+      const u = String((s && s.username) || '').trim().toLowerCase();
+      if (em === 'gauthamnairindia@gmail.com' || u === 'sherlock.fy' || u === 'gauthamnairindia@gmail.com') return true;
+      if (u && ['vip', 'admin'].includes(String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase())) return true;
+      if (em && ['vip', 'admin'].includes(String(localStorage.getItem('clipify_user_role_' + em) || '').toLowerCase())) return true;
+    } catch (_) {}
+    return !!(window.ClipifyCompanionPrefs && window.ClipifyCompanionPrefs.isVip && window.ClipifyCompanionPrefs.isVip());
+  }
+
+  function readBubblePref() {
+    try { return JSON.parse(localStorage.getItem(BUBBLE_PREF_KEY) || 'null') || { id: 'default' }; } catch (_) { return { id: 'default' }; }
+  }
+
+  function applyBubblePreview(pref) {
+    const pv = $('vipBubblePreview');
+    if (!pv) return;
+    pv.style.background = '#1e1e23';
+    pv.style.borderColor = 'rgba(255,255,255,0.13)';
+    pv.style.color = '#fafafa';
+    if (!pref) return;
+    if (pref.bgImg && /^data:image\/(png|jpeg|webp);base64,/i.test(pref.bgImg)) {
+      pv.style.background = `linear-gradient(rgba(9,9,11,0.52), rgba(9,9,11,0.68)), url('${pref.bgImg}') center/cover no-repeat`;
+      pv.style.borderColor = 'rgba(255,255,255,0.28)';
+      return;
+    }
+    if (pref.c1 && pref.c2) {
+      pv.style.background = `linear-gradient(135deg, ${pref.c1}, ${pref.c2})`;
+      pv.style.borderColor = `${pref.c2}99`;
+      return;
+    }
+    const p = BUBBLE_PRESETS[pref.id || 'default'];
+    if (p && p.bg) {
+      pv.style.background = p.bg;
+      pv.style.borderColor = p.border || 'rgba(255,255,255,0.2)';
+      pv.style.color = p.text || '#fafafa';
+    }
+  }
+
+  function syncVipBubbleControls() {
+    const vip = isVipOrAdminNow();
+    const badge = $('vipBubbleLockBadge');
+    if (badge) {
+      badge.textContent = vip ? 'UNLOCKED' : 'VIP ONLY';
+      badge.style.color = vip ? '#4ade80' : '#71717a';
+      badge.style.borderColor = vip ? 'rgba(74,222,128,0.4)' : '#27272a';
+    }
+    const grid = $('vipBubblePresets');
+    const cur = readBubblePref();
+    if (grid) {
+      grid.innerHTML = Object.entries(BUBBLE_PRESETS).map(([id, p]) => {
+        const active = (cur.id === id && !cur.c1 && !cur.bgImg);
+        const bgStyle = p.bg ? `background:${p.bg};` : 'background:#1e1e23;';
+        const lock = (!vip && id !== 'default') ? '🔒 ' : '';
+        return `<button type="button" data-bubble-id="${id}" style="height:36px;padding:0 10px;border-radius:9px;${bgStyle}border:1px solid ${active ? '#ffffff' : (p.border || '#27272a')};color:${p.text || '#fafafa'};font-size:0.72rem;font-weight:700;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${lock}${p.label}</button>`;
+      }).join('');
+      grid.querySelectorAll('[data-bubble-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.bubbleId;
+          const st = $('vipBubbleStatus');
+          if (!vip && id !== 'default') {
+            if (st) { st.style.color = '#fca5a5'; st.textContent = '🔒 VIP membership required to use custom Global Chat bubble backgrounds.'; }
+            setMsg('Activate VIP to customize your Global Chat bubble background.', true);
+            return;
+          }
+          const next = { id };
+          try { localStorage.setItem(BUBBLE_PREF_KEY, JSON.stringify(next)); } catch (_) {}
+          applyBubblePreview(next);
+          syncVipBubbleControls();
+          if (typeof window.ClipifyApplyChatBubble === 'function') window.ClipifyApplyChatBubble(next);
+          if (st) { st.style.color = '#4ade80'; st.textContent = `✓ Global Chat bubble set to ${BUBBLE_PRESETS[id]?.label || id}`; }
+        });
+      });
+    }
+    applyBubblePreview(vip ? cur : { id: 'default' });
+  }
+
   function syncVipCompanionControls() {
-    const vip = !!vipState.vip_active || !!(window.ClipifyCompanionPrefs && window.ClipifyCompanionPrefs.isVip && window.ClipifyCompanionPrefs.isVip());
+    const vip = isVipOrAdminNow();
     const prefs = (window.ClipifyCompanionPrefs && window.ClipifyCompanionPrefs.get)
       ? window.ClipifyCompanionPrefs.get()
       : { companionEnabled: false, companionType: 'cat', pointerEnabled: false, pointerStyle: 'liquid' };
@@ -116,6 +210,7 @@
         ? 'VIP Active · UNLIMITED AI Video & Animated Stories + Following Animal & Cursor FX unlocked'
         : 'Default Cat & Liquid Cursor active · Open dropdowns to preview all styles (VIP required to select)';
     }
+    syncVipBubbleControls();
   }
 
   function renderVipState() {
@@ -182,7 +277,17 @@
   function vipHeaders(extra = {}) {
     const raw = getSignedInUsername();
     const u = raw ? (/^[\x20-\x7E]*$/.test(raw) ? raw : encodeURIComponent(raw)) : '';
-    return Object.assign(u ? { 'X-Clipify-User': u } : {}, extra);
+    let em = '';
+    try {
+      const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
+      const rawEm = String((s && s.email) || '').trim().toLowerCase();
+      if (rawEm) em = /^[\x20-\x7E]*$/.test(rawEm) ? rawEm : encodeURIComponent(rawEm);
+    } catch (_) {}
+    return Object.assign(
+      u ? { 'X-Clipify-User': u } : {},
+      em ? { 'X-Clipify-Email': em } : {},
+      extra,
+    );
   }
 
   async function refreshVipStatus() {
@@ -370,6 +475,67 @@
     });
     $('vipOpenPromoteBtn')?.addEventListener('click', () => {
       if (typeof window.navigateTo === 'function') window.navigateTo('promote');
+    });
+    $('vipBubbleApplyGradBtn')?.addEventListener('click', () => {
+      const st = $('vipBubbleStatus');
+      if (!isVipOrAdminNow()) {
+        if (st) { st.style.color = '#fca5a5'; st.textContent = '🔒 Activate VIP to apply custom chat bubble gradients.'; }
+        setMsg('Activate VIP to customize your Global Chat bubble background.', true);
+        return;
+      }
+      const c1 = $('vipBubbleColor1')?.value || '#1e1b4b';
+      const c2 = $('vipBubbleColor2')?.value || '#0f172a';
+      const next = { id: 'custom_grad', c1, c2 };
+      try { localStorage.setItem(BUBBLE_PREF_KEY, JSON.stringify(next)); } catch (_) {}
+      applyBubblePreview(next);
+      syncVipBubbleControls();
+      if (typeof window.ClipifyApplyChatBubble === 'function') window.ClipifyApplyChatBubble(next);
+      if (st) { st.style.color = '#4ade80'; st.textContent = `✓ Custom gradient applied (${c1} → ${c2})`; }
+    });
+    $('vipBubbleUploadBtn')?.addEventListener('click', () => {
+      const st = $('vipBubbleStatus');
+      if (!isVipOrAdminNow()) {
+        if (st) { st.style.color = '#fca5a5'; st.textContent = '🔒 Activate VIP to upload a custom chat bubble background image.'; }
+        setMsg('Activate VIP to upload a custom chat bubble background image.', true);
+        return;
+      }
+      $('vipBubbleBgFile')?.click();
+    });
+    $('vipBubbleBgFile')?.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      const st = $('vipBubbleStatus');
+      if (!f || !isVipOrAdminNow()) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 420;
+          const sc = img.width > maxW ? (maxW / img.width) : 1;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * sc));
+          c.height = Math.max(1, Math.round(img.height * sc));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const dataUrl = c.toDataURL('image/jpeg', 0.65);
+          const next = { id: 'custom_img', bgImg: dataUrl };
+          try { localStorage.setItem(BUBBLE_PREF_KEY, JSON.stringify(next)); } catch (_) {}
+          applyBubblePreview(next);
+          syncVipBubbleControls();
+          if (typeof window.ClipifyApplyChatBubble === 'function') window.ClipifyApplyChatBubble(next);
+          if (st) { st.style.color = '#4ade80'; st.textContent = '✓ Custom bubble background image applied!'; }
+        };
+        img.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+      e.target.value = '';
+    });
+    $('vipBubbleResetBtn')?.addEventListener('click', () => {
+      const next = { id: 'default' };
+      try { localStorage.setItem(BUBBLE_PREF_KEY, JSON.stringify(next)); } catch (_) {}
+      applyBubblePreview(next);
+      syncVipBubbleControls();
+      if (typeof window.ClipifyApplyChatBubble === 'function') window.ClipifyApplyChatBubble(next);
+      const st = $('vipBubbleStatus');
+      if (st) { st.style.color = '#a1a1aa'; st.textContent = 'Reset to default chat bubble.'; }
     });
     window.addEventListener('clipify:vipFxChanged', syncVipCompanionControls);
     window.addEventListener('clipify:sessionChanged', () => {

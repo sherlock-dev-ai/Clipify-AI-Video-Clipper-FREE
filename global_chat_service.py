@@ -31,7 +31,7 @@ CLOUD_API_BASE = os.environ.get("CLIPIFY_API_BASE", "https://db.projectclipzy.wo
 SUPABASE_URL = CLOUD_API_BASE
 SUPABASE_KEY = ""
 GLOBAL_ROOM_ID = "global"
-MAX_CHAT_MESSAGES = 50
+MAX_CHAT_MESSAGES = 100
 MAX_CONTENT_LEN = 500
 MAX_CHAT_IMAGE_BYTES = 400 * 1024
 MAX_CLOUD_IMAGE_DATA_URL_LEN = 260 * 1024
@@ -171,6 +171,8 @@ def _detect_image_ext(data: bytes) -> str | None:
         return ".jpg"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return ".webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
     return None
 
 
@@ -193,7 +195,7 @@ def get_user_tags(username: str, is_ai: bool = False) -> list[str]:
         return ["AI"]
     uname = (username or "").strip().lower()
     tags: list[str] = []
-    if uname == "sherlock.fy":
+    if uname in ("sherlock.fy", "gauthamnairindia@gmail.com"):
         tags.append("Admin")
     try:
         import v7_service
@@ -204,6 +206,8 @@ def get_user_tags(username: str, is_ai: bool = False) -> list[str]:
                 tags.append("VIP")
             if part in ("bug_hunter", "bughunter") and "Bug Hunter" not in tags:
                 tags.append("Bug Hunter")
+            if part in ("early_access", "earlyaccess") and "Early Access" not in tags:
+                tags.append("Early Access")
             if part == "admin" and "Admin" not in tags:
                 tags.append("Admin")
     except Exception:
@@ -900,6 +904,26 @@ def _generate_ai_reply_with_meta(
                         return mask_profanity(txt[:MAX_CONTENT_LEN]), f"ollama:{ollama_model}"
             except Exception:
                 pass
+
+    # Live zero-key cloud AI fallback so @Clipify AI always gives a real contextual answer
+    try:
+        r = requests.post(
+            "https://text.pollinations.ai/openai",
+            headers={"Content-Type": "application/json"},
+            json={
+                "model": "openai",
+                "messages": messages,
+                "temperature": 0.7,
+            },
+            timeout=20,
+        )
+        if r.status_code == 200:
+            raw_txt = (((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+            txt = _strip_reasoning_leak(raw_txt)
+            if txt:
+                return mask_profanity(txt[:MAX_CONTENT_LEN]), "cloud:pollinations"
+    except Exception:
+        pass
 
     if instant:
         return mask_profanity(instant[:MAX_CONTENT_LEN]), "verified_faq"

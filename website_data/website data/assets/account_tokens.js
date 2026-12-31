@@ -164,8 +164,9 @@
     return tokenBalance;
   }
 
-  async function rewardTokens(amount = 1) {
+  async function rewardTokens(amount = 0.1) {
     if (!token) return { ok: false, error: 'Sign in first.' };
+    const cleanAmt = Math.round((Number(amount) || 0.1) * 100) / 100;
     try {
       const r = await fetch(`${API_BASE}/api/tokens/reward`, {
         method: 'POST',
@@ -173,7 +174,7 @@
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ amount: Number(amount) || 1 }),
+        body: JSON.stringify({ amount: cleanAmt }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) {
@@ -495,7 +496,7 @@
       const fill = document.getElementById('cfAdFill');
       if (fill) fill.style.width = '0%';
       const btn = document.getElementById('cfWatchAdBtn');
-      if (btn) { btn.disabled = false; btn.textContent = 'Watch Ad (+1 Token)'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Watch Ad (+0.1 Token)'; }
     }
     const m = document.getElementById('cfProfileModal');
     if (m) m.classList.remove('open');
@@ -588,7 +589,7 @@
     if (fill) fill.style.width = '0%';
     let left = 5;
     if (btn) { btn.disabled = true; btn.textContent = `Watching ad (${left}s)…`; }
-    setProfMsg('cfProfTokMsg', 'Keep this window open to earn +1 token.');
+    setProfMsg('cfProfTokMsg', 'Keep this window open to earn +0.1 token.');
 
     adTimer = setInterval(async () => {
       left -= 1;
@@ -600,13 +601,13 @@
       }
       clearInterval(adTimer);
       adTimer = null;
-      if (btn) btn.textContent = 'Crediting +1 token…';
-      const res = await rewardTokens(1);
+      if (btn) btn.textContent = 'Crediting +0.1 token…';
+      const res = await rewardTokens(0.1);
       adBusy = false;
       if (wrap) setTimeout(() => { wrap.style.display = 'none'; if (fill) fill.style.width = '0%'; }, 400);
-      if (btn) { btn.disabled = false; btn.textContent = 'Watch Ad (+1 Token)'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Watch Ad (+0.1 Token)'; }
       if (res.ok) {
-        setProfMsg('cfProfTokMsg', `+1 token added! Balance: ${fmtTokens(res.tokens)}`, 'ok');
+        setProfMsg('cfProfTokMsg', `+0.1 token added! Balance: ${fmtTokens(res.tokens)}`, 'ok');
       } else {
         setProfMsg('cfProfTokMsg', res.error || 'Could not credit token reward.', 'err');
       }
@@ -805,7 +806,7 @@
               <div class="cf-tok-val"><img src="${TOKEN_IMG}" alt=""><span id="cfProfTokVal">…</span></div>
               <div style="display:flex;gap:7px;">
                 <button type="button" class="cf-prof-btn" id="cfRefreshTokBtn">Refresh</button>
-                <button type="button" class="cf-prof-btn primary" id="cfWatchAdBtn">Watch Ad (+1 Token)</button>
+                <button type="button" class="cf-prof-btn primary" id="cfWatchAdBtn">Watch Ad (+0.1 Token)</button>
               </div>
             </div>
             <div id="cfAdWrap" style="display:none;"><div class="cf-ad-bar"><div class="cf-ad-fill" id="cfAdFill"></div></div></div>

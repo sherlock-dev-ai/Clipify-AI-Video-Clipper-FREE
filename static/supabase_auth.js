@@ -54,12 +54,13 @@
     if (state && state.user) {
       const prev = readBridge() || {};
       const uname = String(state.user.username || 'creator').trim();
+      const email = String(state.user.email || (prev.user_id === state.user.id ? (prev.email || '') : '')).trim().toLowerCase();
       const av = safeAvatar(state.user.avatar);
       const bridged = {
         username: uname,
         nickname: uname,
         user_id: String(state.user.id || ''),
-        email: '',
+        email,
         pfp_url: av,
         avatar_url: av,
         auth_provider: 'cloudflare',
@@ -223,12 +224,13 @@
     const user = {
       id: String(d.id || ''),
       username: String(d.username || 'creator'),
+      email: String(d.email || '').trim().toLowerCase(),
       avatar: safeAvatar(d.avatar),
     };
     const next = {
       access_token: clean,
       user,
-      profile: { id: user.id, nickname: user.username, avatar_url: user.avatar },
+      profile: { id: user.id, nickname: user.username, email: user.email, avatar_url: user.avatar },
     };
     persistAuth(next, 'SIGNED_IN');
     try { sessionStorage.setItem(GUEST_DISMISSED_KEY, '1'); } catch (_) {}

@@ -11,7 +11,7 @@ android {
         applicationId "dev.sherlock.clipify"
         minSdk 26
         targetSdk 36
-        versionCode 64
+        versionCode 65
         versionName "7.0.0"
 
         def isBundleBuild = gradle.startParameter.taskNames.any { it.toLowerCase().contains("bundle") }

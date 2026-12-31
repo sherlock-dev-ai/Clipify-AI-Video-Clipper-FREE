@@ -1,6 +1,6 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798696903,
+  "generated_at": 1798696976,
   "file_count": 119,
   "files": {
     "app.py": {
@@ -40,7 +40,7 @@
       "size": 24801
     },
     "version.json": {
-      "sha256": "1524fffd9a94ea121071bb318710f2a3f68e577519246ca6d9785b2f1503de61",
+      "sha256": "face66934db2572f6c95624a8bfe2cbccaa701a61a5b7fdcb04bdc9a453a9cb3",
       "size": 207
     },
     "templates/_sidebar_nav.html": {

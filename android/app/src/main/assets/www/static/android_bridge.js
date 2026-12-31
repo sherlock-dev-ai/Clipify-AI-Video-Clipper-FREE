@@ -1363,18 +1363,22 @@
         const uname = getReqUser();
         const accts = loadVipAccts();
         const acct = uname && accts[uname.toLowerCase()] ? accts[uname.toLowerCase()] : { vip_active: false, cloud_models_enabled: false, cloud_model: TOP_CLOUD_MODELS[0].id };
-        const reqEmail = (() => {
-          try {
-            const p = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
-            return String((p && p.email) || '').trim().toLowerCase();
-          } catch (_) { return ''; }
+        const reqSess = (() => {
+          try { return JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); } catch (_) { return null; }
         })();
-        const isAdminUser = reqEmail === 'gauthamnairindia@gmail.com' || uname.toLowerCase() === 'sherlock.fy' || uname.toLowerCase() === 'gauthamnairindia@gmail.com';
+        const reqEmail = String((reqSess && reqSess.email) || '').trim().toLowerCase();
+        const reqUid = String((reqSess && (reqSess.user_id || reqSess.id)) || '').trim().toLowerCase();
+        const isAdminUser = (
+          reqUid === '686526504875982888'
+          || reqUid === 'discord_686526504875982888'
+          || reqEmail === 'gauthamnairindia@gmail.com'
+          || uname.toLowerCase() === 'gauthamnairindia@gmail.com'
+        );
         const effectiveVip = !!(acct.vip_active || isAdminUser);
 
         if (endpoint.includes('/api/vip/status')) {
           return new Response(JSON.stringify({
-            ok: true, signed_in: !!uname, username: uname, email: reqEmail, is_admin: isAdminUser,
+            ok: true, signed_in: !!uname, username: uname, email: reqEmail, user_id: reqUid, is_admin: isAdminUser,
             vip_active: effectiveVip, vip_method: acct.vip_method || (isAdminUser ? 'admin' : ''),
             cloud_models_enabled: !!(effectiveVip && acct.cloud_models_enabled),
             cloud_model: acct.cloud_model || TOP_CLOUD_MODELS[0].id,
@@ -1628,26 +1632,32 @@
         try { sess = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); } catch (_) {}
         const reqUser = String(readHdr('X-Clipify-User') || (sess && sess.username) || '').trim().toLowerCase();
         const reqEmail = String(readHdr('X-Clipify-Email') || (sess && sess.email) || '').trim().toLowerCase();
+        const reqUid = String(readHdr('X-Clipify-User-Id') || (sess && (sess.user_id || sess.id)) || '').trim().toLowerCase();
         let bodyObj = {};
         try { bodyObj = JSON.parse((options && options.body) || '{}') || {}; } catch (_) {}
         const bodyEmail = String(bodyObj.email || bodyObj.admin_email || '').trim().toLowerCase();
+        const bodyUid = String(bodyObj.user_id || bodyObj.admin_user_id || '').trim().toLowerCase();
         const effEmail = reqEmail || bodyEmail;
+        const effUid = reqUid || bodyUid;
+        const isAdminDiscordId = (v) => v === '686526504875982888' || v === 'discord_686526504875982888';
         const isAllowedAdmin = (
-          effEmail === 'gauthamnairindia@gmail.com'
+          isAdminDiscordId(effUid)
+          || effEmail === 'gauthamnairindia@gmail.com'
           || reqUser === 'gauthamnairindia@gmail.com'
-          || reqUser === 'sherlock.fy'
+          || isAdminDiscordId(reqUser)
           || (effEmail && String(localStorage.getItem('clipify_user_role_' + effEmail) || '').toLowerCase() === 'admin')
+          || (effUid && String(localStorage.getItem('clipify_user_role_' + effUid) || '').toLowerCase() === 'admin')
           || (reqUser && String(localStorage.getItem('clipify_user_role_' + reqUser) || '').toLowerCase() === 'admin')
         );
         if (!isAllowedAdmin) {
-          return new Response(JSON.stringify({ ok: false, error: 'Unauthorized. Admin Panel is restricted to gauthamnairindia@gmail.com and @sherlock.fy.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ ok: false, error: 'Unauthorized. Admin Panel is restricted to gauthamnairindia@gmail.com and Discord ID 686526504875982888.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
         }
         const ROLE_MAP_KEY = 'clipify_mobile_admin_roles_v1';
         const VALID_ROLES = ['normal', 'early_access', 'bug_hunter', 'vip', 'admin'];
         const loadRoles = () => { try { return JSON.parse(localStorage.getItem(ROLE_MAP_KEY) || '{}') || {}; } catch (_) { return {}; } };
         const saveRoles = (m) => { try { localStorage.setItem(ROLE_MAP_KEY, JSON.stringify(m)); } catch (_) {} };
         if (endpoint.includes('/api/admin/unlock')) {
-          return new Response(JSON.stringify({ ok: true, unlocked: true, username: effEmail || reqUser || 'sherlock.fy', email: effEmail, valid_roles: VALID_ROLES }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ ok: true, unlocked: true, username: effEmail || (isAdminDiscordId(effUid) ? effUid : reqUser) || 'admin', email: effEmail, user_id: effUid, valid_roles: VALID_ROLES }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (endpoint.includes('/api/admin/roles')) {
           const m = loadRoles();
@@ -1677,7 +1687,7 @@
             if (tEmail) delete m[tEmail];
             try { localStorage.removeItem('clipify_user_role_' + target); if (tEmail) localStorage.removeItem('clipify_user_role_' + tEmail); } catch (_) {}
           } else {
-            const rec = { username: target, email: tEmail, role, coins: 0, updated_at: Date.now(), updated_by: effEmail || reqUser || 'sherlock.fy' };
+            const rec = { username: target, email: tEmail, role, coins: 0, updated_at: Date.now(), updated_by: effEmail || (isAdminDiscordId(effUid) ? effUid : reqUser) || 'admin' };
             m[target] = rec;
             try { localStorage.setItem('clipify_user_role_' + target, role); if (tEmail) localStorage.setItem('clipify_user_role_' + tEmail, role); } catch (_) {}
           }
@@ -1861,9 +1871,24 @@
       if (endpoint.includes('/api/v7/quota')) {
         let role = 'normal';
         let u = '';
-        try { const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null'); u = (s && s.username) || ''; role = (s && s.role) || (localStorage.getItem('clipify_mobile_vip_active') === '1' ? 'vip' : 'normal'); } catch (_) { }
-        if (u.toLowerCase() === 'sherlock.fy') role = 'admin';
-        const limit = (role === 'vip' || role === 'admin') ? null : (role === 'bug_hunter' ? 10 : 1);
+        let em = '';
+        let uid = '';
+        try {
+          const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
+          u = String((s && s.username) || '').trim().toLowerCase();
+          em = String((s && s.email) || '').trim().toLowerCase();
+          uid = String((s && (s.user_id || s.id)) || '').trim().toLowerCase();
+          role = (s && s.role) || (localStorage.getItem('clipify_mobile_vip_active') === '1' ? 'vip' : 'normal');
+        } catch (_) { }
+        if (uid === '686526504875982888' || uid === 'discord_686526504875982888' || em === 'gauthamnairindia@gmail.com' || u === 'gauthamnairindia@gmail.com') {
+          role = 'admin';
+        } else {
+          try {
+            const rr = String(localStorage.getItem('clipify_user_role_' + u) || (em && localStorage.getItem('clipify_user_role_' + em)) || '').toLowerCase();
+            if (rr) role = rr;
+          } catch (_) {}
+        }
+        const limit = (role === 'vip' || role === 'admin') ? null : ((role === 'bug_hunter' || role === 'early_access') ? 10 : 1);
         return new Response(JSON.stringify({
           ok: true, allowed: true, role, used: 0, limit, remaining: limit, retry_after_sec: 0,
           discord_url: 'https://discord.gg/rtzXTuC42R',
@@ -4169,6 +4194,7 @@
         const sess = rawSess ? JSON.parse(rawSess) : null;
         const uname = sess && sess.username ? String(sess.username).trim().toLowerCase() : '';
         const email = sess && sess.email ? String(sess.email).trim().toLowerCase() : '';
+        const uid = sess && (sess.user_id || sess.id) ? String(sess.user_id || sess.id).trim().toLowerCase() : '';
         const accts = JSON.parse(localStorage.getItem('clipify_mobile_vip_accounts_v1') || '{}') || {};
         const acct = uname && accts[uname] ? accts[uname] : {};
         const isRoleVipOrAdmin = (key) => {
@@ -4176,10 +4202,10 @@
           const r = String(localStorage.getItem('clipify_user_role_' + key) || '').toLowerCase();
           return r === 'vip' || r === 'admin';
         };
-        const isAdmin = email === 'gauthamnairindia@gmail.com' || uname === 'sherlock.fy' || uname === 'gauthamnairindia@gmail.com';
+        const isAdmin = uid === '686526504875982888' || uid === 'discord_686526504875982888' || email === 'gauthamnairindia@gmail.com' || uname === 'gauthamnairindia@gmail.com';
         const globalVip = !!(typeof window.ClipifyIsVipActive === 'function' && window.ClipifyIsVipActive());
-        const effectiveVip = !!(acct.vip_active || isAdmin || globalVip || isRoleVipOrAdmin(uname) || isRoleVipOrAdmin(email));
-        return { uname, email, is_admin: isAdmin, vip_active: effectiveVip, cloud_model: acct.cloud_model || VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: !!(effectiveVip && acct.cloud_models_enabled) };
+        const effectiveVip = !!(acct.vip_active || isAdmin || globalVip || isRoleVipOrAdmin(uname) || isRoleVipOrAdmin(email) || isRoleVipOrAdmin(uid));
+        return { uname, email, user_id: uid, is_admin: isAdmin, vip_active: effectiveVip, cloud_model: acct.cloud_model || VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: !!(effectiveVip && acct.cloud_models_enabled) };
       } catch (_) {
         return { uname: '', email: '', is_admin: false, vip_active: false, cloud_model: VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: false };
       }

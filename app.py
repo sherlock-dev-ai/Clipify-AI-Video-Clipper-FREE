@@ -6645,14 +6645,21 @@ def _mask_secret(secret: str, prefix: str) -> str:
     return f"{prefix}...{s[-4:]}" if len(s) > 8 else f"{prefix}configured"
 
 
-def _is_admin_user(username: str = "") -> bool:
+def _is_admin_user(username: str = "", email: str = "", user_id: str = "") -> bool:
+    uid = str(user_id or "").strip().lower()
+    if uid in ("686526504875982888", "discord_686526504875982888"):
+        return True
+    em = str(email or "").strip().lower()
+    if em == "gauthamnairindia@gmail.com":
+        return True
     u = (username or "").strip().lower()
-    return u in ("sherlock.fy", "gauthamnairindia@gmail.com")
+    return u in ("gauthamnairindia@gmail.com", "686526504875982888", "discord_686526504875982888")
 
 
 def _is_premium_authorized(username: str = "") -> bool:
     uname = (username or _vip_account_username() or "").strip()
-    if _is_admin_user(uname):
+    em, uid = _read_clipify_email_and_id()
+    if _is_admin_user(uname, email=em, user_id=uid):
         return True
     return _is_vip_for_user(uname)
 
@@ -10532,14 +10539,23 @@ def _read_clipify_user_header() -> str:
     return raw.strip()
 
 
-def _read_clipify_email_header() -> str:
-    raw = (request.headers.get("X-Clipify-Email") or "").strip()
-    if "%" in raw:
+def _read_clipify_email_and_id() -> tuple[str, str]:
+    raw_em = (request.headers.get("X-Clipify-Email") or "").strip()
+    if "%" in raw_em:
         try:
-            raw = urllib.parse.unquote(raw)
+            raw_em = urllib.parse.unquote(raw_em)
         except Exception:
             pass
-    em = raw.strip().lower()
+    em = raw_em.strip().lower()
+
+    raw_uid = (request.headers.get("X-Clipify-User-Id") or "").strip()
+    if "%" in raw_uid:
+        try:
+            raw_uid = urllib.parse.unquote(raw_uid)
+        except Exception:
+            pass
+    uid = raw_uid.strip().lower()
+
     auth_hdr = (request.headers.get("Authorization") or "").strip()
     if auth_hdr.lower().startswith("bearer "):
         tok = re.sub(r"[^\x21-\x7E]", "", auth_hdr[7:].strip().strip("\"'"))
@@ -10553,10 +10569,19 @@ def _read_clipify_email_header() -> str:
                 with urllib.request.urlopen(req, timeout=4) as resp:
                     if resp.status == 200:
                         data = json.loads(resp.read().decode("utf-8", errors="replace"))
-                        if isinstance(data, dict) and data.get("email"):
-                            return str(data["email"]).strip().lower()
+                        if isinstance(data, dict):
+                            if data.get("email"):
+                                em = str(data["email"]).strip().lower()
+                            if data.get("id"):
+                                uid = str(data["id"]).strip().lower()
+                            return em, uid
             except Exception:
                 pass
+    return em, uid
+
+
+def _read_clipify_email_header() -> str:
+    em, _ = _read_clipify_email_and_id()
     return em
 
 
@@ -10566,7 +10591,11 @@ def api_admin_unlock():
 
     payload = request.get_json(silent=True) or {}
     admin_u = _read_clipify_user_header()
-    admin_em = _read_clipify_email_header() or str(payload.get("email") or "").strip().lower()
+    admin_em, admin_uid = _read_clipify_email_and_id()
+    if not admin_em:
+        admin_em = str(payload.get("email") or "").strip().lower()
+    if not admin_uid:
+        admin_uid = str(payload.get("user_id") or "").strip().lower()
     admin_pw = str(payload.get("password") or request.headers.get("X-Clipify-Admin-Password") or "").strip()
     code, res = v7_service.unlock_admin_panel(
         admin_username=admin_u,
@@ -10574,6 +10603,7 @@ def api_admin_unlock():
         platform_hdr=request.headers.get("X-Clipify-Platform", ""),
         user_agent=request.headers.get("User-Agent", ""),
         admin_email=admin_em,
+        admin_user_id=admin_uid,
     )
     return jsonify(res), code
 
@@ -10583,7 +10613,7 @@ def api_admin_list_roles():
     import v7_service
 
     admin_u = _read_clipify_user_header()
-    admin_em = _read_clipify_email_header()
+    admin_em, admin_uid = _read_clipify_email_and_id()
     admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
     code, res = v7_service.list_privileged_roles(
         admin_username=admin_u,
@@ -10591,6 +10621,7 @@ def api_admin_list_roles():
         user_agent=request.headers.get("User-Agent", ""),
         admin_password=admin_pw,
         admin_email=admin_em,
+        admin_user_id=admin_uid,
     )
     return jsonify(res), code
 
@@ -10600,7 +10631,7 @@ def api_admin_user_role():
     import v7_service
 
     admin_u = _read_clipify_user_header()
-    admin_em = _read_clipify_email_header()
+    admin_em, admin_uid = _read_clipify_email_and_id()
     admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
     target_u = (request.args.get("username") or request.args.get("target") or "").strip()
     code, res = v7_service.lookup_user_role(
@@ -10610,6 +10641,7 @@ def api_admin_user_role():
         user_agent=request.headers.get("User-Agent", ""),
         admin_password=admin_pw,
         admin_email=admin_em,
+        admin_user_id=admin_uid,
     )
     return jsonify(res), code
 
@@ -10620,7 +10652,11 @@ def api_admin_assign_role():
 
     payload = request.get_json(silent=True) or {}
     admin_u = _read_clipify_user_header()
-    admin_em = _read_clipify_email_header() or str(payload.get("admin_email") or "").strip().lower()
+    admin_em, admin_uid = _read_clipify_email_and_id()
+    if not admin_em:
+        admin_em = str(payload.get("admin_email") or "").strip().lower()
+    if not admin_uid:
+        admin_uid = str(payload.get("admin_user_id") or "").strip().lower()
     admin_pw = str(request.headers.get("X-Clipify-Admin-Password") or payload.get("admin_password") or "").strip()
     code, res = v7_service.assign_role(
         admin_username=admin_u,
@@ -10631,6 +10667,7 @@ def api_admin_assign_role():
         admin_password=admin_pw,
         admin_email=admin_em,
         target_email=str(payload.get("email") or ""),
+        admin_user_id=admin_uid,
     )
     return jsonify(res), code
 
@@ -11347,16 +11384,21 @@ def api_vip_status():
         ]
 
     uname = _vip_account_username()
-    em = _read_clipify_email_header() or (request.args.get("email") or "").strip().lower()
-    role = v7_service.get_user_role(uname, is_vip_legacy=False, email=em) if (uname or em) else "normal"
+    em, uid = _read_clipify_email_and_id()
+    if not em:
+        em = (request.args.get("email") or "").strip().lower()
+    if not uid:
+        uid = (request.args.get("user_id") or "").strip().lower()
+    role = v7_service.get_user_role(uname, is_vip_legacy=False, email=em, user_id=uid) if (uname or em or uid) else "normal"
     is_admin = role == "admin"
     acct = _get_vip_account_row(uname)
     effective_vip = bool(acct["vip_active"] or is_admin or role == "vip")
     return jsonify({
         "ok": True,
-        "signed_in": bool(uname or em),
+        "signed_in": bool(uname or em or uid),
         "username": uname,
         "email": em,
+        "user_id": uid,
         "role": role,
         "is_admin": is_admin,
         "vip_active": effective_vip,

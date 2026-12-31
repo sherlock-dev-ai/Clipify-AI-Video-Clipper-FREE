@@ -540,10 +540,12 @@
       const admBtn = $('catAdminPanelBtn');
       if (admBtn) {
         const em = String(activeSession.email || '').trim().toLowerCase();
+        const uid = String(activeSession.user_id || activeSession.id || '').trim().toLowerCase();
         const un = String(activeSession.username || '').trim().toLowerCase();
         const isAdm = (typeof window.ClipifyIsAdminUser === 'function' && window.ClipifyIsAdminUser())
+          || uid === '686526504875982888'
+          || uid === 'discord_686526504875982888'
           || em === 'gauthamnairindia@gmail.com'
-          || un === 'sherlock.fy'
           || un === 'gauthamnairindia@gmail.com';
         admBtn.style.display = isAdm ? 'inline-flex' : 'none';
       }

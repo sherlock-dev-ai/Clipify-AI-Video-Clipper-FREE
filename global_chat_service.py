@@ -190,16 +190,22 @@ def _decode_data_url(data_url: str) -> tuple[bytes | None, str | None]:
     return blob, ext
 
 
-def get_user_tags(username: str, is_ai: bool = False) -> list[str]:
+def get_user_tags(username: str, is_ai: bool = False, user_id: str = "", email: str = "") -> list[str]:
     if is_ai:
         return ["AI"]
     uname = (username or "").strip().lower()
+    uid = (user_id or "").strip().lower()
+    em = (email or "").strip().lower()
     tags: list[str] = []
-    if uname in ("sherlock.fy", "gauthamnairindia@gmail.com"):
+    if (
+        uid in ("686526504875982888", "discord_686526504875982888")
+        or em == "gauthamnairindia@gmail.com"
+        or uname in ("gauthamnairindia@gmail.com", "686526504875982888", "discord_686526504875982888")
+    ):
         tags.append("Admin")
     try:
         import v7_service
-        raw_role: Any = v7_service.get_user_role(username)
+        raw_role: Any = v7_service.get_user_role(username, email=em, user_id=uid)
         role_str = (str(raw_role.get("role") or "normal") if isinstance(raw_role, dict) else str(raw_role or "normal")).lower()
         for part in re.split(r"[,;\s]+", role_str):
             if part == "vip" and "VIP" not in tags:

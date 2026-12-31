@@ -1,11 +1,11 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798693274,
+  "generated_at": 1798696903,
   "file_count": 119,
   "files": {
     "app.py": {
-      "sha256": "2ef2966785c50ed1b3a64830da3277271c6bd7f85ded2bee065191967ccd253b",
-      "size": 574680
+      "sha256": "ffd244a50ee92e9676a33b66dfa64301332020cf8fd1c0d8d06c108ec6a4d2e1",
+      "size": 576260
     },
     "main.py": {
       "sha256": "d7af663b62c7c7a054ef2346efee31bf2fd2a42d58c54442b32bfc89c1ad89bd",
@@ -32,8 +32,8 @@
       "size": 22808
     },
     "v7_service.py": {
-      "sha256": "1dc322499b44c4c9fa5b64e5084c05c74056d3b2a1bd47c15c65b06d5ec5069a",
-      "size": 40393
+      "sha256": "4edd8612ae8bc21dccf56754a72fe544bb3ee572895d56ea431c59475ae62b06",
+      "size": 41269
     },
     "trending_service.py": {
       "sha256": "6a113ade5a7a38b81b5e45dea4e0262fcfc1dcd51894bce93572534b1319a35e",
@@ -48,15 +48,15 @@
       "size": 9954
     },
     "templates/index.html": {
-      "sha256": "817d5192741a9839ae1366c53cf1fa437b3c3683f1b2669737a908f919d6eb9f",
+      "sha256": "d37ac45dca33f2f178611d98d2e4c5f135db65c069c24a22659b95fbc91b0439",
       "size": 315023
     },
     "templates/live.html": {
-      "sha256": "2791dbc583f4b12ae3a52413b13f30df1893d3fcd86bf59aca9c98b66e1a2883",
+      "sha256": "3c63c29455b4047f9e88bf71e3dad301d5e539700672053daab30c3fd72f37bd",
       "size": 63407
     },
     "templates/narrate.html": {
-      "sha256": "b421fa8817303ee91472c0db696a0df9d65910e095cd3246ed9b719f725f50c1",
+      "sha256": "ab7b44c5c9054feb571f49616bf41f39b34561b83719fb4a0900e7ea214f08bc",
       "size": 32219
     },
     "templates/uninstall.html": {
@@ -64,8 +64,8 @@
       "size": 13920
     },
     "static/account_tokens.js": {
-      "sha256": "dd3372d52b144706379cf62f27be5a51c5eba99072bc5f5d5c51d7200847d0e2",
-      "size": 35163
+      "sha256": "703a5a9a0cd0d8176af67bcd6fac5c71ef3b3a5d2041ef57672718bc25c9c4f6",
+      "size": 35319
     },
     "static/ai_engine_bar.js": {
       "sha256": "56c621cc18c0103b3dc5df7f19645b691554b0c50366fcbcd5ef6249bd9326da",
@@ -176,8 +176,8 @@
       "size": 52568
     },
     "static/global_chat.js": {
-      "sha256": "3ab9764a651ccfdb54851b6cf392b374dc41fc1e3d929bc9ed5244a9cb1a70ff",
-      "size": 123426
+      "sha256": "0314f8338e65da2d9ae1e9bab170da163268571068a95e3dd2e082905a5a37e6",
+      "size": 124056
     },
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
@@ -452,12 +452,12 @@
       "size": 11703
     },
     "static/v7_features.js": {
-      "sha256": "e8e817adc9834443d7083eaf2f0a5899bddff6894714d4ae53dad3f9b6c8f503",
-      "size": 42645
+      "sha256": "62431d6be94a4d22fc97af70b83986de1d915ef3b9125aab697d30eeccff154c",
+      "size": 43543
     },
     "static/vip.js": {
-      "sha256": "3318c17c320e4cba9f88f585c2accebf4fa92842c576c2f1f182720a4afa8fe3",
-      "size": 25204
+      "sha256": "d4bb637fe4a83f5704c017112f74c6c286b75c2e5ca25e6116fe5e33222c8770",
+      "size": 25469
     },
     "auto_clipping/__init__.py": {
       "sha256": "74cfc8c847aae19fc36eb0aded29642a26405f9ad9813ab61a1ad8b19aa1cd95",

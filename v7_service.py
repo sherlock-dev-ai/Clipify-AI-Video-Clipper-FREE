@@ -33,6 +33,8 @@ DISCORD_URL = os.environ.get("CLIPIFY_DISCORD_URL", "https://discord.gg/rtzXTuC4
 
 ADMIN_USERNAME = "sherlock.fy"
 ADMIN_EMAIL = "gauthamnairindia@gmail.com"
+ADMIN_DISCORD_ID = "686526504875982888"
+ADMIN_DISCORD_UID = f"discord_{ADMIN_DISCORD_ID}"
 # SHA-256 hash of admin panel unlock password (never stored in plaintext in frontend JS/HTML)
 ADMIN_PASSWORD_HASH = "bb4d3bd125603e48cf30c795c427afd9da53f3a70482aa98ca3b8bbe1980d021"
 VALID_ROLES = ("normal", "early_access", "bug_hunter", "vip", "admin")
@@ -213,11 +215,22 @@ def is_admin_email(email: str) -> bool:
     return clean_email(email) == ADMIN_EMAIL
 
 
-def is_admin_allowed(username: str, platform_hdr: str, user_agent: str, email: str = "") -> bool:
-    if is_admin_email(email):
+def is_admin_discord_id(user_id: str) -> bool:
+    s = str(user_id or "").strip().lower()
+    return s in (ADMIN_DISCORD_ID, ADMIN_DISCORD_UID)
+
+
+def is_admin_allowed(
+    username: str,
+    platform_hdr: str,
+    user_agent: str,
+    email: str = "",
+    user_id: str = "",
+) -> bool:
+    if is_admin_discord_id(user_id) or is_admin_email(email):
         return True
     u = clean_username(username).lower()
-    if u in (ADMIN_EMAIL, ADMIN_USERNAME):
+    if u in (ADMIN_EMAIL, ADMIN_DISCORD_ID, ADMIN_DISCORD_UID):
         return True
     # Also allow users explicitly assigned the 'admin' role in SQLite
     if u:
@@ -241,11 +254,12 @@ def _admin_authorized_with_pw_or_email(
     platform_hdr: str,
     user_agent: str,
     admin_email: str = "",
+    admin_user_id: str = "",
 ) -> tuple[bool, bool]:
-    """Returns (allowed, auth_ok). Verified Gmail admin or Discord sherlock.fy can unlock directly."""
-    if not is_admin_allowed(admin_username, platform_hdr, user_agent, email=admin_email):
+    """Returns (allowed, auth_ok). Verified Gmail admin or exact Discord ID 686526504875982888 can unlock directly."""
+    if not is_admin_allowed(admin_username, platform_hdr, user_agent, email=admin_email, user_id=admin_user_id):
         return False, False
-    if is_admin_email(admin_email) or clean_username(admin_username).lower() in (ADMIN_EMAIL, ADMIN_USERNAME):
+    if is_admin_discord_id(admin_user_id) or is_admin_email(admin_email):
         return True, True
     if verify_admin_password(admin_password):
         return True, True
@@ -258,14 +272,17 @@ def unlock_admin_panel(
     platform_hdr: str,
     user_agent: str,
     admin_email: str = "",
+    admin_user_id: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(
+        admin_username, admin_password, platform_hdr, user_agent, admin_email, admin_user_id
+    )
     if not allowed:
-        return 403, {"ok": False, "error": f"Unauthorized. Admin Panel is restricted to {ADMIN_EMAIL} and {ADMIN_USERNAME}."}
+        return 403, {"ok": False, "error": f"Unauthorized. Admin Panel is restricted to {ADMIN_EMAIL} and Discord ID {ADMIN_DISCORD_ID}."}
     if not auth_ok:
         return 403, {"ok": False, "locked": True, "error": "Incorrect admin password."}
-    who = clean_email(admin_email) or clean_username(admin_username) or ADMIN_USERNAME
-    return 200, {"ok": True, "unlocked": True, "username": who, "email": clean_email(admin_email), "valid_roles": list(VALID_ROLES)}
+    who = clean_email(admin_email) or (admin_user_id.strip() if is_admin_discord_id(admin_user_id) else "") or clean_username(admin_username) or ADMIN_USERNAME
+    return 200, {"ok": True, "unlocked": True, "username": who, "email": clean_email(admin_email), "user_id": str(admin_user_id or "").strip(), "valid_roles": list(VALID_ROLES)}
 
 
 def list_privileged_roles(
@@ -274,8 +291,11 @@ def list_privileged_roles(
     user_agent: str,
     admin_password: str = "",
     admin_email: str = "",
+    admin_user_id: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(
+        admin_username, admin_password, platform_hdr, user_agent, admin_email, admin_user_id
+    )
     if not allowed:
         return 403, {"ok": False, "error": "Unauthorized."}
     if not auth_ok:
@@ -301,8 +321,9 @@ def reset_all_privileged_roles() -> int:
         try:
             cur = conn.execute(
                 "UPDATE user_roles SET role = 'normal', updated_at = ?, updated_by = ? "
-                "WHERE lower(role) IN ('vip', 'bug_hunter', 'early_access') AND lower(username) != ? AND lower(email) != ?",
-                (now_ts, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_EMAIL),
+                "WHERE lower(role) IN ('vip', 'bug_hunter', 'early_access') "
+                "AND lower(username) NOT IN (?, ?, ?) AND lower(email) != ?",
+                (now_ts, ADMIN_EMAIL, ADMIN_EMAIL, ADMIN_DISCORD_ID, ADMIN_DISCORD_UID, ADMIN_EMAIL),
             )
             conn.commit()
             return int(cur.rowcount or 0)
@@ -310,10 +331,10 @@ def reset_all_privileged_roles() -> int:
             conn.close()
 
 
-def get_user_role(username: str, is_vip_legacy: bool = False, email: str = "") -> str:
+def get_user_role(username: str, is_vip_legacy: bool = False, email: str = "", user_id: str = "") -> str:
     em = clean_email(email)
     u = clean_username(username)
-    if em == ADMIN_EMAIL or u.lower() == ADMIN_EMAIL or u.lower() == ADMIN_USERNAME:
+    if is_admin_discord_id(user_id) or em == ADMIN_EMAIL or u.lower() in (ADMIN_EMAIL, ADMIN_DISCORD_ID, ADMIN_DISCORD_UID):
         return "admin"
     if not u and not em:
         return "normal"
@@ -482,8 +503,11 @@ def assign_role(
     admin_password: str = "",
     admin_email: str = "",
     target_email: str = "",
+    admin_user_id: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(
+        admin_username, admin_password, platform_hdr, user_agent, admin_email, admin_user_id
+    )
     if not allowed:
         return 403, {"ok": False, "error": "Unauthorized."}
     if not auth_ok:
@@ -545,8 +569,11 @@ def lookup_user_role(
     user_agent: str,
     admin_password: str = "",
     admin_email: str = "",
+    admin_user_id: str = "",
 ) -> tuple[int, dict[str, Any]]:
-    allowed, auth_ok = _admin_authorized_with_pw_or_email(admin_username, admin_password, platform_hdr, user_agent, admin_email)
+    allowed, auth_ok = _admin_authorized_with_pw_or_email(
+        admin_username, admin_password, platform_hdr, user_agent, admin_email, admin_user_id
+    )
     if not allowed:
         return 403, {"ok": False, "error": "Unauthorized."}
     if not auth_ok:

@@ -60,10 +60,12 @@
     try {
       const s = JSON.parse(localStorage.getItem('clipify_supabase_session_v1') || 'null');
       const em = String((s && s.email) || '').trim().toLowerCase();
+      const uid = String((s && (s.user_id || s.id)) || '').trim().toLowerCase();
       const u = String((s && s.username) || '').trim().toLowerCase();
-      if (em === 'gauthamnairindia@gmail.com' || u === 'sherlock.fy' || u === 'gauthamnairindia@gmail.com') return true;
+      if (uid === '686526504875982888' || uid === 'discord_686526504875982888' || em === 'gauthamnairindia@gmail.com' || u === 'gauthamnairindia@gmail.com') return true;
       if (u && ['vip', 'admin'].includes(String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase())) return true;
       if (em && ['vip', 'admin'].includes(String(localStorage.getItem('clipify_user_role_' + em) || '').toLowerCase())) return true;
+      if (uid && ['vip', 'admin'].includes(String(localStorage.getItem('clipify_user_role_' + uid) || '').toLowerCase())) return true;
     } catch (_) {}
     return !!(window.ClipifyCompanionPrefs && window.ClipifyCompanionPrefs.isVip && window.ClipifyCompanionPrefs.isVip());
   }

@@ -29,6 +29,16 @@
     return '';
   }
 
+  function currentUserId() {
+    const s = currentSession();
+    if (s && (s.user_id || s.id)) return String(s.user_id || s.id).trim().toLowerCase();
+    try {
+      const cu = JSON.parse(localStorage.getItem('clipify_cf_user_v1') || 'null');
+      if (cu && cu.id) return String(cu.id).trim().toLowerCase();
+    } catch (_) {}
+    return '';
+  }
+
   function currentJwt() {
     try {
       if (window.ClipifyAuth && typeof window.ClipifyAuth.getToken === 'function') {
@@ -42,6 +52,8 @@
   }
 
   const ADMIN_EMAIL = 'gauthamnairindia@gmail.com';
+  const ADMIN_DISCORD_IDS = new Set(['686526504875982888', 'discord_686526504875982888']);
+  const isAdminDiscordId = (raw) => ADMIN_DISCORD_IDS.has(String(raw || '').trim().toLowerCase());
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -67,12 +79,14 @@
   function apiHeaders(extra) {
     const u = safeHeaderValue(currentUser());
     const em = safeHeaderValue(currentEmail());
+    const uid = safeHeaderValue(currentUserId());
     const jwt = safeHeaderValue(currentJwt());
     return Object.assign({
       'Content-Type': 'application/json',
       'X-Clipify-Platform': isMobileRuntime() ? 'android' : 'windows',
       ...(u ? { 'X-Clipify-User': u } : {}),
       ...(em ? { 'X-Clipify-Email': em } : {}),
+      ...(uid ? { 'X-Clipify-User-Id': uid } : {}),
       ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
     }, extra || {});
   }
@@ -444,10 +458,12 @@
 
   function isCurrentUserAdmin() {
     const em = currentEmail();
+    const uid = currentUserId();
     const u = currentUser().toLowerCase();
-    if (em === ADMIN_EMAIL || u === ADMIN_EMAIL || u === 'sherlock.fy') return true;
+    if (isAdminDiscordId(uid) || em === ADMIN_EMAIL || u === ADMIN_EMAIL || isAdminDiscordId(u)) return true;
     try {
       if (em && String(localStorage.getItem('clipify_user_role_' + em) || '').toLowerCase() === 'admin') return true;
+      if (uid && String(localStorage.getItem('clipify_user_role_' + uid) || '').toLowerCase() === 'admin') return true;
       if (u && String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase() === 'admin') return true;
     } catch (_) {}
     return false;
@@ -466,7 +482,7 @@
         <div class="v7-modal-title-row">
           <div>
             <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">🔒 Admin Panel</h3>
-            <div style="font-size:0.72rem;color:#a1a1aa;">gauthamnairindia@gmail.com · @sherlock.fy · Role Manager</div>
+            <div style="font-size:0.72rem;color:#a1a1aa;">gauthamnairindia@gmail.com · Discord ID 686526504875982888 · Role Manager</div>
           </div>
           <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
         </div>
@@ -562,7 +578,7 @@
       const r = await fetch('/api/admin/unlock', {
         method: 'POST',
         headers: apiHeaders(),
-        body: JSON.stringify({ password: pw, email: currentEmail() }),
+        body: JSON.stringify({ password: pw, email: currentEmail(), user_id: currentUserId() }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) {
@@ -624,7 +640,7 @@
     const modal = ensureAdminModal();
     modal.hidden = false;
     const uLow = currentUser().toLowerCase();
-    if ((currentEmail() === ADMIN_EMAIL || uLow === ADMIN_EMAIL || uLow === 'sherlock.fy') && typeof modal._doUnlock === 'function') {
+    if ((isAdminDiscordId(currentUserId()) || currentEmail() === ADMIN_EMAIL || uLow === ADMIN_EMAIL || isAdminDiscordId(uLow)) && typeof modal._doUnlock === 'function') {
       modal._doUnlock(true);
     }
   }

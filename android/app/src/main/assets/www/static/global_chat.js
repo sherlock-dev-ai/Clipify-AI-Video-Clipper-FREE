@@ -142,9 +142,15 @@
     }
   }
 
-  function getUserTags(username, isAi) {
+  function isAdminDiscordId(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    return s === '686526504875982888' || s === 'discord_686526504875982888';
+  }
+
+  function getUserTags(username, isAi, userId) {
     if (isAi) return ['AI'];
     const u = String(username || '').trim().toLowerCase();
+    const uid = String(userId || '').trim().toLowerCase();
     const tags = [];
     const addRoleToken = (part) => {
       const p = String(part || '').trim().toLowerCase();
@@ -154,9 +160,18 @@
       if ((p === 'early_access' || p === 'earlyaccess' || p === 'early access') && !tags.includes('Early Access')) tags.push('Early Access');
     };
     const sess = getSession();
-    const isMe = sess && String(sess.username || '').trim().toLowerCase() === u;
+    const myUid = sess ? String(sess.user_id || sess.id || '').trim().toLowerCase() : '';
+    const isMe = sess && (
+      (uid && myUid && uid === myUid)
+      || String(sess.username || '').trim().toLowerCase() === u
+    );
     const myEmail = sess ? String(sess.email || '').trim().toLowerCase() : '';
-    if ((u === 'sherlock.fy' || u === 'gauthamnairindia@gmail.com') || (isMe && myEmail === 'gauthamnairindia@gmail.com')) {
+    if (
+      isAdminDiscordId(uid)
+      || isAdminDiscordId(u)
+      || u === 'gauthamnairindia@gmail.com'
+      || (isMe && (myEmail === 'gauthamnairindia@gmail.com' || isAdminDiscordId(myUid)))
+    ) {
       if (!tags.includes('Admin')) tags.push('Admin');
     }
     const cr = state.cloudRoles.get(u);
@@ -191,7 +206,7 @@
       if (label && !seen.has(k)) { seen.add(k); out.push(label); }
     };
     (Array.isArray(m.tags) ? m.tags : []).forEach(add);
-    getUserTags(m.username, false).forEach(add);
+    getUserTags(m.username, false, m.user_id).forEach(add);
     return out;
   }
 
@@ -229,9 +244,10 @@
       if (typeof window.ClipifyIsVipActive === 'function' && window.ClipifyIsVipActive()) return true;
       const sess = getSession();
       const em = String((sess && sess.email) || '').trim().toLowerCase();
+      const uid = String((sess && (sess.user_id || sess.id)) || '').trim().toLowerCase();
       const u = String((sess && sess.username) || '').trim().toLowerCase();
-      if (em === 'gauthamnairindia@gmail.com' || u === 'sherlock.fy' || u === 'gauthamnairindia@gmail.com') return true;
-      if (u && getUserTags(u, false).some((t) => t === 'VIP' || t === 'Admin')) return true;
+      if (isAdminDiscordId(uid) || em === 'gauthamnairindia@gmail.com' || u === 'gauthamnairindia@gmail.com' || isAdminDiscordId(u)) return true;
+      if ((u || uid) && getUserTags(u, false, uid).some((t) => t === 'VIP' || t === 'Admin')) return true;
     } catch (_) {}
     return false;
   }
@@ -1679,7 +1695,7 @@
       if (cleanText) wireParts.push(cleanText);
       const wireContent = wireParts.join('\n').trim();
 
-      const tags = getUserTags(sess.username, false);
+      const tags = getUserTags(sess.username, false, sess.user_id || sess.id);
       const cp = state.cloudProfiles.get(String(sess.username).trim().toLowerCase());
       const senderUid = (sess.user_id && String(sess.user_id).trim()) ? String(sess.user_id).trim() : String(sess.username).toLowerCase();
       const res = await cloudInsertMessage({

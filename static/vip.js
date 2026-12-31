@@ -49,42 +49,72 @@
 
     const dstPet = $('vipCompanionSelect');
     if (dstPet && !dstPet.options.length) {
-      ALL_COMPANIONS.forEach(([val, lbl]) => dstPet.add(new Option(lbl, val)));
+      ALL_COMPANIONS.forEach(([val, lbl]) => {
+        const opt = new Option(lbl, val);
+        opt.dataset.baseLabel = lbl;
+        dstPet.add(opt);
+      });
     }
     const dstPtr = $('vipPointerSelect');
     if (dstPtr && !dstPtr.options.length) {
-      ALL_POINTERS.forEach(([val, lbl]) => dstPtr.add(new Option(lbl, val)));
+      ALL_POINTERS.forEach(([val, lbl]) => {
+        const opt = new Option(lbl, val);
+        opt.dataset.baseLabel = lbl;
+        dstPtr.add(opt);
+      });
     }
 
     if (dstPet) {
-      const petVal = prefs.companionType || 'cat';
+      const petVal = vip ? (prefs.companionType || 'cat') : 'cat';
       const validPet = Array.from(dstPet.options).some((o) => o.value === petVal) ? petVal : 'cat';
+      Array.from(dstPet.options).forEach((o) => {
+        const base = o.dataset.baseLabel || o.textContent.replace(/^🔒\s*/, '');
+        o.dataset.baseLabel = base;
+        o.textContent = vip ? base : (o.value === 'cat' ? base : `🔒 ${base}`);
+        // Keep the dropdown openable to preview all animals, but non-VIP cannot select any option
+        o.disabled = !vip;
+      });
       dstPet.value = validPet;
-      dstPet.disabled = !vip;
-      dstPet.style.opacity = vip ? '1' : '0.6';
-      dstPet.style.cursor = vip ? 'pointer' : 'not-allowed';
-      dstPet.title = vip ? 'Choose your Following Animal' : 'Activate VIP to unlock Following Animal';
+      dstPet.disabled = false;
+      dstPet.dataset.locked = vip ? '0' : '1';
+      dstPet.style.opacity = vip ? '1' : '0.88';
+      dstPet.style.cursor = 'pointer';
+      dstPet.title = vip ? 'Choose your Following Animal' : 'Preview all animals · Activate VIP to select';
     }
     if (dstPtr) {
-      const ptrVal = prefs.pointerStyle || 'liquid';
+      const ptrVal = vip ? (prefs.pointerStyle || 'liquid') : 'liquid';
       const validPtr = Array.from(dstPtr.options).some((o) => o.value === ptrVal) ? ptrVal : 'liquid';
+      Array.from(dstPtr.options).forEach((o) => {
+        const base = o.dataset.baseLabel || o.textContent.replace(/^🔒\s*/, '');
+        o.dataset.baseLabel = base;
+        o.textContent = vip ? base : (o.value === 'liquid' ? base : `🔒 ${base}`);
+        // Keep the dropdown openable to preview all cursor animations, but non-VIP cannot select any option
+        o.disabled = !vip;
+      });
       dstPtr.value = validPtr;
-      dstPtr.disabled = !vip;
-      dstPtr.style.opacity = vip ? '1' : '0.6';
-      dstPtr.style.cursor = vip ? 'pointer' : 'not-allowed';
-      dstPtr.title = vip ? 'Choose your Cursor Animation' : 'Activate VIP to unlock Cursor Animation';
+      dstPtr.disabled = false;
+      dstPtr.dataset.locked = vip ? '0' : '1';
+      dstPtr.style.opacity = vip ? '1' : '0.88';
+      dstPtr.style.cursor = 'pointer';
+      dstPtr.title = vip ? 'Choose your Cursor Animation' : 'Preview all cursor animations · Activate VIP to select';
     }
 
     const compToggle = $('vipCompanionToggle');
     const ptrToggle = $('vipPointerToggle');
-    if (compToggle) compToggle.checked = vip && !!prefs.companionEnabled;
-    if (ptrToggle) ptrToggle.checked = vip && !!prefs.pointerEnabled;
+    if (compToggle) {
+      compToggle.checked = vip ? !!prefs.companionEnabled : true;
+      compToggle.title = vip ? 'Toggle Following Animal' : 'Default Cat is active · Activate VIP to customize';
+    }
+    if (ptrToggle) {
+      ptrToggle.checked = vip ? !!prefs.pointerEnabled : true;
+      ptrToggle.title = vip ? 'Toggle Cursor Animation FX' : 'Default Liquid Cursor is active · Activate VIP to customize';
+    }
 
     const lockNote = $('vipFxLockNote');
     if (lockNote) {
       lockNote.textContent = vip
         ? 'VIP Active · UNLIMITED AI Video & Animated Stories + Following Animal & Cursor FX unlocked'
-        : '🔒 Activate VIP to unlock dropdowns, toggles, UNLIMITED AI Video & UNLIMITED Animated Stories';
+        : 'Default Cat & Liquid Cursor active · Open dropdowns to preview all styles (VIP required to select)';
     }
   }
 
@@ -150,7 +180,8 @@
   }
 
   function vipHeaders(extra = {}) {
-    const u = getSignedInUsername();
+    const raw = getSignedInUsername();
+    const u = raw ? (/^[\x20-\x7E]*$/.test(raw) ? raw : encodeURIComponent(raw)) : '';
     return Object.assign(u ? { 'X-Clipify-User': u } : {}, extra);
   }
 
@@ -294,8 +325,8 @@
     $('vipCompanionToggle')?.addEventListener('change', (e) => {
       const vip = !!vipState.vip_active || !!(window.ClipifyCompanionPrefs?.isVip?.());
       if (!vip) {
-        e.target.checked = false;
-        setMsg('Activate VIP to turn on Following Animal.', true);
+        e.target.checked = true;
+        setMsg('Default Cat is always active. Activate VIP to customize Following Animal.', true);
         return;
       }
       window.ClipifyCompanionPrefs?.set({ companionEnabled: !!e.target.checked });
@@ -303,8 +334,8 @@
     $('vipPointerToggle')?.addEventListener('change', (e) => {
       const vip = !!vipState.vip_active || !!(window.ClipifyCompanionPrefs?.isVip?.());
       if (!vip) {
-        e.target.checked = false;
-        setMsg('Activate VIP to turn on Cursor Animation FX.', true);
+        e.target.checked = true;
+        setMsg('Default Liquid Cursor is always active. Activate VIP to customize Cursor FX.', true);
         return;
       }
       window.ClipifyCompanionPrefs?.set({ pointerEnabled: !!e.target.checked });
@@ -312,9 +343,8 @@
     $('vipCompanionSelect')?.addEventListener('change', (e) => {
       const vip = !!vipState.vip_active || !!(window.ClipifyCompanionPrefs?.isVip?.());
       if (!vip) {
-        const cur = window.ClipifyCompanionPrefs?.get?.()?.companionType || 'cat';
-        e.target.value = Array.from(e.target.options).some((o) => o.value === cur) ? cur : 'cat';
-        setMsg('Activate VIP to change Following Animal.', true);
+        e.target.value = 'cat';
+        setMsg('Activate VIP to select Following Animals.', true);
         return;
       }
       const next = e.target.value;
@@ -325,9 +355,8 @@
     $('vipPointerSelect')?.addEventListener('change', (e) => {
       const vip = !!vipState.vip_active || !!(window.ClipifyCompanionPrefs?.isVip?.());
       if (!vip) {
-        const cur = window.ClipifyCompanionPrefs?.get?.()?.pointerStyle || 'liquid';
-        e.target.value = Array.from(e.target.options).some((o) => o.value === cur) ? cur : 'liquid';
-        setMsg('Activate VIP to change Cursor Animation.', true);
+        e.target.value = 'liquid';
+        setMsg('Activate VIP to select Cursor Animations.', true);
         return;
       }
       const next = e.target.value;

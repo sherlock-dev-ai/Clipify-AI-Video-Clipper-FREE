@@ -28,8 +28,14 @@
     return `${Math.floor(s / 60)}m ${s % 60}s left`;
   }
 
+  function safeHeaderValue(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    return /^[\x20-\x7E]*$/.test(s) ? s : encodeURIComponent(s);
+  }
+
   function apiHeaders(extra) {
-    const u = currentUser();
+    const u = safeHeaderValue(currentUser());
     return Object.assign({
       'Content-Type': 'application/json',
       'X-Clipify-Platform': isMobileRuntime() ? 'android' : 'windows',
@@ -374,8 +380,34 @@
   };
 
   // -------------------------------------------------------------------------
-  // W5: Windows-Only Admin Panel (strictly hidden on Android & non-sherlock.fy)
+  // W5: Windows-Only Admin Panel (strictly hidden on Android & non-sherlock.fy + password lock)
   // -------------------------------------------------------------------------
+  let adminSessionPassword = '';
+
+  function lockAndCloseAdminModal() {
+    adminSessionPassword = '';
+    const el = document.getElementById('v7AdminModal');
+    if (el) {
+      el.hidden = true;
+      const pw = el.querySelector('#v7AdminPasswordInput');
+      if (pw) pw.value = '';
+      const lockView = el.querySelector('#v7AdminLockView');
+      const bodyView = el.querySelector('#v7AdminBodyView');
+      if (lockView) lockView.style.display = 'block';
+      if (bodyView) bodyView.style.display = 'none';
+      const lockMsg = el.querySelector('#v7AdminLockMsg');
+      if (lockMsg) lockMsg.textContent = '';
+    }
+  }
+
+  function adminHeaders(extra) {
+    const pw = safeHeaderValue(adminSessionPassword);
+    return apiHeaders(Object.assign(
+      pw ? { 'X-Clipify-Admin-Password': pw } : {},
+      extra || {}
+    ));
+  }
+
   function ensureAdminModal() {
     let el = document.getElementById('v7AdminModal');
     if (el) return el;
@@ -387,37 +419,112 @@
       <div class="v7-modal-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
         <div class="v7-modal-title-row">
           <div>
-            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">Admin Panel</h3>
-            <div style="font-size:0.72rem;color:#a1a1aa;">Manage user roles &amp; quotas</div>
+            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">🔒 Admin Panel</h3>
+            <div style="font-size:0.72rem;color:#a1a1aa;">sherlock.fy only · Password protected</div>
           </div>
           <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
         </div>
-        <div class="v7-field">
-          <label for="v7AdminUsername">Username</label>
-          <input type="text" id="v7AdminUsername" placeholder="Enter exact Clipify username">
+
+        <div id="v7AdminLockView">
+          <div class="v7-field">
+            <label for="v7AdminPasswordInput">Admin Password</label>
+            <input type="password" id="v7AdminPasswordInput" placeholder="Enter admin password" autocomplete="off">
+          </div>
+          <button type="button" id="v7AdminUnlockBtn" style="width:100%;height:40px;margin-top:8px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Unlock Admin Panel</button>
+          <div id="v7AdminLockMsg" style="font-size:0.8rem;min-height:18px;margin-top:6px;color:#fca5a5;"></div>
         </div>
-        <div class="v7-field">
-          <label for="v7AdminRole">Role</label>
-          <select id="v7AdminRole">
-            <option value="normal">Normal (1/hr AI Video &amp; Stories)</option>
-            <option value="bug_hunter">Bug Hunter (10x / hr + Badge)</option>
-            <option value="vip">VIP (Unlimited + 24h Pin + Glow)</option>
-          </select>
+
+        <div id="v7AdminBodyView" style="display:none;">
+          <div class="v7-field">
+            <label for="v7AdminUsername">Username</label>
+            <input type="text" id="v7AdminUsername" placeholder="Enter exact Clipify username">
+          </div>
+          <div class="v7-field">
+            <label for="v7AdminRole">Role</label>
+            <select id="v7AdminRole">
+              <option value="normal">Normal (1/hr AI Video &amp; Stories)</option>
+              <option value="bug_hunter">Bug Hunter (10x / hr + Badge)</option>
+              <option value="vip">VIP (Unlimited + 24h Pin + Glow)</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="v7AdminLookupBtn" style="height:40px;padding:0 14px;border-radius:9px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;font-weight:700;cursor:pointer;">Lookup</button>
+            <button type="button" id="v7AdminAssignBtn" style="flex:1;height:40px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Assign Role</button>
+          </div>
+          <div id="v7AdminMsg" style="font-size:0.8rem;min-height:18px;margin-top:6px;color:#a1a1aa;"></div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid #27272a;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-size:0.74rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;">Current VIPs &amp; Bug Hunters</span>
+              <button type="button" id="v7AdminRefreshRolesBtn" style="background:none;border:none;color:#a5b4fc;font-size:0.72rem;cursor:pointer;">Refresh</button>
+            </div>
+            <div id="v7AdminRolesList" style="max-height:140px;overflow-y:auto;font-size:0.78rem;color:#d4d4d8;">None.</div>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button type="button" id="v7AdminLookupBtn" style="height:40px;padding:0 14px;border-radius:9px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;font-weight:700;cursor:pointer;">Lookup</button>
-          <button type="button" id="v7AdminAssignBtn" style="flex:1;height:40px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Assign Role</button>
-        </div>
-        <div id="v7AdminMsg" style="font-size:0.8rem;min-height:18px;color:#a1a1aa;"></div>
       </div>
     `;
     document.body.appendChild(el);
-    el.querySelector('#v7AdminClose')?.addEventListener('click', () => { el.hidden = true; });
+    el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
+
+    const loadPrivilegedList = async () => {
+      const box = el.querySelector('#v7AdminRolesList');
+      if (!box) return;
+      const r = await fetch('/api/admin/roles', { headers: adminHeaders() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !Array.isArray(d.users) || !d.users.length) {
+        box.textContent = 'No active VIPs or Bug Hunters.';
+        return;
+      }
+      box.innerHTML = d.users.map((u) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #18181b;">
+          <span><b>@${esc(u.username)}</b> · ${esc(u.role)}</span>
+          <button type="button" data-revoke-user="${esc(u.username)}" style="background:#18181b;color:#fca5a5;border:1px solid #3f3f46;border-radius:6px;padding:2px 8px;font-size:0.7rem;cursor:pointer;">Revoke</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('[data-revoke-user]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const tu = b.getAttribute('data-revoke-user');
+          const rr = await fetch('/api/admin/assign-role', {
+            method: 'POST',
+            headers: adminHeaders(),
+            body: JSON.stringify({ username: tu, role: 'normal' }),
+          });
+          if (rr.ok) loadPrivilegedList();
+        });
+      });
+    };
+
+    const doUnlock = async () => {
+      const pw = (el.querySelector('#v7AdminPasswordInput')?.value || '').trim();
+      const lMsg = el.querySelector('#v7AdminLockMsg');
+      if (!pw) { if (lMsg) lMsg.textContent = 'Enter the admin password.'; return; }
+      const r = await fetch('/api/admin/unlock', {
+        method: 'POST',
+        headers: apiHeaders(),
+        body: JSON.stringify({ password: pw }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) {
+        adminSessionPassword = '';
+        if (lMsg) lMsg.textContent = d.error || 'Incorrect password.';
+        return;
+      }
+      adminSessionPassword = pw;
+      el.querySelector('#v7AdminLockView').style.display = 'none';
+      el.querySelector('#v7AdminBodyView').style.display = 'block';
+      if (lMsg) lMsg.textContent = '';
+      loadPrivilegedList();
+    };
+    el.querySelector('#v7AdminUnlockBtn')?.addEventListener('click', doUnlock);
+    el.querySelector('#v7AdminPasswordInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); doUnlock(); }
+    });
+    el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', loadPrivilegedList);
+
     const msg = el.querySelector('#v7AdminMsg');
     el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', async () => {
       const target = (el.querySelector('#v7AdminUsername')?.value || '').trim();
       if (!target) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username first.'; return; }
-      const r = await fetch(`/api/admin/user-role?username=${encodeURIComponent(target)}`, { headers: apiHeaders() });
+      const r = await fetch(`/api/admin/user-role?username=${encodeURIComponent(target)}`, { headers: adminHeaders() });
       const d = await r.json();
       if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Lookup failed.'; return; }
       el.querySelector('#v7AdminRole').value = d.role === 'admin' ? 'vip' : d.role;
@@ -429,13 +536,15 @@
       const role = el.querySelector('#v7AdminRole')?.value || 'normal';
       const r = await fetch('/api/admin/assign-role', {
         method: 'POST',
-        headers: apiHeaders(),
+        headers: adminHeaders(),
         body: JSON.stringify({ username: target, role }),
       });
       const d = await r.json();
       if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Role assignment failed.'; return; }
       msg.style.color = '#4ade80';
-      msg.textContent = `✓ Assigned @${d.username} → ${d.role} (${d.cloud_synced ? 'cloud synced' : 'saved locally'})`;
+      msg.textContent = `✓ Assigned @${d.username} → ${d.role} (${d.cloud_synced ? 'cloud synced' : 'saved locally — run supabase/fix_roles_sync.sql once for cloud badge sync'})`;
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      loadPrivilegedList();
     });
     return el;
   }
@@ -445,6 +554,7 @@
     const isAdminWin = !isMobileRuntime() && currentUser().toLowerCase() === 'sherlock.fy';
     if (!isAdminWin) {
       if (existing) existing.remove();
+      lockAndCloseAdminModal();
       return;
     }
     if (existing) return;
@@ -454,9 +564,10 @@
     btn.id = 'navAdminPanelBtn';
     btn.href = '#admin';
     btn.className = 'v7-admin-nav-btn';
-    btn.innerHTML = '<span>⌘ Admin Panel</span>';
+    btn.innerHTML = '<span>🔒 Admin Panel</span>';
     btn.addEventListener('click', (e) => {
       e.preventDefault();
+      lockAndCloseAdminModal();
       ensureAdminModal().hidden = false;
     });
     nav.appendChild(btn);
@@ -476,6 +587,84 @@
     fixBtn.textContent = 'Master Fix Files';
     btnView.parentNode.insertBefore(fixBtn, btnView.nextSibling);
 
+    const renderAuditResult = (box, d, noticeHtml = '') => {
+      if (!d || !d.ok) {
+        box.innerHTML = `<div style="color:#f87171;">Audit failed: ${esc((d && d.error) || 'Unknown error')}</div>`;
+        return;
+      }
+      if (!d.issue_count) {
+        box.innerHTML = `
+          ${noticeHtml}
+          <div style="color:#4ade80;font-weight:800;margin-bottom:6px;">✓ All ${d.checked_count} core files match ${esc(d.version)}</div>
+          <div style="font-size:0.78rem;color:#a1a1aa;">No missing, corrupted, or outdated files detected.</div>
+        `;
+        return;
+      }
+      box.innerHTML = `
+        ${noticeHtml}
+        <div style="color:#fbbf24;font-weight:800;margin-bottom:6px;">Found ${d.issue_count} issue(s) across ${d.checked_count} files</div>
+        <div style="font-size:0.72rem;color:#a1a1aa;margin-bottom:8px;">
+          <strong>STALE</strong> = older version/size · <strong>CORRUPTED</strong> = checksum mismatch · <strong>MISSING</strong> = file not found
+        </div>
+        <div class="v7-audit-list">
+          ${d.issues.map((it) => `
+            <div class="v7-audit-item">
+              <span>${esc(it.path)}</span>
+              <span style="color:#f87171;text-transform:uppercase;">${esc(it.status)}</span>
+            </div>
+          `).join('')}
+        </div>
+        <button type="button" id="v7RepairRunBtn" style="margin-top:10px;width:100%;height:38px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Fix / Repair ${d.issue_count} File(s)</button>
+        <div id="v7RepairStatus" style="margin-top:6px;font-size:0.75rem;color:#a1a1aa;"></div>
+      `;
+      box.querySelector('#v7RepairRunBtn')?.addEventListener('click', async () => {
+        const btn = box.querySelector('#v7RepairRunBtn');
+        const st = box.querySelector('#v7RepairStatus');
+        if (btn) {
+          btn.disabled = true;
+          btn.style.opacity = '0.65';
+          btn.textContent = 'Repairing from verified release package…';
+        }
+        st.style.color = '#a5b4fc';
+        st.textContent = 'Downloading verified release files & checking SHA-256 checksums…';
+        try {
+          const rr = await fetch('/api/updater/master-repair', {
+            method: 'POST',
+            headers: apiHeaders(),
+            body: JSON.stringify({
+              paths: d.issues.map((x) => x.path),
+              source_mode: 'release_zip',
+              expected_hashes: d.expected_hashes || {},
+            }),
+          });
+          const rd = await rr.json();
+          const postAudit = rd.audit || await (await fetch('/api/updater/master-audit', {
+            method: 'POST',
+            headers: apiHeaders(),
+            body: JSON.stringify({}),
+          })).json();
+          const failedMsg = (rd.failed && rd.failed.length)
+            ? `<div style="color:#f87171;font-size:0.76rem;margin-bottom:8px;">Failed: ${esc(rd.failed.map((f) => `${f.path}: ${f.error}`).join(' · '))}</div>`
+            : '';
+          const restartMsg = rd.restart_required
+            ? `<div style="color:#fbbf24;font-size:0.76rem;margin-bottom:8px;">↻ Restart Clipify AI to activate updated Python backend files.</div>`
+            : '';
+          const summaryMsg = (rd.repaired && rd.repaired.length)
+            ? `<div style="color:#4ade80;font-weight:700;font-size:0.8rem;margin-bottom:6px;">✓ Repaired &amp; verified ${rd.repaired.length} file(s).</div>`
+            : '';
+          renderAuditResult(box, postAudit, summaryMsg + restartMsg + failedMsg);
+        } catch (err) {
+          if (btn) {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+            btn.textContent = `Fix / Repair ${d.issue_count} File(s)`;
+          }
+          st.style.color = '#f87171';
+          st.textContent = `Repair failed: ${err.message || err}`;
+        }
+      });
+    };
+
     fixBtn.addEventListener('click', async () => {
       const box = document.getElementById('updateModalContent');
       if (!box) return;
@@ -487,50 +676,7 @@
           body: JSON.stringify({}),
         });
         const d = await r.json();
-        if (!d.ok) {
-          box.innerHTML = `<div style="color:#f87171;">Audit failed: ${esc(d.error || 'Unknown error')}</div>`;
-          return;
-        }
-        if (!d.issue_count) {
-          box.innerHTML = `
-            <div style="color:#4ade80;font-weight:800;margin-bottom:6px;">✓ All ${d.checked_count} core files match ${esc(d.version)}</div>
-            <div style="font-size:0.78rem;color:#a1a1aa;">No missing, corrupted, or outdated files detected.</div>
-          `;
-          return;
-        }
-        box.innerHTML = `
-          <div style="color:#fbbf24;font-weight:800;margin-bottom:6px;">Found ${d.issue_count} issue(s) across ${d.checked_count} files</div>
-          <div style="font-size:0.72rem;color:#a1a1aa;margin-bottom:8px;">
-            <strong>STALE</strong> = older version/size · <strong>CORRUPTED</strong> = checksum mismatch · <strong>MISSING</strong> = file not found
-          </div>
-          <div class="v7-audit-list">
-            ${d.issues.map((it) => `
-              <div class="v7-audit-item">
-                <span>${esc(it.path)}</span>
-                <span style="color:#f87171;text-transform:uppercase;">${esc(it.status)}</span>
-              </div>
-            `).join('')}
-          </div>
-          <button type="button" id="v7RepairRunBtn" style="margin-top:10px;width:100%;height:38px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Fix / Repair ${d.issue_count} File(s)</button>
-          <div id="v7RepairStatus" style="margin-top:6px;font-size:0.75rem;color:#a1a1aa;"></div>
-        `;
-        box.querySelector('#v7RepairRunBtn')?.addEventListener('click', async () => {
-          const st = box.querySelector('#v7RepairStatus');
-          st.textContent = 'Verifying and repairing from v7.0.0 release branch…';
-          const rr = await fetch('/api/updater/master-repair', {
-            method: 'POST',
-            headers: apiHeaders(),
-            body: JSON.stringify({
-              paths: d.issues.map((x) => x.path),
-              source_base_url: 'https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/v7.0.0',
-            }),
-          });
-          const rd = await rr.json();
-          st.style.color = rd.ok ? '#4ade80' : '#fbbf24';
-          st.textContent = rd.ok
-            ? `✓ Repaired ${rd.repaired.length} file(s).`
-            : `Repaired ${rd.repaired.length}, failed ${rd.failed.length}: ${rd.failed[0]?.error || ''}`;
-        });
+        renderAuditResult(box, d);
       } catch (e) {
         box.innerHTML = `<div style="color:#f87171;">Audit request error: ${esc(e.message)}</div>`;
       }

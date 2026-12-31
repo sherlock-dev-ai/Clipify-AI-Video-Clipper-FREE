@@ -10498,12 +10498,24 @@ def api_v7_quota_consume():
     return jsonify(st), (200 if allowed else 429)
 
 
+def _read_clipify_user_header() -> str:
+    raw = (request.headers.get("X-Clipify-User") or "").strip()
+    if not raw:
+        return ""
+    if "%" in raw:
+        try:
+            raw = urllib.parse.unquote(raw)
+        except Exception:
+            pass
+    return raw.strip()
+
+
 @app.post("/api/admin/unlock")
 def api_admin_unlock():
     import v7_service
 
     payload = request.get_json(silent=True) or {}
-    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_u = _read_clipify_user_header()
     admin_pw = str(payload.get("password") or request.headers.get("X-Clipify-Admin-Password") or "").strip()
     code, res = v7_service.unlock_admin_panel(
         admin_username=admin_u,
@@ -10518,7 +10530,7 @@ def api_admin_unlock():
 def api_admin_list_roles():
     import v7_service
 
-    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_u = _read_clipify_user_header()
     admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
     code, res = v7_service.list_privileged_roles(
         admin_username=admin_u,
@@ -10533,7 +10545,7 @@ def api_admin_list_roles():
 def api_admin_user_role():
     import v7_service
 
-    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_u = _read_clipify_user_header()
     admin_pw = (request.headers.get("X-Clipify-Admin-Password") or "").strip()
     target_u = (request.args.get("username") or "").strip()
     code, res = v7_service.lookup_user_role(
@@ -10552,7 +10564,7 @@ def api_admin_assign_role():
 
     payload = request.get_json(silent=True) or {}
     # Caller identity MUST come strictly from X-Clipify-User header + password lock
-    admin_u = (request.headers.get("X-Clipify-User") or "").strip()
+    admin_u = _read_clipify_user_header()
     admin_pw = str(request.headers.get("X-Clipify-Admin-Password") or payload.get("admin_password") or "").strip()
     code, res = v7_service.assign_role(
         admin_username=admin_u,
@@ -11233,7 +11245,7 @@ def _vip_account_username(payload: dict | None = None) -> str:
     if isinstance(payload, dict):
         raw = str(payload.get("username") or "").strip()
     if not raw:
-        raw = (request.headers.get("X-Clipify-User") or "").strip()
+        raw = _read_clipify_user_header()
     if not raw and request.method == "GET":
         raw = (request.args.get("user") or "").strip()
     clean_u = "".join(ch for ch in raw if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64]
@@ -11378,7 +11390,7 @@ def api_vip_settings():
 
 
 def _story_user_id() -> str:
-    uid = (request.headers.get("X-Clipify-User") or request.args.get("user") or "").strip()
+    uid = (_read_clipify_user_header() or request.args.get("user") or "").strip()
     if not uid:
         return "desktop_local"
     return "".join(ch for ch in uid if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64] or "desktop_local"
@@ -11695,7 +11707,7 @@ def api_account_profile():
     if request.method == "OPTIONS":
         return ("", 204)
     import global_chat_service
-    uname = (request.args.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+    uname = (request.args.get("username") or _read_clipify_user_header() or "").strip()
     return jsonify({"ok": True, **global_chat_service.get_profile(uname)})
 
 
@@ -11705,11 +11717,11 @@ def api_account_pfp_upload():
         return ("", 204)
     import global_chat_service
     if request.files.get("file"):
-        uname = (request.form.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+        uname = (request.form.get("username") or _read_clipify_user_header() or "").strip()
         blob = request.files["file"].read(global_chat_service.MAX_PFP_BYTES + 1)
     else:
         payload = request.get_json(silent=True) or {}
-        uname = str(payload.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+        uname = str(payload.get("username") or _read_clipify_user_header() or "").strip()
         data_url = str(payload.get("image_data_url") or "")
         blob, _ = global_chat_service._decode_data_url(data_url)
         if not blob:
@@ -11817,7 +11829,7 @@ def api_global_chat_messages():
         return jsonify(res), (200 if res.get("ok") else 503)
 
     payload = request.get_json(silent=True) or {}
-    uname = str(payload.get("username") or request.headers.get("X-Clipify-User") or "").strip()
+    uname = str(payload.get("username") or _read_clipify_user_header() or "").strip()
     content = str(payload.get("content") or "")
     platform = str(payload.get("platform") or "PC").strip()
     image_url = str(payload.get("image_url") or "").strip()

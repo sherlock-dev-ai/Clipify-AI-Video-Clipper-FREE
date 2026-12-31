@@ -26,7 +26,10 @@
       const raw = localStorage.getItem('clipify_supabase_session_v1');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.username) return String(parsed.username);
+        if (parsed && parsed.username) {
+          const s = String(parsed.username).trim();
+          return /^[\x20-\x7E]*$/.test(s) ? s : encodeURIComponent(s);
+        }
       }
     } catch (_) {}
     return 'desktop_local';

@@ -43,7 +43,10 @@
       const raw = localStorage.getItem('clipify_supabase_session_v1');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.username) return String(parsed.username);
+        if (parsed && parsed.username) {
+          const s = String(parsed.username).trim();
+          return /^[\x20-\x7E]*$/.test(s) ? s : encodeURIComponent(s);
+        }
       }
     } catch (_) {}
     return 'desktop_local';
@@ -67,10 +70,16 @@
     if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('file://') || raw.startsWith('blob:') || raw.startsWith('data:')) {
       return raw;
     }
+    if (raw.startsWith('/storage/') || raw.startsWith('/sdcard/')) return 'file://' + raw;
+    if (raw.startsWith('/')) {
+      if (window.AndroidBridge || window.location.protocol === 'file:') {
+        return (window.CLIPPY_DESKTOP_HOST || 'http://127.0.0.1:5000') + raw;
+      }
+      return raw;
+    }
     if (typeof window.resolveClipMediaUrl === 'function') {
       return window.resolveClipMediaUrl(id, raw);
     }
-    if (raw.startsWith('/storage/') || raw.startsWith('/sdcard/')) return 'file://' + raw;
     return `/media/${encodeURIComponent(id)}/${encodeURIComponent(raw)}`;
   }
 
@@ -135,12 +144,15 @@
         const rawVid = s.video_url || '';
         const resolvedVid = rawVid ? resolveMedia('_stories', rawVid) : '';
         const derivedThumb = s.thumb_url || s.thumbUrl || s.poster_url || (resolvedVid.includes('/media?path=') ? resolvedVid.replace('/media?path=', '/thumb?path=') : '');
+        const storyTitle = s.title || s.idea || 'Animated Story';
+        const storyIdea = s.idea && s.idea !== storyTitle ? `Prompt: "${s.idea}" · ` : '';
         buckets.stories.push({
-          id: s.id,
-          output: s.id,
-          title: s.idea || s.title || 'Animated Story',
-          description: `${s.visual_style || 'story'} · ${s.scene_count || 0} animated scenes`,
-          meta: `${s.visual_style || 'story'} · ${s.scene_count || 0} scenes`,
+          id: s.project_id || '_stories',
+          storyId: s.id,
+          output: s.filename || (s.id ? `${s.id}.mp4` : ''),
+          title: storyTitle,
+          description: `${storyIdea}${s.visual_style || s.mood || 'story'} · ${s.scene_count || 0} animated scenes`,
+          meta: `${s.visual_style || s.mood || 'story'} · ${s.scene_count || 0} scenes`,
           dateLabel: s.created_at ? new Date(s.created_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Animated Story',
           videoUrl: resolvedVid,
           thumbUrl: derivedThumb,
@@ -149,11 +161,15 @@
     } else {
       // Fallback: show _stories job folder clips if /api/stories user bucket is empty
       projects.filter((p) => p.id === '_stories' && p.outputs && p.outputs.length).forEach((p) => {
-        p.outputs.forEach((out, idx) => {
+        p.outputs.forEach((out) => {
+          const om = (p.output_metadata && p.output_metadata[out]) || {};
           buckets.stories.push({
-            id: `${p.id}_${idx}`,
-            title: (p.output_metadata && p.output_metadata[out] && p.output_metadata[out].title) || out.replace(/\.mp4$/i, ''),
-            meta: 'Saved story',
+            id: p.id,
+            storyId: out.replace(/\.mp4$/i, ''),
+            output: out,
+            title: om.title || out.replace(/\.mp4$/i, ''),
+            description: om.description || 'Saved animated story video.',
+            meta: om.mood ? `${om.mood} · ${om.scene_count || 0} scenes` : 'Saved story',
             videoUrl: resolveMedia(p.id, out),
             thumbUrl: p.thumbUrl || '',
           });
@@ -267,7 +283,7 @@
             ${it.thumbUrl
               ? `<img src="${escapeText(it.thumbUrl)}" loading="lazy" decoding="async" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.opacity='0.2';"><div class="proj-row-play"><span>▶</span></div>`
               : (it.videoUrl
-                  ? `<video muted playsinline preload="none" src="${escapeText(it.videoUrl)}#t=0.5"></video><div class="proj-row-play"><span>▶</span></div>`
+                  ? `<video muted playsinline preload="metadata" src="${escapeText(it.videoUrl)}#t=0.5" style="width:100%;height:100%;object-fit:cover;display:block;"></video><div class="proj-row-play"><span>▶</span></div>`
                   : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#52525b;">✦</div>`)}
           </div>
           <div class="proj-row-info">
@@ -332,6 +348,19 @@
         }
       });
       row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
+        if (item.storyId) {
+          if (!confirm('Delete this animated story?')) return;
+          const r = await fetch(`/api/stories/${encodeURIComponent(item.storyId)}`, {
+            method: 'DELETE',
+            headers: { 'X-Clipify-User': getStoryUserHeader() },
+          });
+          if (r.ok) {
+            if (window.invalidateClipifyProjectsCache) window.invalidateClipifyProjectsCache();
+            await refreshProjectsHub(true);
+            if (typeof window.loadProjects === 'function') window.loadProjects();
+          }
+          return;
+        }
         if (!confirm('Move this project to Recently deleted?')) return;
         const r = await fetch(`/api/projects/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
         if (r.ok) {

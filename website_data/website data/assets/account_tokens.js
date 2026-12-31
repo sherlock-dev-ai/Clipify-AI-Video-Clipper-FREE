@@ -77,14 +77,38 @@
     } catch (_) {}
   }
 
+  function normalizeBadges(rawBadges, isEarlyFlag) {
+    const out = [];
+    const seen = new Set();
+    const add = (b) => {
+      const label = String(b || '').trim();
+      const k = label.toLowerCase();
+      if (label && !seen.has(k)) { seen.add(k); out.push(label); }
+    };
+    if (Array.isArray(rawBadges)) rawBadges.forEach(add);
+    if (isEarlyFlag === true) add('Early Access');
+    return out;
+  }
+
+  function hasEarlyAccessFlag(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    if (obj.is_early_access === true) return true;
+    if (Array.isArray(obj.badges) && obj.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access')) return true;
+    return false;
+  }
+
   function applyProfileOverride(u) {
     if (!u || !u.id) return u;
     const ov = getUserOverride(u.id);
-    if (!ov) return u;
+    const isEa = hasEarlyAccessFlag(u);
+    const badges = normalizeBadges(u.badges, isEa);
+    if (!ov) return Object.assign({}, u, { is_early_access: isEa, badges });
     return {
       id: u.id,
       username: (ov.username && String(ov.username).trim()) || u.username,
       avatar: safeAvatar(ov.avatar) || safeAvatar(u.avatar),
+      is_early_access: isEa,
+      badges,
     };
   }
 
@@ -209,10 +233,14 @@
       if (!r.ok) return user;
       const d = await r.json();
       if (d && (d.id || d.username)) {
+        const isEa = hasEarlyAccessFlag(d);
+        const badges = normalizeBadges(d.badges, isEa);
         const raw = {
           id: String(d.id || ''),
           username: String(d.username || 'creator'),
           avatar: safeAvatar(d.avatar),
+          is_early_access: isEa,
+          badges,
         };
         const merged = applyProfileOverride(raw);
         saveAuth(token, merged);
@@ -257,7 +285,20 @@
         throw new Error(`HTTP ${r.status}`);
       }
       const rows = await r.json();
-      messages = Array.isArray(rows) ? rows : [];
+      messages = Array.isArray(rows) ? rows.map((row) => {
+        const isEa = hasEarlyAccessFlag(row);
+        const badges = normalizeBadges(row.badges, isEa);
+        return {
+          id: row.id,
+          user_id: row.user_id || '',
+          username: row.username || 'Creator',
+          avatar: row.avatar || row.pfp_url || '',
+          content: row.content || '',
+          created_at: row.created_at || '',
+          is_early_access: isEa,
+          badges,
+        };
+      }) : [];
       renderMessages();
       const st = document.getElementById('cfChatStatus');
       if (st && st.dataset.err !== '1') st.textContent = '';
@@ -317,6 +358,27 @@
       }
       if (inp) inp.value = '';
       if (st) { st.dataset.err = '0'; st.textContent = ''; }
+      try {
+        const posted = rawText ? JSON.parse(rawText) : null;
+        if (posted && typeof posted === 'object' && posted.id != null) {
+          const isEa = hasEarlyAccessFlag(posted);
+          const badges = normalizeBadges(posted.badges, isEa);
+          const optMsg = {
+            id: posted.id,
+            user_id: posted.user_id || user.id || '',
+            username: posted.username || user.username || 'Creator',
+            avatar: posted.avatar || user.avatar || '',
+            content: posted.content || content,
+            created_at: posted.created_at || new Date().toISOString(),
+            is_early_access: isEa,
+            badges,
+          };
+          if (!messages.some((x) => String(x.id) === String(optMsg.id))) {
+            messages = messages.concat([optMsg]);
+            renderMessages();
+          }
+        }
+      } catch (_) {}
       await loadMessages();
       const feed = document.getElementById('cfChatFeed');
       if (feed) feed.scrollTop = feed.scrollHeight;
@@ -395,8 +457,11 @@
       .cf-msg { display: flex; align-items: flex-start; gap: 9px; }
       .cf-msg-av { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex-shrink: 0; border: 1px solid #27272a; background: #18181b; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
       .cf-msg-body { min-width: 0; flex: 1; background: #121216; border: 1px solid #202024; border-radius: 10px; padding: 7px 10px; }
-      .cf-msg-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+      .cf-msg-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+      .cf-msg-meta-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
       .cf-msg-name { font-size: 12px; font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cf-badge-early { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid rgba(56,189,248,0.46); background: linear-gradient(135deg, rgba(14,165,233,0.24), rgba(7,89,133,0.18)); color: #e0f2fe; white-space: nowrap; line-height: 1.2; }
+      .cf-badge-admin { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid rgba(251,191,36,0.52); background: linear-gradient(135deg, rgba(245,158,11,0.24), rgba(146,64,14,0.2)); color: #fef3c7; white-space: nowrap; line-height: 1.2; }
       .cf-msg-time { font-size: 10px; color: #71717a; flex-shrink: 0; }
       .cf-msg-text { font-size: 12.5px; line-height: 1.42; color: #e4e4e7; word-break: break-word; }
       .cf-chat-foot { padding: 10px 12px; border-top: 1px solid #1f1f1f; background: #0d0d10; display: flex; flex-direction: column; gap: 7px; }
@@ -461,6 +526,8 @@
       }
     }
     if (nameEl) nameEl.textContent = user.username || 'creator';
+    const eaEl = document.getElementById('cfProfEarlyBadge');
+    if (eaEl) eaEl.style.display = hasEarlyAccessFlag(user) ? 'inline-flex' : 'none';
   }
 
   function setProfMsg(id, text, kind) {
@@ -522,17 +589,25 @@
     setProfMsg('cfProfSaveMsg', 'Saving profile…');
 
     let syncedRemote = false;
+    let remoteMe = null;
     try {
       const r = await fetch(`${API_BASE}/api/me`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ username: newName, avatar: finalAvatar }),
       });
-      if (r.ok) syncedRemote = true;
+      if (r.ok) {
+        syncedRemote = true;
+        remoteMe = await r.json().catch(() => null);
+      }
     } catch (_) {}
 
+    const nextEa = remoteMe && (Object.prototype.hasOwnProperty.call(remoteMe, 'is_early_access') || Array.isArray(remoteMe.badges))
+      ? hasEarlyAccessFlag(remoteMe)
+      : hasEarlyAccessFlag(user);
+    const nextBadges = normalizeBadges((remoteMe && Array.isArray(remoteMe.badges)) ? remoteMe.badges : user.badges, nextEa);
     saveUserOverride(user.id, { username: newName, avatar: finalAvatar });
-    const updated = { id: user.id, username: newName, avatar: finalAvatar };
+    const updated = { id: user.id, username: newName, avatar: finalAvatar, is_early_access: nextEa, badges: nextBadges };
     saveAuth(token, updated);
     pendingAvatarDraft = finalAvatar;
     renderProfileModalPreview();
@@ -651,12 +726,27 @@
       const av = safeAvatar(m.avatar)
         ? `<img class="cf-msg-av" src="${esc(safeAvatar(m.avatar))}" alt="">`
         : `<span class="cf-msg-av">${esc((m.username || 'C').slice(0, 1).toUpperCase())}</span>`;
+      const isEa = hasEarlyAccessFlag(m);
+      const badgeList = normalizeBadges(m.badges, isEa);
+      const uidLow = String(m.user_id || '').trim().toLowerCase();
+      if (uidLow === '686526504875982888' || uidLow === 'discord_686526504875982888' || String(m.username || '').trim().toLowerCase() === 'gauthamnairindia@gmail.com') {
+        if (!badgeList.some((b) => b.toLowerCase() === 'admin')) badgeList.unshift('Admin');
+      }
+      const badgesHtml = badgeList.map((b) => {
+        const low = b.toLowerCase();
+        if (low === 'admin') return `<span class="cf-badge-admin">👑 Admin</span>`;
+        if (low === 'early access') return `<span class="cf-badge-early">⚡ Early Access</span>`;
+        return `<span class="cf-badge-early">${esc(b)}</span>`;
+      }).join('');
       return `
         <div class="cf-msg">
           ${av}
           <div class="cf-msg-body">
             <div class="cf-msg-meta">
-              <span class="cf-msg-name">${esc(m.username || 'Creator')}</span>
+              <span class="cf-msg-meta-left">
+                <span class="cf-msg-name">${esc(m.username || 'Creator')}</span>
+                ${badgesHtml}
+              </span>
               <span class="cf-msg-time">${esc(fmtTime(m.created_at))}</span>
             </div>
             <div class="cf-msg-text">${esc(m.content || '')}</div>
@@ -795,7 +885,10 @@
           <div class="cf-prof-head">
             <div class="cf-prof-av-wrap" id="cfProfAvPreview"></div>
             <div style="min-width:0;flex:1;">
-              <div style="font-size:17px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="cfProfNamePreview">creator</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div style="font-size:17px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="cfProfNamePreview">creator</div>
+                <span class="cf-badge-early" id="cfProfEarlyBadge" style="display:none;">⚡ Early Access</span>
+              </div>
               <div style="font-size:12px;color:#a1a1aa;">Manage your profile, avatar &amp; tokens</div>
             </div>
           </div>

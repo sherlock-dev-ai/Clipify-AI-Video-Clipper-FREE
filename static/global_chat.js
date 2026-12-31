@@ -196,6 +196,26 @@
     return tags;
   }
 
+  function normalizeBadgesList(rawBadges, isEarlyFlag) {
+    const out = [];
+    const seen = new Set();
+    const add = (b) => {
+      const label = String(b || '').trim();
+      const k = label.toLowerCase();
+      if (label && !seen.has(k)) { seen.add(k); out.push(label); }
+    };
+    if (Array.isArray(rawBadges)) rawBadges.forEach(add);
+    if (isEarlyFlag === true) add('Early Access');
+    return out;
+  }
+
+  function hasEarlyAccessFlag(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    if (obj.is_early_access === true) return true;
+    if (Array.isArray(obj.badges) && obj.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access')) return true;
+    return false;
+  }
+
   function mergeUserTags(m) {
     if (m.is_ai) return ['AI'];
     const out = [];
@@ -206,6 +226,8 @@
       if (label && !seen.has(k)) { seen.add(k); out.push(label); }
     };
     (Array.isArray(m.tags) ? m.tags : []).forEach(add);
+    (Array.isArray(m.badges) ? m.badges : []).forEach(add);
+    if (m.is_early_access === true) add('Early Access');
     getUserTags(m.username, false, m.user_id).forEach(add);
     return out;
   }
@@ -403,19 +425,25 @@
         }
         const rows = await r.json();
         if (!Array.isArray(rows)) return { ok: false, status: 500, error: 'Invalid cloud response.' };
-        const normalized = rows.map((row) => ({
-          id: row.id,
-          user_id: row.user_id || '',
-          username: row.username || 'Creator',
-          pfp_url: row.avatar || row.pfp_url || '',
-          platform: row.platform || 'Web',
-          tags: Array.isArray(row.tags) ? row.tags : [],
-          content: row.content || '',
-          image_url: row.image_url || '',
-          reply_to_id: row.reply_to_id || null,
-          is_ai: !!row.is_ai,
-          created_at: row.created_at || '',
-        }));
+        const normalized = rows.map((row) => {
+          const isEa = hasEarlyAccessFlag(row);
+          const badges = normalizeBadgesList(row.badges, isEa);
+          return {
+            id: row.id,
+            user_id: row.user_id || '',
+            username: row.username || 'Creator',
+            pfp_url: row.avatar || row.pfp_url || '',
+            platform: row.platform || 'Web',
+            tags: Array.isArray(row.tags) ? row.tags : [],
+            is_early_access: isEa,
+            badges,
+            content: row.content || '',
+            image_url: row.image_url || '',
+            reply_to_id: row.reply_to_id || null,
+            is_ai: !!row.is_ai,
+            created_at: row.created_at || '',
+          };
+        });
         return { ok: true, messages: normalized };
       } catch (err) {
         const msg = (err && err.name === 'AbortError') ? 'Request timed out' : ((err && err.message) || 'Network error');
@@ -488,13 +516,18 @@
   function normalizeInsertedRow(parsed, msgObj) {
     const row = Array.isArray(parsed) ? parsed[0] : parsed;
     if (row && typeof row === 'object') {
+      const hasServerEa = Object.prototype.hasOwnProperty.call(row, 'is_early_access') || Array.isArray(row.badges);
+      const isEa = hasServerEa ? hasEarlyAccessFlag(row) : hasEarlyAccessFlag(msgObj);
+      const badges = normalizeBadgesList(Array.isArray(row.badges) ? row.badges : msgObj.badges, isEa);
       return {
         id: row.id || Date.now(),
         user_id: row.user_id || msgObj.user_id || '',
         username: row.username || msgObj.username || 'Creator',
         pfp_url: row.avatar || msgObj.pfp_url || '',
         platform: msgObj.platform || 'PC',
-        tags: Array.isArray(row.tags) ? row.tags : [],
+        tags: Array.isArray(row.tags) ? row.tags : (Array.isArray(msgObj.tags) ? msgObj.tags : []),
+        is_early_access: isEa,
+        badges,
         content: row.content || msgObj.content || '',
         image_url: '',
         reply_to_id: null,
@@ -1395,7 +1428,9 @@
       username: String(sess.username),
       pfp_url: (cp && cp.pfp_url) || resolveUrl(sess.pfp_url),
       platform: isMobileApp ? 'Mobile' : 'PC',
-      tags: getUserTags(sess.username, false),
+      tags: getUserTags(sess.username, false, sess.user_id || sess.id),
+      is_early_access: hasEarlyAccessFlag(sess),
+      badges: normalizeBadgesList(sess.badges, hasEarlyAccessFlag(sess)),
       content,
       image_url: '',
       reply_to_id: null,
@@ -1450,7 +1485,7 @@
     const me = (getSession()?.username || '').toLowerCase();
     const myBubblePref = isVipBubbleAllowed() ? readSavedBubblePref() : null;
     const myBubbleKey = myBubblePref ? JSON.stringify(myBubblePref).slice(0, 64) : '';
-    const sig = `${me}|${myBubbleKey}|${state.profilesLoadedAt}|${state.offline ? '1' : '0'}|` + state.messages.map((m) => `${m.id}:${m.reply_to_id || ''}:${m.pfp_url || ''}:${(m.tags || []).join(',')}`).join(',');
+    const sig = `${me}|${myBubbleKey}|${state.profilesLoadedAt}|${state.offline ? '1' : '0'}|` + state.messages.map((m) => `${m.id}:${m.reply_to_id || ''}:${m.pfp_url || ''}:${m.is_early_access ? '1' : '0'}:${(m.badges || []).join(',')}:${(m.tags || []).join(',')}`).join(',');
     if (sig === state.lastRenderSig && feed.children.length > 0) return;
     state.lastRenderSig = sig;
     const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
@@ -1705,6 +1740,8 @@
         pfp_url: (cp && cp.pfp_url) || resolveUrl(sess.pfp_url),
         platform: plat,
         tags,
+        is_early_access: hasEarlyAccessFlag(sess),
+        badges: normalizeBadgesList(sess.badges, hasEarlyAccessFlag(sess)),
         content: wireContent,
         image_url: imageUrl,
         reply_to_id: replyToId,

@@ -460,6 +460,7 @@
       .cat-btn:disabled { opacity: 0.5; cursor: not-allowed; }
       .cat-btn-primary { background: #ffffff; color: #000000; border-color: #ffffff; }
       .cat-stat-pill { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.06); border: 1px solid #27272a; color: #d4d4d8; }
+      .cat-pill-early { display: inline-flex; align-items: center; gap: 4px; border-color: rgba(56,189,248,0.48); background: linear-gradient(135deg, rgba(14,165,233,0.24), rgba(7,89,133,0.18)); color: #e0f2fe; box-shadow: inset 0 1px 0 rgba(224,242,254,0.22), 0 0 10px rgba(14,165,233,0.16); }
     `;
     document.head.appendChild(style);
   }
@@ -486,6 +487,7 @@
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
                   <span class="cat-stat-pill" id="catCloudStatus">Signed In</span>
                   <span class="cat-stat-pill" id="catAcctIdPill"></span>
+                  <span class="cat-stat-pill cat-pill-early" id="catEarlyAccessBadge" style="display:none;">⚡ Early Access</span>
                 </div>
               </div>
             </div>
@@ -537,6 +539,26 @@
       $('catHeroPfp').src = safeAvatar(activeSession.avatar_url || activeSession.pfp_url);
       $('catTokenBalance').textContent = fmtTokens(activeSession.tokens);
       $('catAcctIdPill').textContent = activeSession.user_id ? `ID: ${String(activeSession.user_id).slice(0, 10)}` : 'Active';
+      const eaBadge = $('catEarlyAccessBadge');
+      if (eaBadge) {
+        const em = String(activeSession.email || '').trim().toLowerCase();
+        const uid = String(activeSession.user_id || activeSession.id || '').trim().toLowerCase();
+        const un = String(activeSession.username || '').trim().toLowerCase();
+        const hasLocalEa = (() => {
+          try {
+            return [un, em, uid].filter(Boolean).some((k) => {
+              const r = String(localStorage.getItem('clipify_user_role_' + k) || '').toLowerCase();
+              return r === 'early_access' || r === 'earlyaccess' || r === 'early access';
+            });
+          } catch (_) { return false; }
+        })();
+        const showEa = Boolean(
+          activeSession.is_early_access === true
+          || (Array.isArray(activeSession.badges) && activeSession.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access'))
+          || hasLocalEa
+        );
+        eaBadge.style.display = showEa ? 'inline-flex' : 'none';
+      }
       const admBtn = $('catAdminPanelBtn');
       if (admBtn) {
         const em = String(activeSession.email || '').trim().toLowerCase();

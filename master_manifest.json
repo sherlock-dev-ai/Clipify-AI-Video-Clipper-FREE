@@ -1,6 +1,6 @@
 {
   "version": "v7.0.0",
-  "generated_at": 1798696976,
+  "generated_at": 1798712616,
   "file_count": 119,
   "files": {
     "app.py": {
@@ -40,7 +40,7 @@
       "size": 24801
     },
     "version.json": {
-      "sha256": "face66934db2572f6c95624a8bfe2cbccaa701a61a5b7fdcb04bdc9a453a9cb3",
+      "sha256": "40af4b7aff60e2443f9099eb8bde5574fa37df1d0d6ae322a05269221eaba0dd",
       "size": 207
     },
     "templates/_sidebar_nav.html": {
@@ -48,15 +48,15 @@
       "size": 9954
     },
     "templates/index.html": {
-      "sha256": "d37ac45dca33f2f178611d98d2e4c5f135db65c069c24a22659b95fbc91b0439",
+      "sha256": "92f3dbe692aba6b38021fc9266a0845ebcedd9626a9100601bb1e0037941d249",
       "size": 315023
     },
     "templates/live.html": {
-      "sha256": "3c63c29455b4047f9e88bf71e3dad301d5e539700672053daab30c3fd72f37bd",
+      "sha256": "1c3b8f20afff5d385157f04d7335d50beac08dbfa79d96d3fae6b63b0a140341",
       "size": 63407
     },
     "templates/narrate.html": {
-      "sha256": "ab7b44c5c9054feb571f49616bf41f39b34561b83719fb4a0900e7ea214f08bc",
+      "sha256": "e9f85ea16e9e1782228705e117e400d5fa4b980f2b5fa80a83c923cef7dab95a",
       "size": 32219
     },
     "templates/uninstall.html": {
@@ -64,8 +64,8 @@
       "size": 13920
     },
     "static/account_tokens.js": {
-      "sha256": "703a5a9a0cd0d8176af67bcd6fac5c71ef3b3a5d2041ef57672718bc25c9c4f6",
-      "size": 35319
+      "sha256": "42d62cea2e6d62057ca5e57975bc24cb651dad50efb0f337e472d4698a4c43f6",
+      "size": 36774
     },
     "static/ai_engine_bar.js": {
       "sha256": "56c621cc18c0103b3dc5df7f19645b691554b0c50366fcbcd5ef6249bd9326da",
@@ -176,8 +176,8 @@
       "size": 52568
     },
     "static/global_chat.js": {
-      "sha256": "0314f8338e65da2d9ae1e9bab170da163268571068a95e3dd2e082905a5a37e6",
-      "size": 124056
+      "sha256": "73ee3faf2b8f3c06c0c784b89902c061d1074c33eb87b7b3d6e90a7d299d0c63",
+      "size": 125842
     },
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
@@ -412,8 +412,8 @@
       "size": 152327
     },
     "static/supabase_auth.js": {
-      "sha256": "be682584a0c84ccc5cfe21b18695b0be40c38e6ef910ce8a0480faa2d94e0577",
-      "size": 27639
+      "sha256": "9ed465de03e2bf7f2e0cd1a7e0184e1a3f2a2b2b9ce3ee3db871c5b38c06dc91",
+      "size": 29329
     },
     "static/token.jpg": {
       "sha256": "9cdf25a7768de3b500bea89960d1ab9e656c3d7aeaed438943f3f3be29c0e6bd",

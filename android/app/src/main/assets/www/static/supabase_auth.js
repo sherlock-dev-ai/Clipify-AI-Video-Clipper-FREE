@@ -50,12 +50,30 @@
     try { return JSON.parse(localStorage.getItem(BRIDGE_SESSION_KEY) || 'null'); } catch (_) { return null; }
   }
 
+  function normalizeBadges(rawBadges, isEarlyFlag) {
+    const out = [];
+    const seen = new Set();
+    const add = (b) => {
+      const label = String(b || '').trim();
+      const k = label.toLowerCase();
+      if (label && !seen.has(k)) { seen.add(k); out.push(label); }
+    };
+    if (Array.isArray(rawBadges)) rawBadges.forEach(add);
+    if (isEarlyFlag === true) add('Early Access');
+    return out;
+  }
+
   function writeBridge(state) {
     if (state && state.user) {
       const prev = readBridge() || {};
       const uname = String(state.user.username || 'creator').trim();
       const email = String(state.user.email || (prev.user_id === state.user.id ? (prev.email || '') : '')).trim().toLowerCase();
       const av = safeAvatar(state.user.avatar);
+      const isEa = Boolean(
+        state.user.is_early_access === true
+        || (Array.isArray(state.user.badges) && state.user.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access'))
+      );
+      const badges = normalizeBadges(state.user.badges, isEa);
       const bridged = {
         username: uname,
         nickname: uname,
@@ -63,6 +81,8 @@
         email,
         pfp_url: av,
         avatar_url: av,
+        is_early_access: isEa,
+        badges,
         auth_provider: 'cloudflare',
         tokens: Number(prev.user_id === state.user.id ? (prev.tokens || 0) : 0),
         ads_watched: Number(prev.user_id === state.user.id ? (prev.ads_watched || 0) : 0),
@@ -221,16 +241,23 @@
     if (!d || typeof d !== 'object') {
       throw new Error('Could not verify account (invalid JSON response).');
     }
+    const isEa = Boolean(
+      d.is_early_access === true
+      || (Array.isArray(d.badges) && d.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access'))
+    );
+    const badges = normalizeBadges(d.badges, isEa);
     const user = {
       id: String(d.id || ''),
       username: String(d.username || 'creator'),
       email: String(d.email || '').trim().toLowerCase(),
       avatar: safeAvatar(d.avatar),
+      is_early_access: isEa,
+      badges,
     };
     const next = {
       access_token: clean,
       user,
-      profile: { id: user.id, nickname: user.username, email: user.email, avatar_url: user.avatar },
+      profile: { id: user.id, nickname: user.username, email: user.email, avatar_url: user.avatar, is_early_access: isEa, badges },
     };
     persistAuth(next, 'SIGNED_IN');
     try { sessionStorage.setItem(GUEST_DISMISSED_KEY, '1'); } catch (_) {}
@@ -370,15 +397,23 @@
     }
     try {
       const d = await res.response.json();
+      const hasServerEa = Object.prototype.hasOwnProperty.call(d, 'is_early_access') || Array.isArray(d.badges);
+      const isEa = hasServerEa
+        ? Boolean(d.is_early_access === true || (Array.isArray(d.badges) && d.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access')))
+        : Boolean(authState.user.is_early_access === true);
+      const badges = normalizeBadges(Array.isArray(d.badges) ? d.badges : authState.user.badges, isEa);
       const user = {
         id: String(d.id || authState.user.id || ''),
         username: String(d.username || authState.user.username || 'creator'),
+        email: String(d.email || authState.user.email || '').trim().toLowerCase(),
         avatar: safeAvatar(d.avatar || authState.user.avatar),
+        is_early_access: isEa,
+        badges,
       };
       persistAuth({
         access_token: authState.access_token,
         user,
-        profile: { id: user.id, nickname: user.username, avatar_url: user.avatar },
+        profile: { id: user.id, nickname: user.username, email: user.email, avatar_url: user.avatar, is_early_access: isEa, badges },
       }, 'TOKEN_REFRESHED');
     } catch (_) {}
     return authState;

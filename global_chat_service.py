@@ -400,6 +400,21 @@ def _trim_local_messages_locked(conn: sqlite3.Connection) -> None:
     _cleanup_orphaned_chat_images({str(r["image_url"]) for r in keep_rows})
 
 
+def _normalize_badges(raw_badges: Any, is_early: bool = False) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    if isinstance(raw_badges, list):
+        for item in raw_badges:
+            label = str(item or "").strip()
+            k = label.lower()
+            if label and k not in seen:
+                seen.add(k)
+                out.append(label)
+    if is_early and "early access" not in seen:
+        out.append("Early Access")
+    return out
+
+
 def _row_to_msg(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     d = dict(row)
     tags = d.get("tags")
@@ -410,6 +425,21 @@ def _row_to_msg(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
             tags = []
     if not isinstance(tags, list):
         tags = []
+    raw_badges = d.get("badges")
+    is_ea = bool(
+        d.get("is_early_access") is True
+        or (isinstance(raw_badges, list) and any(str(b or "").strip().lower() == "early access" for b in raw_badges))
+        or any(str(t or "").strip().lower() == "early access" for t in tags)
+    )
+    badges = _normalize_badges(raw_badges, is_early=is_ea)
+    merged_tags: list[str] = []
+    seen_t: set[str] = set()
+    for t in list(tags) + badges:
+        label = str(t or "").strip()
+        k = label.lower()
+        if label and k not in seen_t:
+            seen_t.add(k)
+            merged_tags.append(label)
     ts = d.get("created_at")
     return {
         "id": int(d.get("id") or 0),
@@ -418,7 +448,9 @@ def _row_to_msg(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
         "username": str(d.get("username") or ""),
         "pfp_url": str(d.get("pfp_url") or ""),
         "platform": str(d.get("platform") or "PC"),
-        "tags": tags,
+        "tags": merged_tags,
+        "is_early_access": is_ea,
+        "badges": badges,
         "content": mask_beta_codes(str(d.get("content") or "")),
         "image_url": str(d.get("image_url") or ""),
         "reply_to_id": d.get("reply_to_id"),
@@ -456,14 +488,35 @@ def list_messages(after_id: int = 0) -> dict[str, Any]:
             if isinstance(rows, list):
                 msgs = []
                 for row in rows:
+                    uname = str(row.get("username") or "Creator")
+                    uid = str(row.get("user_id") or "")
+                    raw_badges = row.get("badges")
+                    is_ea = bool(
+                        row.get("is_early_access") is True
+                        or (isinstance(raw_badges, list) and any(str(b or "").strip().lower() == "early access" for b in raw_badges))
+                    )
+                    local_tags = get_user_tags(uname, is_ai=False, user_id=uid)
+                    if any(str(t).strip().lower() == "early access" for t in local_tags):
+                        is_ea = True
+                    badges = _normalize_badges(raw_badges, is_early=is_ea)
+                    merged_tags: list[str] = []
+                    seen_t: set[str] = set()
+                    for t in list(row.get("tags") or []) + badges + local_tags:
+                        label = str(t or "").strip()
+                        k = label.lower()
+                        if label and k not in seen_t:
+                            seen_t.add(k)
+                            merged_tags.append(label)
                     msgs.append({
                         "id": row.get("id"),
-                        "user_id": row.get("user_id") or "",
-                        "username": row.get("username") or "Creator",
+                        "user_id": uid,
+                        "username": uname,
                         "pfp_url": row.get("avatar") or "",
                         "avatar": row.get("avatar") or "",
-                        "platform": "Web",
-                        "tags": [],
+                        "platform": row.get("platform") or "Web",
+                        "tags": merged_tags,
+                        "is_early_access": is_ea,
+                        "badges": badges,
                         "content": row.get("content") or "",
                         "image_url": "",
                         "reply_to_id": None,

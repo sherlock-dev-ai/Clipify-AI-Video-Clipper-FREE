@@ -344,7 +344,7 @@
       });
       row.querySelector('[data-act="publish"]')?.addEventListener('click', () => {
         if (typeof window.openPublishModal === 'function') {
-          window.openPublishModal(item.id, item.output || 'short_01.mp4');
+          window.openPublishModal(item.id, item.output || item.videoUrl || 'short_01.mp4', item.title || '', item.description || '');
         }
       });
       row.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {

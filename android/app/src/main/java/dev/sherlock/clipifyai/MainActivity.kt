@@ -3060,10 +3060,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun postCloudMessageAsync(reqId: String, jwt: String, content: String) {
+            postCloudMessageAsync(reqId, jwt, content, false)
+        }
+
+        @JavascriptInterface
+        fun postCloudMessageAsync(reqId: String, jwt: String, content: String, isBot: Boolean) {
             val cleanReqId = reqId.take(64)
             val cleanJwt = jwt.trim().removeSurrounding("\"").removePrefix("Bearer ").removePrefix("bearer ")
                 .replace(Regex("[^\\x21-\\x7E]"), "")
-            val cleanText = content.trim().take(500)
+            val cleanText = content.trim().take(4000)
             apiExecutor.execute {
                 val out = JSONObject()
                 try {
@@ -3072,7 +3077,12 @@ class MainActivity : AppCompatActivity() {
                     } else if (cleanText.isEmpty()) {
                         out.put("ok", false).put("status", 400).put("error", "Message cannot be empty.")
                     } else {
-                        val payload = JSONObject().put("content", cleanText).toString()
+                        val bodyJson = JSONObject().put("content", cleanText)
+                        if (isBot) {
+                            bodyJson.put("is_bot", true)
+                            bodyJson.put("platform", "AI")
+                        }
+                        val payload = bodyJson.toString()
                         val media = "application/json; charset=utf-8".toMediaType()
                         val client = okhttp3.OkHttpClient.Builder()
                             .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)

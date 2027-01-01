@@ -1046,6 +1046,68 @@
         });
       }
 
+      // 11b. Clip Metadata & Auto-Fill Metadata (Android local cache lookup so real generated title always appears)
+      if (endpoint.includes('/api/metadata/') || endpoint.includes('/api/publish/metadata/generate')) {
+        let reqBody = {};
+        if (options && typeof options.body === 'string') {
+          try { reqBody = JSON.parse(options.body || '{}') || {}; } catch (_) {}
+        }
+        let targetName = String(reqBody.filename || '').trim();
+        let targetTitle = String(reqBody.title || '').trim();
+        if (!targetName && endpoint.includes('/api/metadata/')) {
+          try {
+            const parts = endpoint.split('?')[0].split('/');
+            targetName = decodeURIComponent(parts[parts.length - 1] || '');
+          } catch (_) {}
+        }
+        const findSavedMeta = () => {
+          const cleanMatch = String(targetName || '').split(/[\\/]/).pop().toLowerCase();
+          try {
+            if (window.__mobProjRespCache) {
+              const parsed = JSON.parse(window.__mobProjRespCache);
+              const list = (parsed && Array.isArray(parsed.projects)) ? parsed.projects : [];
+              for (const p of list) {
+                const fn = String(p.filename || p.source || '').split(/[\\/]/).pop().toLowerCase();
+                if ((cleanMatch && fn && (fn === cleanMatch || fn.includes(cleanMatch) || cleanMatch.includes(fn))) || (reqBody.job_id && p.id === reqBody.job_id)) {
+                  const om = (p.output_metadata && Object.values(p.output_metadata)[0]) || {};
+                  const t = String(om.title || p.title || '').trim();
+                  const d = String(om.description || '').trim();
+                  if (t && t.toLowerCase() !== 'media') return { title: t, description: d };
+                }
+              }
+            }
+          } catch (_) {}
+          try {
+            if (window.AndroidBridge && window.AndroidBridge.getSavedClipsJson) {
+              const clips = JSON.parse(window.AndroidBridge.getSavedClipsJson() || '[]');
+              if (Array.isArray(clips)) {
+                for (const c of clips) {
+                  const fn = String(c.name || '').toLowerCase();
+                  if (cleanMatch && fn && (fn === cleanMatch || fn.includes(cleanMatch) || cleanMatch.includes(fn))) {
+                    const t = String(c.title || (c.name || '').replace(/\.mp4$/i, '').replace(/[_-]+/g, ' ')).trim();
+                    const d = String(c.description || '').trim();
+                    if (t && t.toLowerCase() !== 'media') return { title: t, description: d };
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          return null;
+        };
+        const found = findSavedMeta();
+        const fallbackClean = String(targetTitle || targetName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ')).trim();
+        const finalTitle = (found && found.title) || (fallbackClean && fallbackClean.toLowerCase() !== 'media' ? fallbackClean : 'Viral Short Highlight');
+        const finalDesc = (found && found.description)
+          ? (found.description.includes('#') ? found.description : `${found.description}\n\n#Shorts #ClipifyAI #Viral`)
+          : `${finalTitle}\n\n#Shorts #ClipifyAI #Viral`;
+        return new Response(JSON.stringify({
+          ok: true,
+          title: finalTitle,
+          description: finalDesc,
+          hashtags: ['#Shorts', '#ClipifyAI', '#Viral'],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
       // 12. Standalone Live Transcript & Preferences
       if (endpoint.includes('/api/live/transcript')) {
         return new Response(JSON.stringify({ ok: true, transcript: [], segments: [] }), {
@@ -3878,10 +3940,30 @@
       });
       syncFaceTrackUi(true);
 
-      // Auto-tuck right-edge SUPPORT / APP GUIDE vertical buttons during scroll (avoid style thrash on every px!)
+      // Auto-tuck right-edge SUPPORT / APP GUIDE vertical buttons ONLY on genuine user page scroll
+      // (Never react to inner log boxes, progress cards, or auto-scroll ticks during clip generation!)
       let tuckTimer = null;
       let isTucked = false;
-      const tuckOnScroll = () => {
+      let lastScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+      const isGenerationRunning = () => !!(
+        window._activeMobileRenderJob
+        || window._activeInstantJob
+        || window._activeSludgeJob
+        || document.body.classList.contains('is-generating')
+      );
+      const tuckOnWindowScroll = () => {
+        if (isGenerationRunning()) {
+          if (isTucked) {
+            isTucked = false;
+            document.body.classList.remove('side-tabs-tucked');
+          }
+          if (tuckTimer) { clearTimeout(tuckTimer); tuckTimer = null; }
+          return;
+        }
+        const curY = window.scrollY || document.documentElement.scrollTop || 0;
+        const delta = Math.abs(curY - lastScrollY);
+        if (delta < 24) return;
+        lastScrollY = curY;
         if (!isTucked) {
           isTucked = true;
           document.body.classList.add('side-tabs-tucked');
@@ -3890,10 +3972,9 @@
         tuckTimer = setTimeout(() => {
           isTucked = false;
           document.body.classList.remove('side-tabs-tucked');
-        }, 1200);
+        }, 1600);
       };
-      window.addEventListener('scroll', tuckOnScroll, { passive: true });
-      document.addEventListener('scroll', tuckOnScroll, { passive: true, capture: true });
+      window.addEventListener('scroll', tuckOnWindowScroll, { passive: true });
     });
   })();
 

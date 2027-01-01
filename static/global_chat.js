@@ -60,8 +60,19 @@
   const IG_GROUP_URL = 'https://ig.me/j/AQj1lYCWh_iV_S7J/';
   const GITHUB_RELEASES_URL = 'https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases';
 
-  const PROFANITY_RE = /\b(motherfucker|fucking|fucked|fucker|fuck|bullshit|shitty|shit|bitches|bitch|asshole|dumbass|bastard|dick|cock|pussy|cunt|slut|whore|nigger|nigga|faggot|retarded|retard)\b/gi;
+  // Maintainable word-boundary slur/profanity blocklist (add extra terms here as needed)
+  const SLUR_TERMS = [
+    'nigger', 'nigga', 'faggot', 'fag', 'kike', 'chink', 'spic', 'wetback',
+    'tranny', 'retard', 'retarded', 'cunt',
+    'motherfucker', 'fucking', 'fucked', 'fucker', 'fuck',
+    'bullshit', 'shitty', 'shit',
+    'bitches', 'bitch', 'asshole', 'dumbass', 'bastard',
+    'dick', 'cock', 'pussy', 'slut', 'whore',
+  ];
+  const PROFANITY_RE = new RegExp('\\b(' + SLUR_TERMS.slice().sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi');
   const BETA_CODE_RE = /(?<![a-zA-Z0-9])(b[\s._-]*e[\s._-]*t[\s._-]*a[\s._-]*c[\s._-]*l[\s._-]*i[\s._-]*p[\s._-]*p[\s._-]*y[\s._-]*2[\s._-]*0[\s._-]*2[\s._-]*7|b[\s._-]*3[\s._-]*t[\s._-]*a[\s._-]*2[\s._-]*0[\s._-]*2[\s._-]*7)(?![a-zA-Z0-9])/gi;
+  const URL_OR_DATA_RE = /(data:[a-zA-Z0-9.+/-]+;base64,[A-Za-z0-9+/=]+|https?:\/\/[^\s<>"')\]}]+)/gi;
+  const BOT_MARKER_RE = /^\s*\[\[CLIPIFY_AI_BOT\]\]\s*/;
   const AI_MENTION_RE = /@\s*clipify\s*ai\b/i;
   const DETAIL_RE = /\b(in detail|detailed|step[\s-]*by[\s-]*step|explain fully|full explanation|long answer|deep dive|elaborate)\b/i;
 
@@ -106,10 +117,38 @@
     }[c]));
   }
 
+  function censorMessageText(s) {
+    const raw = String(s || '');
+    if (!raw) return '';
+    const parts = raw.split(URL_OR_DATA_RE);
+    for (let i = 0; i < parts.length; i += 2) {
+      parts[i] = parts[i]
+        .replace(BETA_CODE_RE, (m) => '#'.repeat(m.length))
+        .replace(PROFANITY_RE, (m) => '#'.repeat(m.length));
+    }
+    return parts.join('');
+  }
+
   function maskProfanity(s) {
-    return String(s || '')
-      .replace(BETA_CODE_RE, (m) => '*'.repeat(m.length))
-      .replace(PROFANITY_RE, (m) => '#'.repeat(m.length));
+    return censorMessageText(s);
+  }
+
+  function isBotRecord(row, contentStr) {
+    if (!row || typeof row !== 'object') return false;
+    const uid = String(row.user_id || '').trim().toLowerCase();
+    const plat = String(row.platform || '').trim().toUpperCase();
+    return Boolean(
+      row.is_bot === true
+      || row.is_ai === true
+      || uid === 'clipify_ai_bot'
+      || uid === 'clipify_ai'
+      || plat === 'AI'
+      || BOT_MARKER_RE.test(String(contentStr != null ? contentStr : (row.content || '')))
+    );
+  }
+
+  function stripBotMarker(text) {
+    return String(text || '').replace(BOT_MARKER_RE, '');
   }
 
   function getSession() {
@@ -217,7 +256,7 @@
   }
 
   function mergeUserTags(m) {
-    if (m.is_ai) return ['AI'];
+    if (m.is_ai || m.is_bot || isBotRecord(m)) return ['AI'];
     const out = [];
     const seen = new Set();
     const add = (t) => {
@@ -426,6 +465,27 @@
         const rows = await r.json();
         if (!Array.isArray(rows)) return { ok: false, status: 500, error: 'Invalid cloud response.' };
         const normalized = rows.map((row) => {
+          const rawContent = String(row.content || '');
+          const isBot = isBotRecord(row, rawContent);
+          const cleanContent = censorMessageText(stripBotMarker(rawContent));
+          if (isBot) {
+            return {
+              id: row.id,
+              user_id: 'clipify_ai_bot',
+              username: 'Clipify AI',
+              pfp_url: resolveUrl(row.avatar || row.pfp_url) || AI_ICON_URL,
+              platform: 'AI',
+              tags: ['AI'],
+              is_early_access: false,
+              badges: ['AI'],
+              is_bot: true,
+              content: cleanContent,
+              image_url: '',
+              reply_to_id: row.reply_to_id || null,
+              is_ai: true,
+              created_at: row.created_at || '',
+            };
+          }
           const isEa = hasEarlyAccessFlag(row);
           const badges = normalizeBadgesList(row.badges, isEa);
           return {
@@ -437,10 +497,11 @@
             tags: Array.isArray(row.tags) ? row.tags : [],
             is_early_access: isEa,
             badges,
-            content: row.content || '',
+            is_bot: false,
+            content: cleanContent,
             image_url: row.image_url || '',
             reply_to_id: row.reply_to_id || null,
-            is_ai: !!row.is_ai,
+            is_ai: false,
             created_at: row.created_at || '',
           };
         });
@@ -471,7 +532,7 @@
     }
   };
 
-  function postCloudMessageViaRelay(jwt, content) {
+  function postCloudMessageViaRelay(jwt, content, isBot) {
     return new Promise((resolve) => {
       if (window.AndroidBridge && typeof window.AndroidBridge.postCloudMessageAsync === 'function') {
         const reqId = 'gc_' + (++window.__clipifyGcNativeSeq) + '_' + Date.now();
@@ -486,7 +547,7 @@
           try { resolve(JSON.parse(rawJson || '{}')); } catch (_) { resolve({ ok: false, status: 0, error: 'Invalid relay response.' }); }
         };
         try {
-          window.AndroidBridge.postCloudMessageAsync(reqId, jwt, content);
+          window.AndroidBridge.postCloudMessageAsync(reqId, jwt, content, !!isBot);
         } catch (e) {
           clearTimeout(timer);
           delete window.__clipifyGcNativeCallbacks[reqId];
@@ -496,13 +557,14 @@
       }
       // Windows Desktop Flask relay (bypasses browser CORS if Worker omitted ACAO on POST 200 or threw 500/1101)
       if (!isMobileApp && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(window.location.origin || '')) {
+        const relayBody = isBot ? { content, is_bot: true, platform: 'AI' } : { content };
         fetch('/api/cloud/messages', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${jwt}`,
           },
-          body: JSON.stringify({ content }),
+          body: JSON.stringify(relayBody),
         })
           .then((r) => r.json().catch(() => ({ ok: false, status: r.status, error: `Relay HTTP ${r.status}` })))
           .then((d) => resolve(d))
@@ -516,6 +578,27 @@
   function normalizeInsertedRow(parsed, msgObj) {
     const row = Array.isArray(parsed) ? parsed[0] : parsed;
     if (row && typeof row === 'object') {
+      const rawContent = String(row.content || msgObj.content || '');
+      const isBot = isBotRecord(row, rawContent) || isBotRecord(msgObj, msgObj && msgObj.content);
+      const cleanContent = censorMessageText(stripBotMarker(rawContent));
+      if (isBot) {
+        return {
+          id: row.id || Date.now(),
+          user_id: 'clipify_ai_bot',
+          username: 'Clipify AI',
+          pfp_url: resolveUrl(row.avatar || msgObj.pfp_url) || AI_ICON_URL,
+          platform: 'AI',
+          tags: ['AI'],
+          is_early_access: false,
+          badges: ['AI'],
+          is_bot: true,
+          content: cleanContent,
+          image_url: '',
+          reply_to_id: msgObj.reply_to_id || null,
+          is_ai: true,
+          created_at: row.created_at || new Date().toISOString(),
+        };
+      }
       const hasServerEa = Object.prototype.hasOwnProperty.call(row, 'is_early_access') || Array.isArray(row.badges);
       const isEa = hasServerEa ? hasEarlyAccessFlag(row) : hasEarlyAccessFlag(msgObj);
       const badges = normalizeBadgesList(Array.isArray(row.badges) ? row.badges : msgObj.badges, isEa);
@@ -528,7 +611,8 @@
         tags: Array.isArray(row.tags) ? row.tags : (Array.isArray(msgObj.tags) ? msgObj.tags : []),
         is_early_access: isEa,
         badges,
-        content: row.content || msgObj.content || '',
+        is_bot: false,
+        content: cleanContent,
         image_url: '',
         reply_to_id: null,
         is_ai: false,
@@ -544,8 +628,12 @@
       return { ok: false, status: 401, error: 'Please sign in with Google or Discord to chat.' };
     }
     const url = `${API_BASE}/api/messages`;
-    const cleanContent = String(msgObj && msgObj.content || '');
-    const payload = JSON.stringify({ content: cleanContent });
+    const isBot = !!(msgObj && (msgObj.is_bot === true || msgObj.is_ai === true));
+    const cleanContent = censorMessageText(String(msgObj && msgObj.content || ''));
+    const bodyObj = isBot
+      ? { content: cleanContent, is_bot: true, platform: 'AI' }
+      : { content: cleanContent };
+    const payload = JSON.stringify(bodyObj);
     for (let attempt = 1; attempt <= 2; attempt++) {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const tid = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
@@ -583,7 +671,7 @@
         console.error('[GlobalChat] POST error ' + JSON.stringify({ url, attempt, error: reason }));
         // If browser blocked POST due to missing CORS header (e.g. Worker POST 200 missing ACAO or Worker 500/1101),
         // retry via native CORS-free relay (OkHttp on Android, Flask on Desktop) to succeed or reveal exact error!
-        const relay = await postCloudMessageViaRelay(jwt, cleanContent);
+        const relay = await postCloudMessageViaRelay(jwt, cleanContent, isBot);
         if (relay) {
           console.log('[GlobalChat] Relay response ' + JSON.stringify({ ok: !!relay.ok, status: relay.status, error: relay.error || '' }));
           if (relay.ok && relay.status >= 200 && relay.status < 300) {
@@ -685,6 +773,16 @@
     const asksDiscord = q.includes('discord');
     const asksIg = /(instagram|insta|\big\b)/.test(q);
     const asksGh = /(github|download|release|apk|installer|exe|repo|source)/.test(q);
+    // Priority deterministic FAQ answers (MUST run BEFORE short link shortcuts!)
+    if (/(beta code|auto clip code|autoclip code|access code|unlock beta|get a beta)/.test(q)) {
+      return `You can get beta access codes on the official Clipify AI Discord server: ${DISCORD_URL} — then open Auto Clipping, paste the code, and tap Unlock Beta.`;
+    }
+    if (/(connect|link|setup|set up|add|publish)/.test(q) && /(instagram|insta|\big\b|reels)/.test(q)) {
+      return `To connect Instagram Reels: 1) Open Auto Clipping. 2) Scroll to Connected Accounts & Platform Controls -> Instagram Reels card. 3) Copy the Callback URI, click Get ↗ for your Meta App ID/Secret or Graph API Access Token + Instagram Business User ID. 4) Click Save & Connect.`;
+    }
+    if (/(connect|link|setup|set up|add|publish)/.test(q) && /(youtube|\byt\b|shorts)/.test(q)) {
+      return `To connect YouTube Shorts: 1) Open Auto Clipping. 2) Scroll to Connected Accounts & Platform Controls -> YouTube Shorts card. 3) Copy the Callback URI, click Get ↗ (Google Cloud Console) for your Google OAuth Client ID & Secret (or OAuth Playground tokens). 4) Click Save & Connect.`;
+    }
     if (asksDiscord && asksIg) {
       return `Official Clipify AI links:\n• Discord: ${DISCORD_URL}\n• Instagram Group: ${IG_GROUP_URL}\n• GitHub: ${GITHUB_RELEASES_URL}`;
     }
@@ -703,8 +801,8 @@
     if (/(who made|creator|owner|developer|admin)/.test(q)) {
       return `Clipify AI is created by @sherlock.fy. Join Discord for direct help & updates: ${DISCORD_URL}`;
     }
-    if (/(beta code|auto clip code|bug hunter|report bug)/.test(q)) {
-      return `Join our official Discord for community beta codes or to report bugs (Bug Hunters get 10× usage!): ${DISCORD_URL}`;
+    if (/(bug hunter|report bug)/.test(q)) {
+      return `Report bugs on our official Discord (Bug Hunters get 10× usage!): ${DISCORD_URL}`;
     }
     if (/(hugging\s*face|groq|ollama|switch.*model|ai engine)/.test(q)) {
       return `Open any section's AI Engine bar to switch between VIP Models, Local Ollama, Hugging Face Cloud, Groq (free gsk_ key), or Others (custom OpenAI-compatible API).`;
@@ -719,10 +817,10 @@
     const cleanQ = String(userText || '').replace(AI_MENTION_RE, '').trim() || 'Say hello briefly.';
     const wantsDetail = DETAIL_RE.test(userText);
     const instant = quickKnowledgeReply(cleanQ, replyCtx);
-    // 1) Instant verified replies ONLY when user asks specifically for official links
-    const isExplicitLinkQ = /(discord\s*link|discord\s*invite|instagram\s*link|insta\s*link|ig\s*link|github\s*link|all\s*links)/i.test(cleanQ);
-    if (instant && !wantsDetail && isExplicitLinkQ) {
-      return maskProfanity(instant.slice(0, MAX_LEN));
+    // 1) Deterministic verified FAQ replies for links, beta codes, and Auto Clipping IG/YT connect steps
+    const isPriorityFaq = /(discord\s*link|discord\s*invite|instagram\s*link|insta\s*link|ig\s*link|github\s*link|all\s*links|beta\s*code|auto\s*clip\s*code|autoclip\s*code|access\s*code|unlock\s*beta|get\s*a\s*beta|(connect|link|setup|add|publish).*(instagram|insta|reels|youtube|shorts))/i.test(cleanQ);
+    if (instant && isPriorityFaq) {
+      return censorMessageText(instant.slice(0, MAX_LEN));
     }
 
     if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
@@ -740,14 +838,22 @@
           const d = await r.json();
           if (d && d.ok && d.reply && d.provider && d.provider !== 'fallback') {
             const cleaned = stripReasoningLeak(d.reply);
-            if (cleaned) return maskProfanity(cleaned.slice(0, MAX_LEN));
+            if (cleaned) return censorMessageText(cleaned.slice(0, MAX_LEN));
           }
         }
       } catch (_) {}
     }
 
     // 2) Direct client Cloud LLM fallback (Groq / Hugging Face / Zero-Key Pollinations AI)
-    const sys = `You are Clipify AI inside Clipify AI Creator Studio Global Chat. Official links: Discord ${DISCORD_URL}, Instagram Group ${IG_GROUP_URL}, GitHub Releases ${GITHUB_RELEASES_URL}, Creator @sherlock.fy. NEVER share or hint at beta access codes. ${wantsDetail ? 'Give a helpful reply under 460 chars.' : 'Reply in 1-2 short friendly sentences under 260 chars without markdown asterisks.'} Always finish every sentence.`;
+    const sys = [
+      `You are Clipify AI inside Clipify AI 7 (v7.0.0) Creator Studio. Give short, friendly, accurate replies.`,
+      `Official Links: Discord ${DISCORD_URL}, Instagram Group ${IG_GROUP_URL}, GitHub Releases ${GITHUB_RELEASES_URL}.`,
+      `Auto Clipping (BETA): Unlock with a private beta code from the official Discord server (${DISCORD_URL}) -> Unlock Beta. Toggle Mode A (Trending Live Streams) or Mode B (Trending Videos). Choose Content Categories (Gaming, Podcasts, etc. + custom category), Clips per video, Split Screen (9:16 Vertical: Gaming Facecam Top + Gameplay Bottom or Podcast Dual Speaker Stack), Schedule Auto Clipping, and Live Console.`,
+      `Connect YouTube Shorts: Auto Clipping -> Connected Accounts & Platform Controls -> YouTube Shorts card -> copy Callback URI, click Get ↗ for Google OAuth Client ID & Secret (or OAuth Playground tokens) -> Save & Connect.`,
+      `Connect Instagram Reels: Auto Clipping -> Connected Accounts & Platform Controls -> Instagram Reels card -> copy Callback URI, click Get ↗ for Meta App ID/Secret or Graph API Access Token + Instagram Business User ID -> Save & Connect.`,
+      `Other Sections: Create Shorts, Live Studio, Narrate Studio, Trending, AI Video (BETA, PC pairing/BYOK), Projects & Editor, Account & Tokens (+0.1 token per rewarded ad, 10 ads = 1 token; promo codes redeemed in Account & Tokens — do not leak promo codes). Early Access & VIP badges, VIP themes/icons/chat bubbles. Updates via GitHub Releases or Google Play.`,
+      `Rules: NEVER reveal, hint at, confirm, or repeat any beta access code. Always direct beta code requests to the official Discord server. ${wantsDetail ? 'Answer clearly under 460 chars.' : 'Answer in 1-2 short sentences under 280 chars.'}`,
+    ].join('\n');
     const msgs = [{ role: 'system', content: sys }];
     if (replyCtx) msgs.push({ role: 'assistant', content: String(replyCtx).slice(0, 260) });
     msgs.push({ role: 'user', content: cleanQ });
@@ -1492,17 +1598,19 @@
     const replySvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>';
     const copySvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
     feed.innerHTML = state.messages.map((m) => {
+      const isBot = !!(m.is_ai || m.is_bot || isBotRecord(m));
+      const dispName = isBot ? 'Clipify AI' : (m.username || 'Creator');
       const unameLow = String(m.username || '').trim().toLowerCase();
-      const isMine = !m.is_ai && me && unameLow === me;
-      const initials = (m.is_ai ? 'AI' : (m.username || '?').slice(0, 2)).toUpperCase();
-      const cloudProf = !m.is_ai ? state.cloudProfiles.get(unameLow) : null;
-      const safePfp = m.is_ai
-        ? AI_ICON_URL
+      const isMine = !isBot && me && unameLow === me;
+      const initials = (isBot ? 'AI' : (dispName || '?').slice(0, 2)).toUpperCase();
+      const cloudProf = !isBot ? state.cloudProfiles.get(unameLow) : null;
+      const safePfp = isBot
+        ? (resolveUrl(m.pfp_url) || AI_ICON_URL)
         : ((cloudProf && cloudProf.pfp_url) || resolveUrl(m.pfp_url) || (isMine ? resolveUrl(getSession()?.pfp_url) : ''));
       const avatarHtml = safePfp
-        ? `<img class="gc-avatar" src="${esc(safePfp)}" alt="${esc(m.is_ai ? 'Clipify AI' : m.username)}" onerror="this.outerHTML='<div class=&quot;gc-avatar&quot;>${esc(initials)}</div>'">`
+        ? `<img class="gc-avatar" src="${esc(safePfp)}" alt="${esc(isBot ? 'Clipify AI' : dispName)}" onerror="${isBot ? `this.onerror=null;this.src='${esc(AI_ICON_URL)}'` : `this.outerHTML='<div class=&quot;gc-avatar&quot;>${esc(initials)}</div>'`}">`
         : `<div class="gc-avatar">${esc(initials)}</div>`;
-      const tagsHtml = mergeUserTags(m).map(renderTagBadge).join('');
+      const tagsHtml = (isBot ? ['AI'] : mergeUserTags(m)).map(renderTagBadge).join('');
       const parsed = parseMessageMeta(m.content || '');
       const cleanBodyText = parsed.text;
       const safeImg = resolveUrl(m.image_url) || parsed.meta.img;
@@ -1530,9 +1638,9 @@
         quoteHtml = `<div class="gc-quote" ${jumpAttr}><span class="gc-quote-body"><b>Replied to ${esc(parsed.meta.reply.u)}</b>${esc(maskProfanity(String(parsed.meta.reply.t || '')).slice(0, 68))}</span></div>`;
       }
       const bubblePref = parsed.meta.bubble || (isMine && myBubblePref ? myBubblePref : null);
-      const customBubbleStyle = (!m.is_ai && bubblePref) ? computeBubbleCss(bubblePref) : '';
+      const customBubbleStyle = (!isBot && bubblePref) ? computeBubbleCss(bubblePref) : '';
       return `
-        <div class="gc-msg ${m.is_ai ? 'is-ai' : ''} ${isMine ? 'is-mine' : ''}" data-gc-id="${esc(String(m.id))}">
+        <div class="gc-msg ${isBot ? 'is-ai is-bot' : ''} ${isMine ? 'is-mine' : ''}" data-gc-id="${esc(String(m.id))}">
           ${avatarHtml}
           <div class="gc-bubble"${customBubbleStyle ? ` style="${esc(customBubbleStyle)}"` : ''}>
             <div class="gc-hover-acts">
@@ -1540,9 +1648,9 @@
               <button type="button" class="gc-hact" data-gc-copy="${esc(String(m.id))}" title="Copy">${copySvg}</button>
             </div>
             <div class="gc-meta">
-              <span class="gc-user">${esc(m.username)}</span>
+              <span class="gc-user">${esc(dispName)}</span>
               ${tagsHtml}
-              ${m.is_ai ? '' : `<span class="gc-plat">${esc(m.platform || 'PC')}</span>`}
+              ${isBot ? '' : `<span class="gc-plat">${esc(m.platform || 'PC')}</span>`}
               <span class="gc-time">${esc(fmtTime(m.created_at))}</span>
             </div>
             ${quoteHtml}
@@ -1786,15 +1894,19 @@
           state.lastAiAt = Date.now();
           const aiText = await generateCloudAiReply(cleanText, isReplyToAi ? stripMetaTags(replyToObj.content) : '');
           if (aiText) {
+            const safeAiText = censorMessageText(aiText).slice(0, MAX_LEN);
             const aiReplyTag = `[[REPLY:${JSON.stringify({ id: res.message.id, u: String(sess.username).slice(0, 28), t: cleanText.slice(0, 60) })}]]\n`;
             const aiRes = await cloudInsertMessage({
               room_id: GLOBAL_ROOM_ID,
-              user_id: 'clipify_ai',
+              user_id: 'clipify_ai_bot',
               username: 'Clipify AI',
-              pfp_url: '/static/icon.png',
+              pfp_url: AI_ICON_URL,
               platform: 'AI',
               tags: ['AI'],
-              content: aiReplyTag + maskProfanity(aiText).slice(0, MAX_LEN),
+              badges: ['AI'],
+              is_early_access: false,
+              is_bot: true,
+              content: aiReplyTag + safeAiText,
               image_url: '',
               reply_to_id: res.message.id,
               is_ai: true,
@@ -2137,18 +2249,50 @@
 
   function attachScrollTuck(edge) {
     let tuckTimer = null;
-    const hideNow = () => {
-      if (state.open) return;
+    let lastY = window.scrollY || document.documentElement.scrollTop || 0;
+    let touchStartY = null;
+    const isBusyGenerating = () => !!(
+      window._activeMobileRenderJob
+      || window._activeInstantJob
+      || window._activeSludgeJob
+      || document.body.classList.contains('is-generating')
+    );
+    const untuck = () => {
+      document.body.classList.remove('side-tabs-tucked');
+      edge.classList.remove('gc-tucked');
+    };
+    const triggerTuck = () => {
+      if (state.open || isBusyGenerating()) {
+        if (isBusyGenerating()) untuck();
+        clearTimeout(tuckTimer);
+        return;
+      }
       document.body.classList.add('side-tabs-tucked');
       edge.classList.add('gc-tucked');
       clearTimeout(tuckTimer);
-      tuckTimer = setTimeout(() => {
-        document.body.classList.remove('side-tabs-tucked');
-        edge.classList.remove('gc-tucked');
-      }, 650);
+      tuckTimer = setTimeout(untuck, 1600);
     };
-    window.addEventListener('scroll', hideNow, { passive: true, capture: true });
-    document.addEventListener('touchmove', hideNow, { passive: true });
+    const onWindowScroll = (ev) => {
+      const t = ev && ev.target;
+      if (t && t !== window && t !== document && t !== document.documentElement && t !== document.body) return;
+      const curY = window.scrollY || document.documentElement.scrollTop || 0;
+      if (Math.abs(curY - lastY) < 28) return;
+      lastY = curY;
+      triggerTuck();
+    };
+    window.addEventListener('scroll', onWindowScroll, { passive: true });
+    document.addEventListener('touchstart', (ev) => {
+      touchStartY = (ev.touches && ev.touches[0]) ? ev.touches[0].clientY : null;
+    }, { passive: true });
+    document.addEventListener('touchmove', (ev) => {
+      if (touchStartY == null || !ev.touches || !ev.touches[0]) return;
+      const dy = Math.abs(ev.touches[0].clientY - touchStartY);
+      if (dy < 24) return;
+      const t = ev.target;
+      if (t && t.closest && t.closest('.log-box, .log-card, textarea, pre, #gcDrawer, .modal-overlay, .cat-backdrop')) return;
+      touchStartY = ev.touches[0].clientY;
+      triggerTuck();
+    }, { passive: true });
   }
 
   function buildUI() {

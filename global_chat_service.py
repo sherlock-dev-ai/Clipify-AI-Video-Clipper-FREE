@@ -50,19 +50,22 @@ _DETAIL_REQUEST_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Case-insensitive profanity word list (word-boundary matched, replaced with exact-length '#')
-_PROFANITY_WORDS = (
-    "fuck", "fucking", "fucked", "fucker", "motherfucker",
-    "shit", "shitty", "bullshit",
-    "bitch", "bitches",
-    "asshole", "dumbass", "bastard",
-    "dick", "cock", "pussy", "cunt", "slut", "whore",
-    "nigger", "nigga", "faggot", "retard", "retarded",
+# Maintainable word-boundary slur/profanity blocklist (add extra terms here as needed)
+SLUR_TERMS = (
+    "nigger", "nigga", "faggot", "fag", "kike", "chink", "spic", "wetback",
+    "tranny", "retard", "retarded", "cunt",
+    "motherfucker", "fucking", "fucked", "fucker", "fuck",
+    "bullshit", "shitty", "shit",
+    "bitches", "bitch", "asshole", "dumbass", "bastard",
+    "dick", "cock", "pussy", "slut", "whore",
 )
+_PROFANITY_WORDS = SLUR_TERMS
 _PROFANITY_RE = re.compile(
-    r"\b(" + "|".join(re.escape(w) for w in sorted(_PROFANITY_WORDS, key=len, reverse=True)) + r")\b",
+    r"\b(" + "|".join(re.escape(w) for w in sorted(SLUR_TERMS, key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
+_URL_OR_DATA_RE = re.compile(r"(data:[a-zA-Z0-9.+/-]+;base64,[A-Za-z0-9+/=]+|https?://[^\s<>\"')\]}]+)", re.IGNORECASE)
+_BOT_MARKER_PREFIX = "[[CLIPIFY_AI_BOT]]"
 
 
 def _build_beta_code_regex() -> re.Pattern[str]:
@@ -74,7 +77,7 @@ def _build_beta_code_regex() -> re.Pattern[str]:
             codes.append(v)
     patterns: list[str] = []
     for code in sorted(codes, key=len, reverse=True):
-        # Match characters separated by optional spaces, dashes, underscores, or dots (e.g. B3TA-2027, b 3 t a 2 0 2 7)
+        # Match characters separated by optional spaces, dashes, underscores, or dots (e.g. B3TA-2027, b 3 t a - 2 0 2 7)
         spaced = r"[\s._-]*".join(re.escape(ch) for ch in code)
         patterns.append(rf"(?<![a-zA-Z0-9]){spaced}(?![a-zA-Z0-9])")
     return re.compile("|".join(patterns), re.IGNORECASE)
@@ -83,19 +86,31 @@ def _build_beta_code_regex() -> re.Pattern[str]:
 _BETA_CODE_RE = _build_beta_code_regex()
 
 
-def mask_beta_codes(text: str) -> str:
-    """Replace beta access codes with '*' characters of equal length."""
+def censor_message_text(text: str) -> str:
+    """Replace beta codes and SLUR_TERMS with matching-length '#' while preserving http(s):// URLs and data: URIs."""
     if not text:
         return ""
-    return _BETA_CODE_RE.sub(lambda m: "*" * len(m.group(0)), text)
+    parts = _URL_OR_DATA_RE.split(str(text))
+    for i in range(0, len(parts), 2):
+        seg = _BETA_CODE_RE.sub(lambda m: "#" * len(m.group(0)), parts[i])
+        seg = _PROFANITY_RE.sub(lambda m: "#" * len(m.group(0)), seg)
+        parts[i] = seg
+    return "".join(parts)
+
+
+def mask_beta_codes(text: str) -> str:
+    """Replace beta access codes with '#' characters of equal length (URL/data safe)."""
+    if not text:
+        return ""
+    parts = _URL_OR_DATA_RE.split(str(text))
+    for i in range(0, len(parts), 2):
+        parts[i] = _BETA_CODE_RE.sub(lambda m: "#" * len(m.group(0)), parts[i])
+    return "".join(parts)
 
 
 def mask_profanity(text: str) -> str:
-    """Replace profane words with '#' and beta access codes with '*' of equal length."""
-    if not text:
-        return ""
-    out = _BETA_CODE_RE.sub(lambda m: "*" * len(m.group(0)), text)
-    return _PROFANITY_RE.sub(lambda m: "#" * len(m.group(0)), out)
+    """Alias for censor_message_text()."""
+    return censor_message_text(text)
 
 
 def _sb_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -441,6 +456,35 @@ def _row_to_msg(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
             seen_t.add(k)
             merged_tags.append(label)
     ts = d.get("created_at")
+    raw_content = str(d.get("content") or "")
+    has_bot_marker = raw_content.lstrip().startswith(_BOT_MARKER_PREFIX)
+    if has_bot_marker:
+        raw_content = re.sub(r"^\s*\[\[CLIPIFY_AI_BOT\]\]\s*", "", raw_content, count=1)
+    is_bot = bool(
+        d.get("is_bot") is True
+        or d.get("is_ai") is True
+        or str(d.get("user_id") or "").strip().lower() in ("clipify_ai_bot", "clipify_ai")
+        or str(d.get("platform") or "").strip().upper() == "AI"
+        or has_bot_marker
+    )
+    if is_bot:
+        return {
+            "id": int(d.get("id") or 0),
+            "room_id": str(d.get("room_id") or GLOBAL_ROOM_ID),
+            "user_id": "clipify_ai_bot",
+            "username": "Clipify AI",
+            "pfp_url": "/static/icon.png",
+            "platform": "AI",
+            "tags": ["AI"],
+            "is_early_access": False,
+            "badges": ["AI"],
+            "is_bot": True,
+            "content": censor_message_text(raw_content),
+            "image_url": str(d.get("image_url") or ""),
+            "reply_to_id": d.get("reply_to_id"),
+            "is_ai": True,
+            "created_at": ts,
+        }
     return {
         "id": int(d.get("id") or 0),
         "room_id": str(d.get("room_id") or GLOBAL_ROOM_ID),
@@ -451,10 +495,11 @@ def _row_to_msg(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
         "tags": merged_tags,
         "is_early_access": is_ea,
         "badges": badges,
-        "content": mask_beta_codes(str(d.get("content") or "")),
+        "is_bot": False,
+        "content": censor_message_text(raw_content),
         "image_url": str(d.get("image_url") or ""),
         "reply_to_id": d.get("reply_to_id"),
-        "is_ai": bool(d.get("is_ai")),
+        "is_ai": False,
         "created_at": ts,
     }
 
@@ -488,8 +533,38 @@ def list_messages(after_id: int = 0) -> dict[str, Any]:
             if isinstance(rows, list):
                 msgs = []
                 for row in rows:
-                    uname = str(row.get("username") or "Creator")
+                    raw_content = str(row.get("content") or "")
+                    has_bot_marker = raw_content.lstrip().startswith(_BOT_MARKER_PREFIX)
+                    if has_bot_marker:
+                        raw_content = re.sub(r"^\s*\[\[CLIPIFY_AI_BOT\]\]\s*", "", raw_content, count=1)
                     uid = str(row.get("user_id") or "")
+                    is_bot = bool(
+                        row.get("is_bot") is True
+                        or row.get("is_ai") is True
+                        or uid.strip().lower() in ("clipify_ai_bot", "clipify_ai")
+                        or str(row.get("platform") or "").strip().upper() == "AI"
+                        or has_bot_marker
+                    )
+                    if is_bot:
+                        msgs.append({
+                            "id": row.get("id"),
+                            "user_id": "clipify_ai_bot",
+                            "username": "Clipify AI",
+                            "pfp_url": row.get("avatar") or "/static/icon.png",
+                            "avatar": row.get("avatar") or "/static/icon.png",
+                            "platform": "AI",
+                            "tags": ["AI"],
+                            "is_early_access": False,
+                            "badges": ["AI"],
+                            "is_bot": True,
+                            "content": censor_message_text(raw_content),
+                            "image_url": "",
+                            "reply_to_id": None,
+                            "is_ai": True,
+                            "created_at": row.get("created_at") or "",
+                        })
+                        continue
+                    uname = str(row.get("username") or "Creator")
                     raw_badges = row.get("badges")
                     is_ea = bool(
                         row.get("is_early_access") is True
@@ -517,7 +592,8 @@ def list_messages(after_id: int = 0) -> dict[str, Any]:
                         "tags": merged_tags,
                         "is_early_access": is_ea,
                         "badges": badges,
-                        "content": row.get("content") or "",
+                        "is_bot": False,
+                        "content": censor_message_text(raw_content),
                         "image_url": "",
                         "reply_to_id": None,
                         "is_ai": False,
@@ -709,34 +785,34 @@ def post_message(
     }
 
 
-_CLIPIFY_KNOWLEDGE = """Official Clipify AI 7 (v7.0.0) Links & Support:
+_CLIPIFY_KNOWLEDGE = """You are Clipify AI inside Clipify AI 7 (v7.0.0) Creator Studio. Give short, accurate, friendly answers.
+
+Official Links:
 - Discord Server: https://discord.gg/rtzXTuC42R
-- Instagram Creator Group Chat: https://ig.me/j/AQj1lYCWh_iV_S7J/
-- GitHub Repository: https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE
-- Latest Releases / Downloads: https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases
-- Creator & Admin: @sherlock.fy
+- Instagram Creator Group: https://ig.me/j/AQj1lYCWh_iV_S7J/
+- GitHub & Releases: https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/releases
 
-App Features (Windows & Android):
-- Create: Paste YouTube/Twitch/Kick link or upload video -> WhisperX transcription, face tracking, 8 caption styles, 13+ fonts, AI titles/descriptions, up to 10 clips per job, 180s max clip length.
-- Instant Clipping: Fast 9:16 shorts with split-screen gameplay and dynamic face tracking.
-- Sludge Clips: Dual-layer brainrot/gameplay + video shorts with synced captions.
-- Narrate: AI voiceover stories (Kokoro/TTS) with gameplay backdrops.
-- Animated Stories (NEW): 2D default + 2.5D BETA toggle, 16 locations, 26 props, 8 caption presets, 11 bundled fonts.
-- AI Video (BETA): Multi-shot Wan 2.1/2.2 & Cloud Agnes; Mobile supports My PC pairing (LAN/Tailscale) or Cloud.
-- Auto Clipping (BETA): Direct YouTube/Instagram/TikTok link clipping & auto-upload workflows (beta code on Discord).
-- Live Studio: RTMP/OBS live clipping & Trending Streams (YouTube/Twitch/Kick).
-- Projects & Editor: 9:16 project library, trim, crop, speed, audio, filters, watermarks & caption editor.
-- Promote Clips: Share clips for 1 coin, earn 0.2 coins watching/liking external links (max 15 active), 7-day expiry, VIP 24h indigo glow pin.
-- VIP & Roles: Normal (1/hr), Bug Hunter (10x/hr — report bugs on Discord!), VIP (unlimited AI Video + Animated Stories, Premium AI Models, 24h pin).
-- AI Engines (all sections): VIP Models (locked for non-VIP), Local Ollama (default qwen3:4b on mobile), Hugging Face Cloud, Groq Cloud (free gsk_ key), Others (custom OpenAI-compatible APIs).
-- Account & Token: Change PFP (<=200 KB) & change username (password confirmation required).
-- Updates: Play Store installs update via Google Play; GitHub installs update via GitHub Releases (self-repair manifest included).
+Auto Clipping (BETA):
+- Unlock: Open Auto Clipping -> enter a private beta code -> click Unlock Beta. Users get beta codes on the official Discord server (https://discord.gg/rtzXTuC42R).
+- Modes: Toggle Mode A — Trending Live Streams or Mode B — Trending Videos.
+- Categories & Output: Choose Content Categories (Gaming, Podcasts, Comedy, Sports, Tech & AI, or add a custom category), set Clips per video, and enable Split Screen (9:16 Vertical) with Gaming Facecam Top + Gameplay Bottom or Podcast Dual Speaker Stack.
+- Schedule & Console: Configure Frequency Preset, Active Days, Start/End Time, and monitor progress in Live Console.
+- Connect YouTube Shorts: Auto Clipping -> Connected Accounts & Platform Controls -> YouTube Shorts -> copy Callback URI, click Get ↗ (Google Cloud Console) for Google OAuth Client ID & Client Secret (or OAuth Playground tokens) -> click Save & Connect.
+- Connect Instagram Reels: Auto Clipping -> Connected Accounts & Platform Controls -> Instagram Reels -> copy Callback URI, click Get ↗ for Meta App ID/Secret or Graph API Explorer (Access Token + Instagram Business User ID) -> click Save & Connect.
 
-Support Rules:
-- Always answer directly as Clipify AI — NEVER include thinking notes, meta-commentary, or "The user asked...".
-- NEVER reveal, hint at, or repeat any beta access code; tell users to grab beta codes from the official Discord.
-- Always share the real official Discord, Instagram group, or GitHub links above when asked.
-- Give practical, accurate troubleshooting steps when users ask for support (Ollama running, Groq gsk_ key, clearing cache, updating from GitHub/Play Store, joining Discord for beta codes or bug reports)."""
+Core Studio Features:
+- Create: Paste YouTube/Twitch/Kick link or upload video for 9:16 shorts with captions & face tracking.
+- Live Studio & Narrate Studio: RTMP/OBS live clipping & AI voiceover narrated shorts.
+- Trending: Browse trending clips/streams by region and category.
+- AI Video (BETA): Multi-shot AI video generation (PC pairing or BYOK API keys).
+- Projects & Editor: Manage saved clips, preview, edit, save, or Share & Publish Short.
+- Tokens & Ads: Open Account & Tokens. Watching 1 rewarded ad grants +0.1 token (10 ads = 1 token). Promo codes are redeemed inside Account & Tokens (do NOT reveal promo codes unless specifically asked).
+- Roles & Perks: Early Access & VIP badges, VIP custom themes/icons/Global Chat bubble backgrounds.
+- Updates: GitHub Releases (desktop/APK) or Google Play Store (AAB).
+
+Rules:
+- NEVER reveal, hint at, confirm, or repeat any beta access code. Always direct users asking for beta codes to the official Discord server.
+- Never include thinking notes or meta-commentary."""
 
 
 def _strip_reasoning_leak(raw: str) -> str:
@@ -763,6 +839,26 @@ def _quick_knowledge_reply(clean_q: str, reply_context: str = "") -> str | None:
     asks_gh = any(k in q for k in ("github", "download", "release", "apk", "installer", "exe", "repo", "source"))
     asks_follow_ig = asks_ig and ("discord" in ctx or "link" in ctx)
 
+    # Priority deterministic FAQ answers (MUST run BEFORE short link shortcuts!)
+    if any(k in q for k in ("beta code", "auto clip code", "autoclip code", "access code", "unlock beta", "get a beta")):
+        return (
+            "You can get beta access codes on the official Clipify AI Discord server: "
+            "https://discord.gg/rtzXTuC42R — then open Auto Clipping, paste the code, and tap Unlock Beta."
+        )
+    if any(k in q for k in ("connect", "link", "setup", "set up", "add", "publish")) and any(k in q for k in ("instagram", "insta", "ig", "reels")):
+        return (
+            "To connect Instagram Reels: 1) Open Auto Clipping. "
+            "2) Scroll to Connected Accounts & Platform Controls -> Instagram Reels card. "
+            "3) Copy the Callback URI, click Get ↗ for your Meta App ID/Secret or Graph API Access Token + Instagram Business User ID. "
+            "4) Click Save & Connect."
+        )
+    if any(k in q for k in ("connect", "link", "setup", "set up", "add", "publish")) and any(k in q for k in ("youtube", "yt", "shorts")):
+        return (
+            "To connect YouTube Shorts: 1) Open Auto Clipping. "
+            "2) Scroll to Connected Accounts & Platform Controls -> YouTube Shorts card. "
+            "3) Copy the Callback URI, click Get ↗ (Google Cloud Console) for your Google OAuth Client ID & Secret (or OAuth Playground tokens). "
+            "4) Click Save & Connect."
+        )
     if asks_discord and (asks_ig or "social" in q):
         return (
             "Official Clipify AI links:\n"
@@ -786,8 +882,8 @@ def _quick_knowledge_reply(clean_q: str, reply_context: str = "") -> str | None:
         )
     if any(k in q for k in ("who made", "creator", "owner", "developer", "admin")):
         return "Clipify AI is created by @sherlock.fy. Join Discord for direct support & updates: https://discord.gg/rtzXTuC42R"
-    if any(k in q for k in ("bug hunter", "report a bug", "report bug", "beta code", "auto clip code")):
-        return "Report bugs or grab community beta codes on the official Discord (Bug Hunters get 10× usage!): https://discord.gg/rtzXTuC42R"
+    if any(k in q for k in ("bug hunter", "report a bug", "report bug")):
+        return "Report bugs on the official Discord server (Bug Hunters get 10× usage!): https://discord.gg/rtzXTuC42R"
     return None
 
 
@@ -800,15 +896,17 @@ def _generate_ai_reply_with_meta(
 ) -> tuple[str, str]:
     clean_q = _AI_MENTION_RE.sub("", user_prompt).strip() or "Say hello briefly."
 
-    # Instant verified replies ONLY when the user explicitly asks for official links/socials (zero hallucination)
-    # All general / technical / feature questions go straight to the real configured LLM!
+    # Instant verified replies for official links, beta code questions, and Auto Clipping IG/YT connect steps
     instant = _quick_knowledge_reply(clean_q, reply_context=reply_context)
-    is_explicit_link_q = any(
+    is_priority_faq = any(
         k in clean_q.lower()
-        for k in ("discord", "instagram", "insta", "github", "all links", "community", "socials", "who made", "creator", "owner")
+        for k in (
+            "discord", "instagram", "insta", "youtube", "github", "all links", "community", "socials",
+            "who made", "creator", "owner", "beta code", "auto clip code", "autoclip code", "access code", "unlock beta",
+        )
     )
-    if instant and is_explicit_link_q and not wants_detail:
-        return mask_profanity(instant[:MAX_CONTENT_LEN]), "verified_faq"
+    if instant and is_priority_faq and (not wants_detail or "beta" in clean_q.lower() or "connect" in clean_q.lower()):
+        return censor_message_text(instant[:MAX_CONTENT_LEN]), "verified_faq"
 
     sys_prompt = (
         "You are Clipify AI, a warm, chill, genuine friend hanging out inside Clipify AI Creator Studio Global Chat. "

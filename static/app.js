@@ -4211,7 +4211,27 @@ function initSocialPublishing() {
     modal.hidden = true;
   }
 
-  function openPublish(jobId, filename, optionalTitle) {
+  function isGenericPublishTitle(t) {
+    const clean = String(t || '').trim().toLowerCase();
+    return !clean || clean === 'media' || clean === 'video' || clean === 'output' || clean === 'short' || clean === 'clip';
+  }
+
+  function extractFilenameFromMediaRef(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return 'short_01.mp4';
+    try {
+      const m = s.match(/[?&]path=([^&#]+)/i);
+      if (m && m[1]) {
+        const decoded = decodeURIComponent(m[1]);
+        const base = decoded.split(/[\\/]/).pop() || '';
+        if (base) return base;
+      }
+    } catch (_) {}
+    const clean = s.split('?')[0].split('#')[0];
+    return clean.split(/[\\/]/).pop() || 'short_01.mp4';
+  }
+
+  function openPublish(jobId, filename, optionalTitle, optionalDescription) {
     if (!modal) return;
     const jId = jobId || state.jobId;
     const rawName = filename || state.outputs?.[state.currentOutputIndex] || state.reviewFile || 'short_01.mp4';
@@ -4219,22 +4239,34 @@ function initSocialPublishing() {
       alert('Please generate or select a Short first.');
       return;
     }
-    const fName = String(rawName).split('?')[0].split('#')[0].split('/').pop() || 'short_01.mp4';
+    const fName = extractFilenameFromMediaRef(rawName);
+    const cleanOptTitle = String(optionalTitle || '').trim();
+    const cleanOptDesc = String(optionalDescription || '').trim();
+    const fallbackTitle = fName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    const initialTitle = !isGenericPublishTitle(cleanOptTitle)
+      ? cleanOptTitle
+      : (!isGenericPublishTitle(fallbackTitle) ? fallbackTitle : 'Viral Short Highlight');
     $('#publishJobId').value = jId;
     $('#publishFilename').value = fName;
-    $('#publishTitle').value = optionalTitle || fName.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
-    $('#publishDescription').value = '#Shorts #ClipifyAI #Viral';
+    $('#publishTitle').value = initialTitle;
+    $('#publishDescription').value = cleanOptDesc || '#Shorts #ClipifyAI #Viral';
     if (statusMsg) { statusMsg.style.display = 'none'; statusMsg.textContent = ''; }
 
     fetchMetadata(jId, fName).then(meta => {
-      if (meta && meta.title) $('#publishTitle').value = meta.title;
+      if (meta && meta.title && !isGenericPublishTitle(meta.title)) {
+        $('#publishTitle').value = meta.title;
+      }
       if (meta && meta.description) {
-        const hashtags = Array.isArray(meta.hashtags) ? meta.hashtags.join(' ') : (Array.isArray(meta.tags) ? meta.tags.map(t => t.startsWith('#') ? t : '#' + t).join(' ') : '#Shorts');
-        $('#publishDescription').value = `${meta.description}\n\n${hashtags}`;
+        const hashtags = Array.isArray(meta.hashtags) ? meta.hashtags.join(' ') : (Array.isArray(meta.tags) ? meta.tags.map(t => t.startsWith('#') ? t : '#' + t).join(' ') : '#Shorts #ClipifyAI');
+        const hasTagsInDesc = /#\w+/.test(String(meta.description));
+        $('#publishDescription').value = hasTagsInDesc ? String(meta.description) : `${meta.description}\n\n${hashtags}`;
       }
     }).catch(() => { });
 
     refreshPublishAccountStatus();
+    if (modal.parentElement !== document.body) {
+      document.body.appendChild(modal);
+    }
     modal.style.display = 'flex';
     modal.hidden = false;
   }
@@ -4289,19 +4321,19 @@ function initSocialPublishing() {
     tab.addEventListener('click', () => {
       pubTabs.forEach(t => {
         t.classList.remove('active');
-        t.style.background = 'transparent';
-        t.style.border = '1px solid transparent';
-        t.style.color = 'var(--muted,#c9b9a4)';
+        t.style.background = '';
+        t.style.border = '';
+        t.style.color = '';
       });
       tab.classList.add('active');
-      tab.style.background = 'rgba(215,187,148,0.22)';
-      tab.style.border = '1px solid rgba(215,187,148,0.4)';
-      tab.style.color = 'var(--text,#f3eadf)';
+      tab.style.background = '';
+      tab.style.border = '';
+      tab.style.color = '';
       const platform = tab.dataset.platform;
       $('#publishPlatform').value = platform;
       const submitBtn = $('#submitPublish span');
       if (submitBtn) {
-        submitBtn.textContent = platform === 'package' ? '📦 Export Package' : `🚀 Publish to ${tab.textContent}`;
+        submitBtn.textContent = platform === 'package' ? 'Export Package' : `Publish to ${tab.textContent.trim()}`;
       }
       refreshPublishAccountStatus();
     });

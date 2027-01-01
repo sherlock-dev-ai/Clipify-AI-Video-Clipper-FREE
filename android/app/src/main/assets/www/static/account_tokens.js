@@ -23,6 +23,7 @@
   const PROMO_STORAGE_KEY = 'clipify_redeemed_promos_v1';
   const PROMO_CODES = {
     'CLIPIFYPR-101100': 3,
+    'CLIPCODE-2027': 10,
   };
   const isApp = !!document.getElementById('navUpdateLink') || !!window.isAndroidApp || !!document.querySelector('link[href^="static/"]');
   const TOKEN_IMG = isApp ? 'static/token.jpg' : 'assets/token.jpg';

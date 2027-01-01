@@ -11,9 +11,57 @@
   const USER_KEY = 'clipify_cf_user_v1';
   const PROFILE_OVERRIDE_KEY = 'clipify_cf_profile_override_v1';
   const PROMO_STORAGE_KEY = 'clipify_redeemed_promos_v1';
-  const PROMO_CODES = { 'CLIPIFYPR-101100': 3 };
+  const PROMO_CODES = {
+    'CLIPIFYPR-101100': 3,
+    'CLIPCODE-2027': 10,
+  };
   const TOKEN_IMG = 'assets/token.jpg';
+  const BOT_ICON_URL = 'assets/icon.png';
   const POLL_MS = 5000;
+
+  // Maintainable word-boundary slur/profanity blocklist (add extra terms here as needed)
+  const SLUR_TERMS = [
+    'nigger', 'nigga', 'faggot', 'fag', 'kike', 'chink', 'spic', 'wetback',
+    'tranny', 'retard', 'retarded', 'cunt',
+    'motherfucker', 'fucking', 'fucked', 'fucker', 'fuck',
+    'bullshit', 'shitty', 'shit',
+    'bitches', 'bitch', 'asshole', 'dumbass', 'bastard',
+    'dick', 'cock', 'pussy', 'slut', 'whore',
+  ];
+  const PROFANITY_RE = new RegExp('\\b(' + SLUR_TERMS.slice().sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi');
+  const BETA_CODE_RE = /(?<![a-zA-Z0-9])(b[\s._-]*e[\s._-]*t[\s._-]*a[\s._-]*c[\s._-]*l[\s._-]*i[\s._-]*p[\s._-]*p[\s._-]*y[\s._-]*2[\s._-]*0[\s._-]*2[\s._-]*7|b[\s._-]*3[\s._-]*t[\s._-]*a[\s._-]*2[\s._-]*0[\s._-]*2[\s._-]*7)(?![a-zA-Z0-9])/gi;
+  const URL_OR_DATA_RE = /(data:[a-zA-Z0-9.+/-]+;base64,[A-Za-z0-9+/=]+|https?:\/\/[^\s<>"')\]}]+)/gi;
+  const BOT_MARKER_RE = /^\s*\[\[CLIPIFY_AI_BOT\]\]\s*/;
+
+  function censorMessageText(s) {
+    const raw = String(s || '');
+    if (!raw) return '';
+    const parts = raw.split(URL_OR_DATA_RE);
+    for (let i = 0; i < parts.length; i += 2) {
+      parts[i] = parts[i]
+        .replace(BETA_CODE_RE, (m) => '#'.repeat(m.length))
+        .replace(PROFANITY_RE, (m) => '#'.repeat(m.length));
+    }
+    return parts.join('');
+  }
+
+  function isBotRecord(row, contentStr) {
+    if (!row || typeof row !== 'object') return false;
+    const uid = String(row.user_id || '').trim().toLowerCase();
+    const plat = String(row.platform || '').trim().toUpperCase();
+    return Boolean(
+      row.is_bot === true
+      || row.is_ai === true
+      || uid === 'clipify_ai_bot'
+      || uid === 'clipify_ai'
+      || plat === 'AI'
+      || BOT_MARKER_RE.test(String(contentStr != null ? contentStr : (row.content || '')))
+    );
+  }
+
+  function stripBotMarker(text) {
+    return String(text || '').replace(BOT_MARKER_RE, '');
+  }
 
   let token = '';
   let user = null; // { id, username, avatar }
@@ -286,6 +334,22 @@
       }
       const rows = await r.json();
       messages = Array.isArray(rows) ? rows.map((row) => {
+        const rawContent = String(row.content || '');
+        const isBot = isBotRecord(row, rawContent);
+        const cleanContent = censorMessageText(stripBotMarker(rawContent));
+        if (isBot) {
+          return {
+            id: row.id,
+            user_id: 'clipify_ai_bot',
+            username: 'Clipify AI',
+            avatar: safeAvatar(row.avatar || row.pfp_url) || BOT_ICON_URL,
+            content: cleanContent,
+            created_at: row.created_at || '',
+            is_early_access: false,
+            badges: ['AI'],
+            is_bot: true,
+          };
+        }
         const isEa = hasEarlyAccessFlag(row);
         const badges = normalizeBadges(row.badges, isEa);
         return {
@@ -293,10 +357,11 @@
           user_id: row.user_id || '',
           username: row.username || 'Creator',
           avatar: row.avatar || row.pfp_url || '',
-          content: row.content || '',
+          content: cleanContent,
           created_at: row.created_at || '',
           is_early_access: isEa,
           badges,
+          is_bot: false,
         };
       }) : [];
       renderMessages();
@@ -315,7 +380,7 @@
     const inp = document.getElementById('cfChatInput');
     const st = document.getElementById('cfChatStatus');
     const btn = document.getElementById('cfChatSendBtn');
-    const content = (inp && inp.value || '').trim();
+    const content = censorMessageText((inp && inp.value || '').trim());
     const cleanToken = String(token || '').trim().replace(/^["']+|["']+$/g, '').replace(/^Bearer\s+/i, '').replace(/[^\x21-\x7E]/g, '').trim();
     if (!cleanToken || !user) {
       openAuthModal();
@@ -462,6 +527,8 @@
       .cf-msg-name { font-size: 12px; font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .cf-badge-early { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid rgba(56,189,248,0.46); background: linear-gradient(135deg, rgba(14,165,233,0.24), rgba(7,89,133,0.18)); color: #e0f2fe; white-space: nowrap; line-height: 1.2; }
       .cf-badge-admin { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid rgba(251,191,36,0.52); background: linear-gradient(135deg, rgba(245,158,11,0.24), rgba(146,64,14,0.2)); color: #fef3c7; white-space: nowrap; line-height: 1.2; }
+      .cf-badge-ai { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; border: 1px solid rgba(167,139,250,0.52); background: linear-gradient(135deg, rgba(139,92,246,0.24), rgba(76,29,149,0.2)); color: #ede9fe; white-space: nowrap; line-height: 1.2; }
+      .cf-msg.is-bot { border-left: 2px solid rgba(167,139,250,0.45); padding-left: 8px; }
       .cf-msg-time { font-size: 10px; color: #71717a; flex-shrink: 0; }
       .cf-msg-text { font-size: 12.5px; line-height: 1.42; color: #e4e4e7; word-break: break-word; }
       .cf-chat-foot { padding: 10px 12px; border-top: 1px solid #1f1f1f; background: #0d0d10; display: flex; flex-direction: column; gap: 7px; }
@@ -723,33 +790,40 @@
       return;
     }
     feed.innerHTML = messages.map((m) => {
-      const av = safeAvatar(m.avatar)
-        ? `<img class="cf-msg-av" src="${esc(safeAvatar(m.avatar))}" alt="">`
-        : `<span class="cf-msg-av">${esc((m.username || 'C').slice(0, 1).toUpperCase())}</span>`;
-      const isEa = hasEarlyAccessFlag(m);
-      const badgeList = normalizeBadges(m.badges, isEa);
-      const uidLow = String(m.user_id || '').trim().toLowerCase();
-      if (uidLow === '686526504875982888' || uidLow === 'discord_686526504875982888' || String(m.username || '').trim().toLowerCase() === 'gauthamnairindia@gmail.com') {
-        if (!badgeList.some((b) => b.toLowerCase() === 'admin')) badgeList.unshift('Admin');
+      const isBot = isBotRecord(m, m.content);
+      const dispName = isBot ? 'Clipify AI' : (m.username || 'Creator');
+      const avSrc = isBot ? (safeAvatar(m.avatar) || BOT_ICON_URL) : safeAvatar(m.avatar);
+      const av = avSrc
+        ? `<img class="cf-msg-av" src="${esc(avSrc)}" alt="${esc(dispName)}"${isBot ? ` onerror="this.onerror=null;this.src='${BOT_ICON_URL}'"` : ''}>`
+        : `<span class="cf-msg-av">${esc(dispName.slice(0, 1).toUpperCase())}</span>`;
+      const isEa = !isBot && hasEarlyAccessFlag(m);
+      const badgeList = isBot ? ['AI'] : normalizeBadges(m.badges, isEa);
+      if (!isBot) {
+        const uidLow = String(m.user_id || '').trim().toLowerCase();
+        if (uidLow === '686526504875982888' || uidLow === 'discord_686526504875982888' || String(m.username || '').trim().toLowerCase() === 'gauthamnairindia@gmail.com') {
+          if (!badgeList.some((b) => b.toLowerCase() === 'admin')) badgeList.unshift('Admin');
+        }
       }
       const badgesHtml = badgeList.map((b) => {
         const low = b.toLowerCase();
+        if (low === 'ai') return `<span class="cf-badge-ai">✦ AI</span>`;
         if (low === 'admin') return `<span class="cf-badge-admin">👑 Admin</span>`;
         if (low === 'early access') return `<span class="cf-badge-early">⚡ Early Access</span>`;
         return `<span class="cf-badge-early">${esc(b)}</span>`;
       }).join('');
+      const displayContent = censorMessageText(stripBotMarker(m.content || ''));
       return `
-        <div class="cf-msg">
+        <div class="cf-msg${isBot ? ' is-bot' : ''}">
           ${av}
           <div class="cf-msg-body">
             <div class="cf-msg-meta">
               <span class="cf-msg-meta-left">
-                <span class="cf-msg-name">${esc(m.username || 'Creator')}</span>
+                <span class="cf-msg-name">${esc(dispName)}</span>
                 ${badgesHtml}
               </span>
               <span class="cf-msg-time">${esc(fmtTime(m.created_at))}</span>
             </div>
-            <div class="cf-msg-text">${esc(m.content || '')}</div>
+            <div class="cf-msg-text">${esc(displayContent)}</div>
           </div>
         </div>
       `;

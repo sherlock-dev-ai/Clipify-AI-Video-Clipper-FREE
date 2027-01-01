@@ -11887,11 +11887,18 @@ def api_cloud_messages_relay():
     if not clean_jwt:
         return jsonify({"ok": False, "status": 401, "error": "Missing sign-in token."}), 401
     payload = request.get_json(silent=True) or {}
-    content = str(payload.get("content") or "").strip()[:500]
+    content = str(payload.get("content") or "").strip()[:4000]
     if not content:
         return jsonify({"ok": False, "status": 400, "error": "Message cannot be empty."}), 400
 
-    body_bytes = json.dumps({"content": content}).encode("utf-8")
+    out_body: dict[str, Any] = {"content": content}
+    if payload.get("is_bot") is True:
+        out_body["is_bot"] = True
+        out_body["platform"] = "AI"
+    elif payload.get("platform"):
+        out_body["platform"] = str(payload.get("platform"))[:24]
+
+    body_bytes = json.dumps(out_body).encode("utf-8")
     req = urllib.request.Request(
         target,
         data=body_bytes,

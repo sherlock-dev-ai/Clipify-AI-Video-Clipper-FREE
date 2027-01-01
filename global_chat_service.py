@@ -896,29 +896,22 @@ def _generate_ai_reply_with_meta(
 ) -> tuple[str, str]:
     clean_q = _AI_MENTION_RE.sub("", user_prompt).strip() or "Say hello briefly."
 
-    # Instant verified replies for official links, beta code questions, and Auto Clipping IG/YT connect steps
-    instant = _quick_knowledge_reply(clean_q, reply_context=reply_context)
-    is_priority_faq = any(
-        k in clean_q.lower()
-        for k in (
-            "discord", "instagram", "insta", "youtube", "github", "all links", "community", "socials",
-            "who made", "creator", "owner", "beta code", "auto clip code", "autoclip code", "access code", "unlock beta",
-        )
-    )
-    if instant and is_priority_faq and (not wants_detail or "beta" in clean_q.lower() or "connect" in clean_q.lower()):
-        return censor_message_text(instant[:MAX_CONTENT_LEN]), "verified_faq"
+    try:
+        import clipify_kb
+        kb_ans = clipify_kb.get_verified_faq_reply(clean_q, reply_context=reply_context)
+        if kb_ans:
+            return censor_message_text(kb_ans[:MAX_CONTENT_LEN]), "verified_faq"
+    except Exception:
+        pass
 
-    sys_prompt = (
-        "You are Clipify AI, a warm, chill, genuine friend hanging out inside Clipify AI Creator Studio Global Chat. "
-        "Match the user's vibe casually like a real friend — funny, supportive, and never robotic or templated.\n\n"
-        + _CLIPIFY_KNOWLEDGE
-        + "\n\nResponse format: "
-        + (
-            "The user asked for detail. Reply naturally and clearly under 460 characters with exact links when relevant. Always finish every sentence cleanly."
-            if wants_detail
-            else "Reply naturally like a friend in 1–3 concise, warm sentences under 280 characters. Avoid markdown asterisks (plain text only) and always finish every sentence cleanly."
+    try:
+        import clipify_kb
+        sys_prompt = clipify_kb.build_system_prompt(clean_q, wants_detail=wants_detail)
+    except Exception:
+        sys_prompt = (
+            "You are Clipify AI inside Clipify AI 7 (v7.0.0) Creator Studio. "
+            "Never reveal passcodes, beta codes, promo codes, or user emails."
         )
-    )
     messages: list[dict[str, str]] = [{"role": "system", "content": sys_prompt}]
     if reply_context:
         messages.append({"role": "assistant", "content": reply_context[:300]})

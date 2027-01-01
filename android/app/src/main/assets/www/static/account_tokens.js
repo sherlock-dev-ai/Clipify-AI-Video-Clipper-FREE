@@ -81,17 +81,111 @@
     } catch (_) {}
   }
 
+  function getDeviceIdSafe() {
+    try {
+      if (typeof window.ClipifyGetDeviceId === 'function') return window.ClipifyGetDeviceId();
+      const KEY = 'clipify_device_id_v1';
+      let id = localStorage.getItem(KEY);
+      if (id && id.length >= 8) return id;
+      id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(KEY, id);
+      return id;
+    } catch (_) {
+      return 'dev_unknown';
+    }
+  }
+
+  function formatPromoRewardText(d) {
+    if (d && d.reward_summary) return `Redeemed! ${String(d.reward_summary)}`;
+    if (d && d.message) return String(d.message);
+    const parts = [];
+    const tok = Number((d && (d.reward_amount ?? d.tokens_added ?? d.token_amount ?? d.amount)) || 0);
+    if (tok > 0) parts.push(`+${fmtTokens(tok)} token${tok === 1 ? '' : 's'}`);
+    const role = String((d && (d.reward_role || d.badge_role || d.role_granted || d.role)) || '').trim();
+    if (role) {
+      const lbl = ({ vip: 'VIP', early_access: 'Early Access', bug_hunter: 'Bug Hunter', admin: 'Admin' }[role.toLowerCase()] || role);
+      const days = Number(d && d.reward_days);
+      const dur = days > 0 ? ` (${days}d)` : (d && d.vip_duration ? ` (${d.vip_duration})` : '');
+      parts.push(`${lbl}${dur}`);
+    }
+    return parts.length ? `Redeemed! Granted ${parts.join(' + ')}.` : 'Promo code redeemed!';
+  }
+
   async function redeemPromoCode(rawCode) {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code) return { ok: false, error: 'Please enter a promo code.' };
     if (!getJwt()) {
       return { ok: false, needsAuth: true, error: 'Sign in first to redeem a promo code.' };
     }
+    const userKey = getPromoUserKey();
+    const deviceId = getDeviceIdSafe();
+
+    // 1. Primary path: authoritative Cloudflare Worker endpoint POST /api/promo/redeem
+    let shouldTryLegacyFallback = false;
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+      const r = await fetch(`${API_BASE}/api/promo/redeem`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${getJwt()}`,
+        },
+        body: JSON.stringify({ code, device_id: deviceId }),
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (timer) clearTimeout(timer);
+
+      if (r.status === 404) {
+        shouldTryLegacyFallback = true;
+      } else {
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) {
+          return { ok: false, status: 401, needsAuth: true, error: 'Please sign in again to redeem a promo code.' };
+        }
+        if (!r.ok || d.ok === false) {
+          // NEVER fall back to legacy codes on 400 / 401 / 403 / 409 / 410!
+          return {
+            ok: false,
+            status: r.status,
+            alreadyRedeemed: r.status === 409 || /already/i.test(String(d.error || '')),
+            error: d.error || (r.status === 409 ? 'Promo code already redeemed.' : (r.status === 410 ? 'Promo code has expired or reached max uses.' : (r.status === 403 ? 'Promo code is paused or not eligible.' : 'Invalid promo code.'))),
+          };
+        }
+        if (d.tokens !== undefined) updateTokenBalanceLocal(d.tokens);
+        else await fetchTokenBalance();
+        // Immediately refresh roles/VIP badge & native app icon gating
+        try {
+          if (typeof window.ClipifySyncUserRoles === 'function') await window.ClipifySyncUserRoles();
+          if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh();
+        } catch (_) {}
+        markPromoRedeemed(userKey, code);
+        return {
+          ok: true,
+          code: d.code || code,
+          reward_type: d.reward_type,
+          amount: Number(d.reward_amount ?? d.tokens_added ?? d.token_amount ?? d.amount ?? 0),
+          tokens: Number(d.tokens ?? (activeSession ? activeSession.tokens : 0)),
+          roles: d.roles || [],
+          badges: d.badges || [],
+          reward_summary: d.reward_summary || '',
+          reward: d,
+          message: formatPromoRewardText(d),
+        };
+      }
+    } catch (_) {
+      shouldTryLegacyFallback = true;
+    }
+
+    if (!shouldTryLegacyFallback) {
+      return { ok: false, error: 'Could not redeem promo code.' };
+    }
+
+    // 2. Fallback strictly on network error or 404 (never on 400/401/403/409/410)
     const bonus = PROMO_CODES[code];
     if (!bonus) {
       return { ok: false, invalid: true, error: 'Invalid promo code.' };
     }
-    const userKey = getPromoUserKey();
     const already = getRedeemedPromos(userKey);
     if (already.includes(code)) {
       return { ok: false, alreadyRedeemed: true, error: 'Promo code already redeemed.' };
@@ -451,17 +545,51 @@
     style.textContent = `
       .cat-backdrop { position: fixed; inset: 0; z-index: 2147483645 !important; display: none; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; background: rgba(0,0,0,0.86); backdrop-filter: blur(10px); }
       .cat-backdrop.open { display: flex; }
-      .cat-box { width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto; background: #0a0a0a; border: 1px solid #262626; border-radius: 18px; padding: 24px; color: #fafafa; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 28px 80px rgba(0,0,0,0.88); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; }
-      .cat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .cat-box { width: 100%; max-width: 520px; max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #0a0a0a; border: 1px solid #262626; border-radius: 18px; padding: 22px; color: #fafafa; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 28px 80px rgba(0,0,0,0.88); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; }
+      .cat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
       .cat-close { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #141414; border: 1px solid #262626; color: #fafafa; cursor: pointer; font-size: 0.9rem; }
       .cat-close:hover { border-color: #ffffff; }
-      .cat-card { background: #111113; border: 1px solid #262626; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+      .cat-card { background: #111113; border: 1px solid #262626; border-radius: 14px; padding: 14px 15px; display: flex; flex-direction: column; gap: 9px; flex-shrink: 0; box-sizing: border-box; }
+      @media (max-width: 480px) { .cat-backdrop { padding: 12px; } .cat-box { padding: 16px; gap: 10px; } .cat-card { padding: 12px; gap: 8px; } }
       .cat-btn { height: 40px; padding: 0 15px; border-radius: 10px; border: 1px solid #2e2e32; background: #18181b; color: #fafafa; font-weight: 700; font-size: 0.84rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; transition: border-color .15s ease, opacity .15s ease; }
       .cat-btn:hover:not(:disabled) { border-color: #ffffff; }
       .cat-btn:disabled { opacity: 0.5; cursor: not-allowed; }
       .cat-btn-primary { background: #ffffff; color: #000000; border-color: #ffffff; }
       .cat-stat-pill { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.06); border: 1px solid #27272a; color: #d4d4d8; }
       .cat-pill-early { display: inline-flex; align-items: center; gap: 4px; border-color: rgba(56,189,248,0.48); background: linear-gradient(135deg, rgba(14,165,233,0.24), rgba(7,89,133,0.18)); color: #e0f2fe; box-shadow: inset 0 1px 0 rgba(224,242,254,0.22), 0 0 10px rgba(14,165,233,0.16); }
+      .cat-conn-card { padding: 0; gap: 0; flex-shrink: 0; }
+      .cat-conn-header { width: 100%; min-height: 48px; padding: 10px 14px; background: transparent; border: none; color: #fafafa; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; text-align: left; box-sizing: border-box; }
+      .cat-conn-header:hover { background: rgba(255,255,255,0.03); }
+      .cat-conn-left { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+      .cat-conn-title { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #fafafa; }
+      .cat-conn-sub { font-size: 0.71rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cat-conn-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .cat-conn-icons { display: flex; align-items: center; gap: 6px; }
+      .cat-conn-ico { position: relative; width: 24px; height: 24px; border-radius: 7px; border: 1px solid #27272a; background: #18181b; display: inline-flex; align-items: center; justify-content: center; color: #e4e4e7; }
+      .cat-conn-dot { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: #52525b; border: 1.5px solid #111113; }
+      .cat-conn-dot.is-on { background: #4ade80; }
+      .cat-conn-chev { width: 16px; height: 16px; color: #a1a1aa; transition: transform 0.2s ease; flex-shrink: 0; }
+      .cat-conn-header[aria-expanded="true"] .cat-conn-chev { transform: rotate(180deg); color: #fafafa; }
+      .cat-conn-body { border-top: 1px solid #262626; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
+      .cat-conn-body[hidden] { display: none !important; }
+      .cat-conn-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+      .cat-conn-tab { height: 34px; padding: 0 6px; border-radius: 8px; border: 1px solid #27272a; background: #09090b; color: #a1a1aa; font-size: 0.74rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cat-conn-tab.is-active { background: #fafafa; color: #09090b; border-color: #fafafa; }
+      .cat-conn-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .cat-conn-field label { font-size: 0.67rem; font-weight: 700; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.04em; }
+      .cat-conn-inp-wrap { display: flex; gap: 6px; align-items: center; min-width: 0; width: 100%; }
+      .cat-conn-inp-wrap input { flex: 1 1 0%; min-width: 0; width: 0; height: 36px; padding: 0 10px; border-radius: 8px; background: #09090b; border: 1px solid #27272a; color: #fafafa; font-size: 0.8rem; outline: none; box-sizing: border-box; }
+      .cat-conn-inp-wrap input:focus { border-color: #fafafa; }
+      .cat-conn-eye { flex: 0 0 auto; height: 36px; padding: 0 9px; border-radius: 8px; border: 1px solid #27272a; background: #18181b; color: #d4d4d8; font-size: 0.71rem; font-weight: 700; cursor: pointer; }
+      .cat-conn-hint { font-size: 0.71rem; color: #a1a1aa; line-height: 1.38; padding: 7px 9px; border-radius: 8px; background: #09090b; border: 1px solid #232329; }
+      .cat-conn-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .cat-conn-btn { height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #fafafa; font-size: 0.73rem; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; box-sizing: border-box; }
+      .cat-conn-btn.is-primary { background: #fafafa; color: #09090b; border-color: #fafafa; }
+      .cat-conn-btn.is-danger { border-color: #7f1d1d; background: #1f0a0a; color: #fca5a5; }
+      .cat-conn-status { font-size: 0.72rem; color: #a1a1aa; min-height: 15px; line-height: 1.35; word-break: break-word; }
+      .cat-conn-pill { font-size: 0.66rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; border: 1px solid #27272a; background: #18181b; color: #a1a1aa; }
+      .cat-conn-pill.is-on { border-color: rgba(74,222,128,0.45); color: #4ade80; background: rgba(20,83,45,0.22); }
+      .cat-conn-confirm { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 8px; border: 1px solid #7f1d1d; background: #190909; font-size: 0.68rem; color: #fca5a5; font-weight: 700; }
     `;
     document.head.appendChild(style);
   }
@@ -511,14 +639,38 @@
         </div>
         <div class="cat-card">
           <div style="font-size:0.72rem;color:#a1a1aa;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;">Promo Code</div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="catPromoInput" placeholder="Enter promo code…" autocomplete="off" spellcheck="false" style="flex:1;height:40px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:0 12px;color:#fafafa;font-size:0.86rem;letter-spacing:0.04em;outline:none;">
-            <button type="button" class="cat-btn cat-btn-primary" id="catRedeemBtn" style="white-space:nowrap;">Redeem</button>
+          <div style="display:flex;gap:8px;align-items:center;min-width:0;width:100%;">
+            <input type="text" id="catPromoInput" placeholder="Enter promo code…" autocomplete="off" spellcheck="false" style="flex:1 1 0%;min-width:0;width:0;height:40px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:0 12px;color:#fafafa;font-size:0.86rem;letter-spacing:0.04em;outline:none;box-sizing:border-box;">
+            <button type="button" class="cat-btn cat-btn-primary" id="catRedeemBtn" style="flex:0 0 auto;white-space:nowrap;">Redeem</button>
           </div>
           <div id="catPromoStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
         </div>
-        <div id="catRefreshMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:14px;"></div>
-        <div id="catFooterRow" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px;border-top:1px solid #262626;">
+        <div class="cat-card cat-conn-card" id="catConnectedCard">
+          <button type="button" class="cat-conn-header" id="catConnToggle" aria-expanded="false" aria-controls="catConnBody">
+            <div class="cat-conn-left">
+              <span class="cat-conn-title">Connected Accounts</span>
+              <span class="cat-conn-sub" id="catConnSummary">YouTube · TikTok · Instagram · 0/3 connected</span>
+            </div>
+            <div class="cat-conn-right">
+              <div class="cat-conn-icons" aria-hidden="true">
+                <span class="cat-conn-ico" title="YouTube"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg><span class="cat-conn-dot" id="catDotYoutube"></span></span>
+                <span class="cat-conn-ico" title="TikTok"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.27 6.27 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.81a8.26 8.26 0 0 0 4.76 1.5V6.87a4.83 4.83 0 0 1-1-.18z"/></svg><span class="cat-conn-dot" id="catDotTiktok"></span></span>
+                <span class="cat-conn-ico" title="Instagram"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><span class="cat-conn-dot" id="catDotInstagram"></span></span>
+              </div>
+              <svg class="cat-conn-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+          </button>
+          <div class="cat-conn-body" id="catConnBody" hidden>
+            <div class="cat-conn-tabs" role="tablist" aria-label="Social platforms">
+              <button type="button" role="tab" class="cat-conn-tab is-active" data-conn-plat="youtube" aria-selected="true">YouTube</button>
+              <button type="button" role="tab" class="cat-conn-tab" data-conn-plat="tiktok" aria-selected="false">TikTok</button>
+              <button type="button" role="tab" class="cat-conn-tab" data-conn-plat="instagram" aria-selected="false">Instagram</button>
+            </div>
+            <div id="catConnPanel"></div>
+          </div>
+        </div>
+        <div id="catRefreshMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:14px;flex-shrink:0;"></div>
+        <div id="catFooterRow" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px;border-top:1px solid #262626;flex-shrink:0;">
           <button type="button" class="cat-btn" id="catLogoutBtn" style="margin-left:auto;">Sign Out</button>
         </div>
       </div>
@@ -620,6 +772,252 @@
         handlePromoSubmit();
       }
     });
+
+    // ---- Compact Connected Accounts (YouTube, TikTok, Instagram) ----
+    const SOCIAL_STORE_KEY = 'clipify_social_creds_v1';
+    const SOCIAL_PLATFORMS = {
+      youtube: {
+        label: 'YouTube',
+        tokenUrl: 'https://console.cloud.google.com/apis/credentials',
+        hint: '1) Open Google Cloud Console and enable YouTube Data API v3. 2) Create an OAuth 2.0 Client ID & Secret (or paste OAuth Playground Access/Refresh tokens).',
+        fields: [
+          { key: 'client_id', label: 'Client ID', placeholder: 'xxxx.apps.googleusercontent.com', secret: false },
+          { key: 'client_secret', label: 'Client Secret', placeholder: 'GOCSPX-…', secret: true },
+          { key: 'access_token', label: 'Access Token (optional)', placeholder: 'ya29.…', secret: true },
+          { key: 'refresh_token', label: 'Refresh Token (optional)', placeholder: '1//0g…', secret: true },
+        ],
+      },
+      tiktok: {
+        label: 'TikTok',
+        tokenUrl: 'https://developers.tiktok.com/',
+        hint: '1) Create an app in TikTok for Developers with Login Kit & Content Posting API. 2) Copy your Client Key, Secret, Open ID, and Access Token.',
+        fields: [
+          { key: 'client_key', label: 'Client Key', placeholder: 'aw…', secret: false },
+          { key: 'client_secret', label: 'Client Secret', placeholder: 'Client Secret', secret: true },
+          { key: 'open_id', label: 'Open ID (optional)', placeholder: '-000…', secret: false },
+          { key: 'access_token', label: 'Access Token', placeholder: 'act.…', secret: true },
+        ],
+      },
+      instagram: {
+        label: 'Instagram',
+        tokenUrl: 'https://developers.facebook.com/apps/',
+        hint: '1) Create a Meta App and add Instagram Graph API. 2) Generate a long-lived Access Token and copy your Instagram Business User ID.',
+        fields: [
+          { key: 'instagram_account_id', label: 'Instagram User ID', placeholder: '178414…', secret: false },
+          { key: 'access_token', label: 'Access Token (long-lived)', placeholder: 'EAAG…', secret: true },
+          { key: 'app_id', label: 'Meta App ID (optional)', placeholder: 'App ID', secret: false },
+          { key: 'app_secret', label: 'Meta App Secret (optional)', placeholder: 'App Secret', secret: true },
+        ],
+      },
+    };
+    let activeSocialTab = 'youtube';
+
+    function loadSocialCreds() {
+      try {
+        const d = JSON.parse(localStorage.getItem(SOCIAL_STORE_KEY) || '{}');
+        return (d && typeof d === 'object') ? d : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveSocialCreds(all) {
+      try { localStorage.setItem(SOCIAL_STORE_KEY, JSON.stringify(all || {})); } catch (_) {}
+    }
+
+    function isPlatformConfigured(platKey, all) {
+      const rec = (all || loadSocialCreds())[platKey] || {};
+      if (rec.connected === true) return true;
+      if (platKey === 'youtube') return !!(rec.access_token || rec.refresh_token || (rec.client_id && rec.client_secret));
+      if (platKey === 'tiktok') return !!(rec.access_token || (rec.client_key && rec.client_secret));
+      return !!(rec.access_token && rec.instagram_account_id);
+    }
+
+    function updateConnectedDots() {
+      const all = loadSocialCreds();
+      const ytOn = isPlatformConfigured('youtube', all);
+      const ttOn = isPlatformConfigured('tiktok', all);
+      const igOn = isPlatformConfigured('instagram', all);
+      const cnt = (ytOn ? 1 : 0) + (ttOn ? 1 : 0) + (igOn ? 1 : 0);
+      $('catDotYoutube')?.classList.toggle('is-on', ytOn);
+      $('catDotTiktok')?.classList.toggle('is-on', ttOn);
+      $('catDotInstagram')?.classList.toggle('is-on', igOn);
+      const sum = $('catConnSummary');
+      if (sum) sum.textContent = `YouTube · TikTok · Instagram · ${cnt}/3 connected`;
+    }
+
+    function renderSocialPanel(platKey) {
+      activeSocialTab = platKey;
+      const cfg = SOCIAL_PLATFORMS[platKey] || SOCIAL_PLATFORMS.youtube;
+      const all = loadSocialCreds();
+      const rec = all[platKey] || {};
+      const connected = isPlatformConfigured(platKey, all);
+      wrap.querySelectorAll('[data-conn-plat]').forEach((t) => {
+        const on = t.getAttribute('data-conn-plat') === platKey;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      const panel = $('catConnPanel');
+      if (!panel) return;
+      panel.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <span style="font-size:0.78rem;font-weight:800;color:#fafafa;">${esc(cfg.label)} Credentials</span>
+          <span class="cat-conn-pill ${connected ? 'is-on' : ''}" id="catConnStatePill">${connected ? 'Connected' : 'Not connected'}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${cfg.fields.map((f) => `
+            <div class="cat-conn-field">
+              <label for="catSoc_${platKey}_${f.key}">${esc(f.label)}</label>
+              <div class="cat-conn-inp-wrap">
+                <input type="${f.secret ? 'password' : 'text'}" id="catSoc_${platKey}_${f.key}" data-soc-key="${esc(f.key)}" value="${esc(rec[f.key] || '')}" placeholder="${esc(f.placeholder)}" autocomplete="off" spellcheck="false">
+                ${f.secret ? `<button type="button" class="cat-conn-eye" data-soc-eye="catSoc_${platKey}_${f.key}">Show</button>` : ''}
+              </div>
+            </div>
+          `).join('')}
+          <div class="cat-conn-hint">${esc(cfg.hint)}</div>
+          <div class="cat-conn-actions" id="catConnActions">
+            <a href="${esc(cfg.tokenUrl)}" target="_blank" rel="noopener noreferrer" class="cat-conn-btn">Get Token ↗</a>
+            <button type="button" class="cat-conn-btn is-primary" id="catSocSaveBtn">Save / Connect</button>
+            <button type="button" class="cat-conn-btn" id="catSocTestBtn">Test</button>
+            ${connected ? '<button type="button" class="cat-conn-btn is-danger" id="catSocDiscBtn">Disconnect</button>' : ''}
+          </div>
+          <div class="cat-conn-status" id="catSocStatus"></div>
+        </div>
+      `;
+
+      const statusEl = $('catSocStatus');
+      const setSt = (txt, tone) => {
+        if (!statusEl) return;
+        statusEl.style.color = tone === 'ok' ? '#4ade80' : (tone === 'err' ? '#fca5a5' : (tone === 'warn' ? '#fcd34d' : '#a1a1aa'));
+        statusEl.textContent = txt || '';
+      };
+
+      panel.querySelectorAll('[data-soc-eye]').forEach((eyeBtn) => {
+        eyeBtn.addEventListener('click', () => {
+          const inp = document.getElementById(eyeBtn.getAttribute('data-soc-eye'));
+          if (!inp) return;
+          const isPw = inp.type === 'password';
+          inp.type = isPw ? 'text' : 'password';
+          eyeBtn.textContent = isPw ? 'Hide' : 'Show';
+        });
+      });
+
+      const collect = () => {
+        const out = {};
+        cfg.fields.forEach((f) => {
+          const inp = document.getElementById(`catSoc_${platKey}_${f.key}`);
+          out[f.key] = (inp?.value || '').trim();
+        });
+        return out;
+      };
+
+      $('catSocSaveBtn')?.addEventListener('click', async () => {
+        const body = collect();
+        const hasAny = Object.values(body).some(Boolean);
+        if (!hasAny) { setSt(`Enter your ${cfg.label} credentials or click Get Token ↗ first.`, 'err'); return; }
+        const btn = $('catSocSaveBtn');
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        let backendConnected = false;
+        let savedRemotely = false;
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          try {
+            const r = await fetch(`/api/publish/oauth/${encodeURIComponent(platKey)}/credentials`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d.ok) {
+              savedRemotely = true;
+              backendConnected = !!(d.account && d.account.connected);
+            }
+          } catch (_) {}
+        }
+        const nextAll = loadSocialCreds();
+        nextAll[platKey] = Object.assign({}, body, { connected: backendConnected || isPlatformConfigured(platKey, { [platKey]: body }), updated_at: Date.now() });
+        saveSocialCreds(nextAll);
+        updateConnectedDots();
+        btn.disabled = false;
+        btn.textContent = 'Save / Connect';
+        renderSocialPanel(platKey);
+        const st2 = $('catSocStatus');
+        if (st2) {
+          st2.style.color = '#4ade80';
+          st2.textContent = savedRemotely
+            ? (backendConnected ? `Connected ${cfg.label} account.` : `Saved ${cfg.label} credentials locally & in backend.`)
+            : `Saved ${cfg.label} credentials locally on this device.`;
+        }
+      });
+
+      $('catSocTestBtn')?.addEventListener('click', async () => {
+        const btn = $('catSocTestBtn');
+        btn.disabled = true;
+        btn.textContent = 'Testing…';
+        const body = collect();
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          try {
+            const r = await fetch(`/api/publish/oauth/${encodeURIComponent(platKey)}/verify`, { method: 'POST' });
+            const d = await r.json().catch(() => ({}));
+            btn.disabled = false;
+            btn.textContent = 'Test';
+            if (r.ok && d.ok) {
+              setSt(`Verified: ${d.account_name || cfg.label}`, 'ok');
+              return;
+            }
+            if (r.status !== 404) {
+              setSt(d.error || `Could not verify ${cfg.label} token yet.`, 'warn');
+              return;
+            }
+          } catch (_) {}
+        }
+        btn.disabled = false;
+        btn.textContent = 'Test';
+        const validLocal = isPlatformConfigured(platKey, { [platKey]: body });
+        setSt(validLocal
+          ? `Saved locally — required ${cfg.label} fields are present.`
+          : `Missing required ${cfg.label} token/ID fields.`, validLocal ? 'ok' : 'err');
+      });
+
+      $('catSocDiscBtn')?.addEventListener('click', () => {
+        const actWrap = $('catConnActions');
+        if (!actWrap) return;
+        const prev = actWrap.innerHTML;
+        actWrap.innerHTML = `<span class="cat-conn-confirm"><span>Disconnect ${esc(cfg.label)}?</span><button type="button" class="cat-conn-btn is-danger" id="catSocDiscYes" style="height:26px;">Confirm</button><button type="button" class="cat-conn-btn" id="catSocDiscNo" style="height:26px;">Cancel</button></span>`;
+        $('catSocDiscNo')?.addEventListener('click', () => { actWrap.innerHTML = prev; renderSocialPanel(platKey); });
+        $('catSocDiscYes')?.addEventListener('click', async () => {
+          if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+            try { await fetch(`/api/publish/oauth/${encodeURIComponent(platKey)}/disconnect`, { method: 'POST' }); } catch (_) {}
+          }
+          const nextAll = loadSocialCreds();
+          delete nextAll[platKey];
+          saveSocialCreds(nextAll);
+          updateConnectedDots();
+          renderSocialPanel(platKey);
+          const st2 = $('catSocStatus');
+          if (st2) { st2.style.color = '#a1a1aa'; st2.textContent = `Disconnected ${cfg.label}.`; }
+        });
+      });
+    }
+
+    $('catConnToggle')?.addEventListener('click', () => {
+      const btn = $('catConnToggle');
+      const body = $('catConnBody');
+      if (!btn || !body) return;
+      const expand = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', expand ? 'true' : 'false');
+      body.hidden = !expand;
+      if (expand) {
+        renderSocialPanel(activeSocialTab);
+        setTimeout(() => {
+          try { document.getElementById('catConnectedCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+        }, 40);
+      }
+    });
+    wrap.querySelectorAll('[data-conn-plat]').forEach((t) => {
+      t.addEventListener('click', () => renderSocialPanel(t.getAttribute('data-conn-plat')));
+    });
+    updateConnectedDots();
     $('catRefreshBtn').addEventListener('click', async () => {
       const msg = $('catRefreshMsg');
       if (msg) { msg.style.color = '#a1a1aa'; msg.textContent = 'Syncing balance…'; }

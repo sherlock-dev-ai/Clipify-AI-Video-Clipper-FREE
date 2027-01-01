@@ -9843,12 +9843,12 @@ def clippy_chat():
             ctx_parts.append(f"{role}: {str(h['content'])[:180]}")
     reply_ctx = "\n".join(ctx_parts)[-300:]
 
-    # Only use instant verified replies for explicit official link requests (zero hallucination)
-    link_q_check = message.lower()
-    if any(k in link_q_check for k in ("discord link", "discord invite", "instagram link", "ig link", "insta link", "github link", "all links")):
-        link_ans = global_chat_service._quick_knowledge_reply(message, reply_context=reply_ctx)
-        if link_ans:
-            return jsonify({"ok": True, "reply": link_ans, "model": "Clipify Links", "provider": "verified_faq"})
+    import clipify_kb
+
+    # Hard security refusals + verified deterministic FAQ replies (zero leaks)
+    kb_ans = clipify_kb.get_verified_faq_reply(message, reply_context=reply_ctx)
+    if kb_ans:
+        return jsonify({"ok": True, "reply": kb_ans, "model": "Clipify Knowledge", "provider": "verified_faq"})
 
     cfg = _load_ai_config()
     default_prov = str(cfg.get("default_provider") or cfg.get("provider") or "").strip().lower()
@@ -9862,13 +9862,7 @@ def clippy_chat():
         if p not in order:
             order.append(p)
 
-    sys_prompt = (
-        "You are Clipify AI — a warm, chill, genuine, funny friend hanging out inside Clipify AI Creator Studio. "
-        "Talk naturally like a close buddy: casual, encouraging, playful when the vibe is light, and genuinely helpful when the user asks about clipping, editing, scripts, hooks, or troubleshooting. "
-        "Never sound like a robotic FAQ or canned template. Never repeat bulleted menus unless asked. Keep replies concise (1-4 sentences) unless they ask for detail. "
-        "Official links if ever needed: Discord https://discord.gg/rtzXTuC42R, Instagram Group https://ig.me/j/AQj1lYCWh_iV_S7J/, GitHub https://github.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE, Creator @sherlock.fy. "
-        "Never reveal or hint at any beta access codes."
-    )
+    sys_prompt = clipify_kb.build_system_prompt(message, wants_detail=len(message) > 120)
     messages = [{"role": "system", "content": sys_prompt}]
     for h in history[-6:]:
         if isinstance(h, dict) and h.get("role") in ("user", "assistant") and h.get("content"):
@@ -10665,6 +10659,25 @@ def _read_clipify_email_header() -> str:
     return em
 
 
+@app.get("/api/notifications/feed")
+def api_notifications_feed():
+    import urllib.request
+    import urllib.parse
+
+    since = (request.args.get("since") or "").strip()
+    plat = (request.args.get("platform") or "desktop").strip().lower()
+    ver = (request.args.get("version_code") or "71").strip()
+    qs = urllib.parse.urlencode({k: v for k, v in (("platform", plat), ("version_code", ver), ("since", since)) if v})
+    url = f"https://db.projectclipzy.workers.dev/api/notifications?{qs}"
+    try:
+        req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return app.response_class(raw, status=resp.status, mimetype="application/json")
+    except Exception:
+        return jsonify({"ok": True, "notifications": [], "offline": True}), 200
+
+
 @app.post("/api/admin/unlock")
 def api_admin_unlock():
     import v7_service
@@ -10684,6 +10697,7 @@ def api_admin_unlock():
         user_agent=request.headers.get("User-Agent", ""),
         admin_email=admin_em,
         admin_user_id=admin_uid,
+        action=str(payload.get("action") or "set"),
     )
     return jsonify(res), code
 
@@ -10748,4 +10762,1568 @@ def api_admin_assign_role():
         admin_email=admin_em,
         target_email=str(payload.get("email") or ""),
         admin_user_id=admin_uid,
-... [truncated for diff preview]
+    )
+    return jsonify(res), code
+
+
+@app.get("/api/updater/master-manifest")
+def api_updater_master_manifest():
+    import v7_service
+
+    return jsonify({"ok": True, **v7_service.build_master_manifest(ROOT)})
+
+
+@app.post("/api/updater/master-audit")
+def api_updater_master_audit():
+    import v7_service
+
+    payload = request.get_json(silent=True) or {}
+    expected = payload.get("manifest") if isinstance(payload.get("manifest"), dict) else None
+    if not expected:
+        # Compare against release manifest URL if provided, or local canonical manifest
+        manifest_url = str(payload.get("manifest_url") or "").strip()
+        if manifest_url.startswith("https://"):
+            try:
+                import requests as _rq
+                r = _rq.get(manifest_url, timeout=10)
+                if r.status_code == 200:
+                    expected = r.json()
+            except Exception:
+                expected = None
+    if not expected:
+        canon = ROOT / "master_manifest.json"
+        if canon.is_file():
+            try:
+                expected = json.loads(canon.read_text(encoding="utf-8"))
+            except Exception:
+                expected = None
+    if not expected:
+        expected = v7_service.build_master_manifest(ROOT)
+    res = v7_service.audit_master_files(expected, ROOT)
+    # Include full expected SHA-256 hashes for flagged files so repair can verify every downloaded byte
+    files_map = expected.get("files") if isinstance(expected, dict) else {}
+    if isinstance(files_map, dict):
+        res["expected_hashes"] = {
+            it["path"]: str(files_map.get(it["path"], {}).get("sha256") or "")
+            for it in res.get("issues", [])
+            if isinstance(it, dict) and it.get("path") in files_map
+        }
+    return jsonify(res)
+
+
+@app.post("/api/updater/master-repair")
+def api_updater_master_repair():
+    """Verify & repair missing/corrupted/stale files from the official GitHub Release update zip (never deletes user data)."""
+    import hashlib as _hl
+    import io as _io
+    import os as _os
+    import zipfile as _zf
+    import v7_service
+    import requests as _rq
+
+    payload = request.get_json(silent=True) or {}
+    paths = [p for p in (payload.get("paths") or []) if isinstance(p, str)][:200]
+    if not paths:
+        return jsonify({"ok": True, "repaired": [], "failed": [], "restart_required": False, "message": "No files required repair."})
+
+    expected = payload.get("expected_hashes") if isinstance(payload.get("expected_hashes"), dict) else {}
+    source_mode = str(payload.get("source_mode") or "").strip().lower()
+    source_base = str(payload.get("source_base_url") or "").rstrip("/")
+
+    # Use official release update zip by default (or if caller passed the old frozen v7.0.0 raw tag URL)
+    use_release_zip = (
+        source_mode == "release_zip"
+        or not source_base
+        or source_base.endswith("/v7.0.0")
+    )
+
+    repaired, failed = [], []
+    if use_release_zip:
+        repo_slug = "sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE"
+        zip_url = str(payload.get("zip_url") or "").strip()
+        if not zip_url.startswith(f"https://github.com/{repo_slug}/releases/download/"):
+            zip_url = f"https://github.com/{repo_slug}/releases/download/v7.0.0/update-v7.0.0.zip"
+            try:
+                rel_r = _rq.get(
+                    f"https://api.github.com/repos/{repo_slug}/releases/latest",
+                    headers={"Accept": "application/vnd.github+json", "User-Agent": "ClipifyAI-Updater"},
+                    timeout=10,
+                )
+                if rel_r.status_code == 200:
+                    for asset in rel_r.json().get("assets") or []:
+                        aname = str(asset.get("name") or "")
+                        aurl = str(asset.get("browser_download_url") or "")
+                        if aname.startswith("update-") and aname.endswith(".zip") and aurl.startswith(f"https://github.com/{repo_slug}/releases/download/"):
+                            zip_url = aurl
+                            break
+            except Exception:
+                pass
+        try:
+            zr = _rq.get(zip_url, timeout=90, headers={"User-Agent": "ClipifyAI-Updater"})
+            if zr.status_code != 200:
+                return jsonify({
+                    "ok": False,
+                    "repaired": [],
+                    "failed": [{"path": "*", "error": f"Could not download verified update package (HTTP {zr.status_code})."}],
+                    "restart_required": False,
+                })
+            with _zf.ZipFile(_io.BytesIO(zr.content), "r") as zf:
+                names = zf.namelist()
+                # Detect optional single top-level wrapper folder
+                prefix = ""
+                top_parts = {n.split("/", 1)[0] for n in names if "/" in n}
+                if len(top_parts) == 1 and all(n.startswith(next(iter(top_parts)) + "/") or n == next(iter(top_parts)) + "/" for n in names):
+                    prefix = next(iter(top_parts)) + "/"
+
+                zip_manifest = None
+                mf_entry = prefix + "master_manifest.json"
+                if mf_entry in names:
+                    try:
+                        zip_manifest = json.loads(zf.read(mf_entry).decode("utf-8"))
+                    except Exception:
+                        zip_manifest = None
+                zip_files_map = zip_manifest.get("files") if isinstance(zip_manifest, dict) else {}
+
+                for rel in paths:
+                    rel_clean = rel.replace("\\", "/").lstrip("/")
+                    norm = Path(rel_clean)
+                    if norm.is_absolute() or ".." in norm.parts:
+                        failed.append({"path": rel, "error": "Unsafe path rejected"})
+                        continue
+                    entry = prefix + rel_clean
+                    if entry not in names:
+                        failed.append({"path": rel, "error": "Not present in latest update package"})
+                        continue
+                    content = zf.read(entry)
+                    # Verify against zip's canonical manifest when present; else caller's expected hash
+                    exp_sha = ""
+                    if isinstance(zip_files_map, dict) and rel_clean in zip_files_map:
+                        exp_sha = str(zip_files_map[rel_clean].get("sha256") or "").lower()
+                    elif expected.get(rel):
+                        exp_sha = str(expected.get(rel) or "").lower()
+                    if exp_sha:
+                        act_sha = _hl.sha256(content).hexdigest().lower()
+                        if act_sha != exp_sha:
+                            failed.append({"path": rel, "error": "Checksum verification failed"})
+                            continue
+                    target = ROOT / norm
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    tmp_path = target.with_suffix(target.suffix + ".clipify_tmp")
+                    tmp_path.write_bytes(content)
+                    _os.replace(str(tmp_path), str(target))
+                    repaired.append(rel_clean)
+
+                # Keep local master_manifest.json synced with the release zip manifest
+                if zip_manifest is not None:
+                    try:
+                        mf_target = ROOT / "master_manifest.json"
+                        mf_tmp = mf_target.with_suffix(".json.clipify_tmp")
+                        mf_tmp.write_bytes(zf.read(mf_entry))
+                        _os.replace(str(mf_tmp), str(mf_target))
+                    except Exception:
+                        pass
+
+                final_manifest = zip_manifest
+                if not final_manifest:
+                    canon = ROOT / "master_manifest.json"
+                    if canon.is_file():
+                        try:
+                            final_manifest = json.loads(canon.read_text(encoding="utf-8"))
+                        except Exception:
+                            final_manifest = None
+                if not final_manifest:
+                    final_manifest = v7_service.build_master_manifest(ROOT)
+                post_audit = v7_service.audit_master_files(final_manifest, ROOT)
+                restart_req = any(p.lower().endswith(".py") for p in repaired)
+                return jsonify({
+                    "ok": len(failed) == 0 and post_audit.get("issue_count", 0) == 0,
+                    "repaired": repaired,
+                    "failed": failed,
+                    "restart_required": restart_req,
+                    "source": zip_url,
+                    "audit": post_audit,
+                })
+        except Exception as exc:
+            return jsonify({
+                "ok": False,
+                "repaired": repaired,
+                "failed": [{"path": "*", "error": str(exc)[:180]}],
+                "restart_required": any(p.lower().endswith(".py") for p in repaired),
+            })
+
+    # Explicit raw base URL fallback (strictly repo-allowlisted)
+    if not source_base.startswith("https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/"):
+        return jsonify({"ok": False, "repaired": [], "failed": [{"path": "*", "error": "Untrusted repair source rejected."}], "restart_required": False})
+    for rel in paths:
+        norm = Path(rel)
+        if norm.is_absolute() or ".." in norm.parts:
+            failed.append({"path": rel, "error": "Unsafe path rejected"})
+            continue
+        try:
+            url = f"{source_base}/{rel}"
+            r = _rq.get(url, timeout=15)
+            if r.status_code != 200:
+                failed.append({"path": rel, "error": f"HTTP {r.status_code}"})
+                continue
+            exp_sha = str(expected.get(rel) or "").lower()
+            if exp_sha:
+                act_sha = _hl.sha256(r.content).hexdigest().lower()
+                if act_sha != exp_sha:
+                    failed.append({"path": rel, "error": "Checksum verification failed"})
+                    continue
+            target = ROOT / norm
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = target.with_suffix(target.suffix + ".clipify_tmp")
+            tmp_path.write_bytes(r.content)
+            _os.replace(str(tmp_path), str(target))
+            repaired.append(rel)
+        except Exception as exc:
+            failed.append({"path": rel, "error": str(exc)[:120]})
+    canon = ROOT / "master_manifest.json"
+    final_manifest = None
+    if canon.is_file():
+        try:
+            final_manifest = json.loads(canon.read_text(encoding="utf-8"))
+        except Exception:
+            final_manifest = None
+    post_audit = v7_service.audit_master_files(final_manifest or v7_service.build_master_manifest(ROOT), ROOT)
+    return jsonify({
+        "ok": len(failed) == 0 and post_audit.get("issue_count", 0) == 0,
+        "repaired": repaired,
+        "failed": failed,
+        "restart_required": any(p.lower().endswith(".py") for p in repaired),
+        "audit": post_audit,
+    })
+
+
+def _sfx_dirs() -> tuple[Path, Path]:
+    builtin = ROOT / "assets" / "sfx"
+    custom = USER_DATA_DIR / "assets" / "sfx" / "custom"
+    custom.mkdir(parents=True, exist_ok=True)
+    return builtin, custom
+
+
+def _find_sfx_file(sound_id: str) -> Path | None:
+    safe_id = Path(sound_id).name
+    builtin, custom = _sfx_dirs()
+    for base in (custom, builtin):
+        if base.is_dir():
+            for p in base.iterdir():
+                if p.is_file() and (p.name == safe_id or p.stem == safe_id):
+                    return p
+    return None
+
+
+@app.get("/api/sfx/list")
+def sfx_list():
+    builtin, custom = _sfx_dirs()
+    sounds = []
+    exts = {".wav", ".mp3", ".ogg", ".m4a", ".aac"}
+    for kind, d in (("builtin", builtin), ("custom", custom)):
+        if d.is_dir():
+            for p in sorted(d.iterdir(), key=lambda x: x.name.lower()):
+                if p.is_file() and p.suffix.lower() in exts:
+                    sounds.append({
+                        "id": p.name,
+                        "name": p.stem.replace("_", " ").title(),
+                        "kind": kind,
+                    })
+    return jsonify({"ok": True, "sounds": sounds})
+
+
+@app.get("/api/sfx/file/<sound_id>")
+def sfx_file(sound_id: str):
+    p = _find_sfx_file(sound_id)
+    if not p or not p.exists():
+        return jsonify({"ok": False, "error": "Sound not found."}), 404
+    return send_file(str(p))
+
+
+@app.post("/api/sfx/upload")
+def sfx_upload():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"ok": False, "error": "No audio file uploaded."}), 400
+    ext = Path(f.filename).suffix.lower()
+    if ext not in {".wav", ".mp3", ".ogg", ".m4a", ".aac"}:
+        return jsonify({"ok": False, "error": "Unsupported audio format."}), 400
+    _, custom = _sfx_dirs()
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(f.filename).stem).strip("_") or f"sfx_{int(time.time())}"
+    dest = custom / f"{safe_stem}{ext}"
+    f.save(str(dest))
+    return jsonify({"ok": True, "sound": {"id": dest.name, "name": safe_stem.replace("_", " ").title(), "kind": "custom"}})
+
+
+def _has_audio_stream(video_path: Path) -> bool:
+    try:
+        ffprobe = _ffmpeg_path().replace("ffmpeg.exe", "ffprobe.exe")
+        if not Path(ffprobe).is_file():
+            ffprobe = shutil.which("ffprobe") or "ffprobe"
+        r = _run_hidden(
+            [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(video_path)],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        return r.returncode == 0 and "audio" in (r.stdout or "").lower()
+    except Exception:
+        return True
+
+
+def _build_timed_fx_filter(fx_events: list[dict[str, Any]], in_label: str = "[0:v]", out_label: str = "[vout]") -> tuple[list[str], str]:
+    """Build bulletproof FFmpeg filter_complex graph for timed visual FX cues."""
+    parts: list[str] = []
+    cur = in_label
+    step = 0
+    for ev in fx_events[:20]:
+        fx = str(ev.get("effect") or "").strip().lower()
+        s = max(0.0, float(ev.get("start_s") or 0.0))
+        e = max(s + 0.08, float(ev.get("end_s") or (s + 1.5)))
+        inten = max(0.15, min(1.0, float(ev.get("intensity") if ev.get("intensity") is not None else 0.75)))
+        enable = f"between(t\\,{s:.3f}\\,{e:.3f})"
+        nxt = f"[vfx{step}]"
+        step += 1
+        if fx == "zoom_punch":
+            # Zoom in via split -> scale up -> crop center -> overlay inside [s,e]
+            scale_f = 1.0 + 0.28 * inten
+            a, b, z = f"[zp_a{step}]", f"[zp_b{step}]", f"[zp_z{step}]"
+            parts.append(f"{cur}split=2{a}{b}")
+            parts.append(f"{b}scale=iw*{scale_f:.3f}:ih*{scale_f:.3f}:eval=init,crop=iw/{scale_f:.3f}:ih/{scale_f:.3f}:(iw-ow)/2:(ih-oh)/2{z}")
+            parts.append(f"{a}{z}overlay=0:0:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "shake":
+            px = max(4, int(24 * inten))
+            a, b, z = f"[sh_a{step}]", f"[sh_b{step}]", f"[sh_z{step}]"
+            parts.append(f"{cur}split=2{a}{b}")
+            parts.append(f"{b}scale=iw*1.08:ih*1.08:eval=init{z}")
+            parts.append(f"{a}{z}overlay=x='-(overlay_w-main_w)/2+sin(t*58)*{px}':y='-(overlay_h-main_h)/2+cos(t*49)*{px}':enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "flash":
+            br = round(0.55 * inten, 3)
+            ct = round(1.0 + 0.22 * inten, 3)
+            parts.append(f"{cur}eq=brightness={br}:contrast={ct}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "glitch":
+            px = max(3, int(18 * inten))
+            parts.append(f"{cur}rgbashift=rh={px}:bv=-{px}:gh=-{max(1, px // 2)}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "noir":
+            sat = round(max(0.0, 1.0 - inten), 3)
+            parts.append(f"{cur}hue=s={sat}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "vignette":
+            ang = round(0.45 + 0.65 * inten, 3)
+            parts.append(f"{cur}vignette=angle={ang}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "blur":
+            sig = round(2.0 + 16.0 * inten, 2)
+            parts.append(f"{cur}gblur=sigma={sig}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "sepia":
+            parts.append(f"{cur}colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "contrast":
+            ct = round(1.0 + 0.72 * inten, 3)
+            st = round(1.0 + 0.45 * inten, 3)
+            parts.append(f"{cur}eq=contrast={ct}:saturation={st}:enable='{enable}'{nxt}")
+            cur = nxt
+        elif fx == "invert":
+            parts.append(f"{cur}negate=enable='{enable}'{nxt}")
+            cur = nxt
+    if cur == in_label:
+        return [], in_label
+    parts[-1] = parts[-1].rsplit(cur, 1)[0] + out_label
+    return parts, out_label
+
+
+@app.post("/api/editor/apply-sfx")
+def editor_apply_sfx():
+    payload = request.get_json(silent=True) or {}
+    job_id = str(payload.get("job_id") or "").strip()
+    filename = Path(str(payload.get("filename") or "").strip()).name
+    events = payload.get("events") or []
+    fx_events = payload.get("fx_events") or []
+    save_copy = bool(payload.get("save_copy", False))
+    if not job_id or not filename or (not events and not fx_events):
+        return jsonify({"ok": False, "error": "Missing job_id, filename, or sound/effect events."}), 400
+    video_path = JOBS / job_id / "output" / filename
+    if not video_path.is_file():
+        return jsonify({"ok": False, "error": "Clip file not found."}), 404
+
+    valid_events = []
+    for ev in (events if isinstance(events, list) else [])[:16]:
+        sfx_p = _find_sfx_file(str(ev.get("sound") or ""))
+        if not sfx_p:
+            continue
+        at_s = max(0.0, float(ev.get("at_s") or 0.0))
+        vol = max(0.05, min(2.0, float(ev.get("volume") or 1.0)))
+        valid_events.append((sfx_p, at_s, vol))
+
+    valid_fx = []
+    allowed_fx = {"zoom_punch", "shake", "flash", "glitch", "noir", "vignette", "blur", "sepia", "contrast", "invert"}
+    for fe in (fx_events if isinstance(fx_events, list) else [])[:20]:
+        fx_name = str(fe.get("effect") or "").strip().lower()
+        if fx_name in allowed_fx:
+            s = max(0.0, float(fe.get("start_s") or 0.0))
+            e = max(s + 0.08, float(fe.get("end_s") or (s + 1.5)))
+            inten = max(0.15, min(1.0, float(fe.get("intensity") if fe.get("intensity") is not None else 0.75)))
+            valid_fx.append({"effect": fx_name, "start_s": s, "end_s": e, "intensity": inten})
+
+    if not valid_events and not valid_fx:
+        return jsonify({"ok": False, "error": "No valid sound effects or visual effects selected."}), 400
+
+    ffmpeg_bin = _ffmpeg_path() or shutil.which("ffmpeg") or "ffmpeg"
+    if save_copy:
+        out_name = f"{video_path.stem}_fx_{int(time.time())}.mp4"
+        dest_path = video_path.with_name(out_name)
+    else:
+        out_name = filename
+        dest_path = video_path
+    tmp_out = video_path.with_name(f".fx_tmp_{int(time.time())}_{out_name}")
+
+    cmd = [ffmpeg_bin, "-y", "-i", str(video_path)]
+    for sfx_p, _, _ in valid_events:
+        cmd.extend(["-i", str(sfx_p)])
+
+    filter_parts: list[str] = []
+    has_audio = _has_audio_stream(video_path)
+    video_map = "0:v"
+    audio_map = "0:a?"
+
+    if valid_fx:
+        v_parts, v_out = _build_timed_fx_filter(valid_fx, "[0:v]", "[vout]")
+        if v_parts:
+            filter_parts.extend(v_parts)
+            video_map = v_out
+
+    if valid_events:
+        if has_audio:
+            mix_labels = ["[0:a]"]
+        else:
+            clip_dur = max(1.0, _media_duration_seconds(str(video_path)) or 10.0)
+            filter_parts.append(f"anullsrc=channel_layout=stereo:sample_rate=44100:d={clip_dur:.2f}[basea]")
+            mix_labels = ["[basea]"]
+        for idx, (_, at_s, vol) in enumerate(valid_events, start=1):
+            delay_ms = round(at_s * 1000)
+            lbl = f"[sfx{idx}]"
+            filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume={vol:.2f}{lbl}")
+            mix_labels.append(lbl)
+        filter_parts.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+        )
+        audio_map = "[aout]"
+
+    if filter_parts:
+        cmd.extend(["-filter_complex", ";".join(filter_parts)])
+    cmd.extend(["-map", video_map, "-map", audio_map])
+
+    if valid_fx:
+        cmd.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+    else:
+        cmd.extend(["-c:v", "copy"])
+
+    if valid_events:
+        cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+    else:
+        cmd.extend(["-c:a", "copy"])
+
+    cmd.extend(["-movflags", "+faststart", str(tmp_out)])
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+    if res.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size < 1024:
+        if tmp_out.exists():
+            tmp_out.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": f"FFmpeg SFX/FX render failed: {(res.stderr or '')[-260:]}"}), 500
+    os.replace(str(tmp_out), str(dest_path))
+
+    # Persist sidecar metadata and register copy inside job outputs when save_copy=True
+    if save_copy:
+        src_meta = video_path.with_suffix(".json")
+        dst_meta = dest_path.with_suffix(".json")
+        if src_meta.is_file():
+            try:
+                m = json.loads(src_meta.read_text(encoding="utf-8"))
+                if m.get("title"):
+                    m["title"] = f"{m['title']} (FX Edit)"[:95]
+                dst_meta.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+        with jobs_lock:
+            if job_id in jobs and isinstance(jobs[job_id].get("outputs"), list):
+                if out_name not in jobs[job_id]["outputs"]:
+                    jobs[job_id]["outputs"].append(out_name)
+
+    return jsonify({
+        "ok": True,
+        "url": f"/api/jobs/{job_id}/output/{out_name}",
+        "filename": out_name,
+        "saved_copy": save_copy,
+        "applied_count": len(valid_events),
+        "applied_fx_count": len(valid_fx),
+    })
+
+
+def _game_progress_path() -> Path:
+    d = USER_DATA_DIR / "settings"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "game_rewards.json"
+
+
+def _load_game_progress() -> dict:
+    p = _game_progress_path()
+    data = {"best_score": 0, "code_unlocked": False, "prefs": {}}
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                data["best_score"] = max(0, int(raw.get("best_score") or 0))
+                data["code_unlocked"] = bool(raw.get("code_unlocked"))
+                if isinstance(raw.get("prefs"), dict):
+                    data["prefs"] = raw["prefs"]
+        except Exception:
+            pass
+    return data
+
+
+@app.get("/api/game/progress")
+def game_progress_get():
+    data = _load_game_progress()
+    return jsonify({"ok": True, **data})
+
+
+_STARGAZERS_CACHE = {"ts": 0.0, "total_count": 0, "stargazers": []}
+
+
+@app.get("/api/support/stargazers")
+def support_stargazers():
+    force = request.args.get("force") == "1"
+    now = time.time()
+    if not force and _STARGAZERS_CACHE["total_count"] > 0 and (now - _STARGAZERS_CACHE["ts"] < 300):
+        return jsonify({"ok": True, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "ClipifyAI/7.0.0"}
+    total_count = 0
+    items = []
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE", headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            repo_data = json.loads(resp.read().decode("utf-8"))
+            total_count = int(repo_data.get("stargazers_count") or 0)
+    except Exception:
+        pass
+    try:
+        for page in range(1, 5):
+            s_req = urllib.request.Request(f"https://api.github.com/repos/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/stargazers?per_page=100&page={page}", headers=headers)
+            with urllib.request.urlopen(s_req, timeout=8) as s_resp:
+                batch = json.loads(s_resp.read().decode("utf-8"))
+                if not isinstance(batch, list) or not batch:
+                    break
+                for u in batch:
+                    if u.get("login"):
+                        items.append({"login": u["login"], "avatar_url": u.get("avatar_url") or ""})
+                if len(batch) < 100:
+                    break
+    except Exception:
+        pass
+    if not items and (ROOT / "real_supporters.json").is_file():
+        try:
+            items = json.loads((ROOT / "real_supporters.json").read_text(encoding="utf-8"))
+        except Exception:
+            items = []
+    if total_count > 0 or items:
+        _STARGAZERS_CACHE["ts"] = now
+        _STARGAZERS_CACHE["total_count"] = max(total_count, len(items))
+        if items:
+            _STARGAZERS_CACHE["stargazers"] = items
+        return jsonify({"ok": True, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
+    return jsonify({"ok": False, "total_count": _STARGAZERS_CACHE["total_count"], "stargazers": _STARGAZERS_CACHE["stargazers"]})
+
+
+@app.post("/api/game/progress")
+def game_progress_save():
+    payload = request.get_json(silent=True) or {}
+    cur = _load_game_progress()
+    try:
+        incoming_best = max(0, int(payload.get("best_score") or 0))
+    except Exception:
+        incoming_best = 0
+    cur["best_score"] = max(cur["best_score"], incoming_best)
+    if payload.get("code_unlocked"):
+        cur["code_unlocked"] = True
+    if isinstance(payload.get("prefs"), dict):
+        merged_prefs = dict(cur.get("prefs") or {})
+        for k in ("companionEnabled", "companionType", "pointerEnabled", "pointerStyle"):
+            if k in payload["prefs"]:
+                merged_prefs[k] = payload["prefs"][k]
+        cur["prefs"] = merged_prefs
+    p = _game_progress_path()
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+    os.replace(str(tmp), str(p))
+    return jsonify({"ok": True, **cur})
+
+
+def _is_port_in_use(host: str, port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+try:
+    from sludge_service import sludge_bp
+    app.register_blueprint(sludge_bp)
+except Exception as _sludge_err:
+    print(f"[Sludge] Blueprint registration failed: {_sludge_err}")
+
+try:
+    from ai_video_service import ai_video_bp
+    app.register_blueprint(ai_video_bp)
+except Exception as _aiv_err:
+    print(f"[AIVideo] Blueprint registration failed: {_aiv_err}")
+
+
+def _vip_db_path() -> Path:
+    d = _promote_db_path().parent
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "vip_accounts.db"
+
+
+def _vip_db_conn():
+    import sqlite3
+    import secrets
+    conn = sqlite3.connect(str(_vip_db_path()), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS vip_codes (
+            code TEXT PRIMARY KEY,
+            used_by TEXT NOT NULL DEFAULT '',
+            used_at INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS vip_accounts (
+            username TEXT PRIMARY KEY,
+            vip_active INTEGER NOT NULL DEFAULT 1,
+            vip_method TEXT NOT NULL DEFAULT 'code',
+            vip_code TEXT NOT NULL DEFAULT '',
+            cloud_models_enabled INTEGER NOT NULL DEFAULT 0,
+            cloud_model TEXT NOT NULL DEFAULT 'Qwen/Qwen2.5-72B-Instruct',
+            activated_at INTEGER NOT NULL DEFAULT 0
+        )"""
+    )
+    cnt = conn.execute("SELECT COUNT(*) FROM vip_codes").fetchone()[0]
+    if cnt == 0:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        generated = []
+        seen = set()
+        while len(generated) < 25:
+            p1 = "".join(secrets.choice(alphabet) for _ in range(4))
+            p2 = "".join(secrets.choice(alphabet) for _ in range(4))
+            code = f"CLIP-{p1}-{p2}"
+            if code not in seen:
+                seen.add(code)
+                generated.append(code)
+        conn.executemany("INSERT INTO vip_codes (code, used_by, used_at) VALUES (?, '', 0)", [(c,) for c in generated])
+        try:
+            (ROOT / "vip_codes_25.txt").write_text("\n".join(generated) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+    conn.commit()
+    return conn
+
+
+def _vip_account_username(payload: dict | None = None) -> str:
+    raw = ""
+    if isinstance(payload, dict):
+        raw = str(payload.get("username") or "").strip()
+    if not raw:
+        raw = _read_clipify_user_header()
+    if not raw and request.method == "GET":
+        raw = (request.args.get("user") or "").strip()
+    clean_u = "".join(ch for ch in raw if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64]
+    if not clean_u or clean_u.lower() in ("desktop_local", "guest", "anonymous"):
+        return ""
+    return clean_u
+
+
+def _get_vip_account_row(username: str) -> dict:
+    if not username:
+        return {"vip_active": False, "vip_method": "", "cloud_models_enabled": False, "cloud_model": "Qwen/Qwen2.5-72B-Instruct"}
+    conn = _vip_db_conn()
+    try:
+        row = conn.execute("SELECT * FROM vip_accounts WHERE lower(username) = lower(?)", (username,)).fetchone()
+        if not row:
+            return {"vip_active": False, "vip_method": "", "cloud_models_enabled": False, "cloud_model": "Qwen/Qwen2.5-72B-Instruct"}
+        return {
+            "vip_active": bool(row["vip_active"]),
+            "vip_method": row["vip_method"] or "",
+            "cloud_models_enabled": bool(row["cloud_models_enabled"]) if row["vip_active"] else False,
+            "cloud_model": row["cloud_model"] or "Qwen/Qwen2.5-72B-Instruct",
+        }
+    finally:
+        conn.close()
+
+
+def _is_vip_for_user(username: str) -> bool:
+    return bool(_get_vip_account_row(username).get("vip_active"))
+
+
+@app.get("/api/vip/status")
+def api_vip_status():
+    import v7_service
+    try:
+        import stories_service
+        cloud_models = stories_service.TOP_CLOUD_MODELS
+    except Exception:
+        cloud_models = [
+            {"id": "Qwen/Qwen2.5-72B-Instruct", "label": "Qwen 2.5 72B Instruct"},
+            {"id": "meta-llama/Llama-3.3-70B-Instruct", "label": "Llama 3.3 70B Instruct"},
+        ]
+
+    uname = _vip_account_username()
+    em, uid = _read_clipify_email_and_id()
+    if not em:
+        em = (request.args.get("email") or "").strip().lower()
+    if not uid:
+        uid = (request.args.get("user_id") or "").strip().lower()
+    role = v7_service.get_user_role(uname, is_vip_legacy=False, email=em, user_id=uid) if (uname or em or uid) else "normal"
+    is_admin = role == "admin"
+    acct = _get_vip_account_row(uname)
+    effective_vip = bool(acct["vip_active"] or is_admin or role == "vip")
+    return jsonify({
+        "ok": True,
+        "signed_in": bool(uname or em or uid),
+        "username": uname,
+        "email": em,
+        "user_id": uid,
+        "role": role,
+        "is_admin": is_admin,
+        "vip_active": effective_vip,
+        "vip_method": acct["vip_method"] or ("admin" if is_admin else ("role" if role == "vip" else "")),
+        "cloud_models_enabled": bool(acct["cloud_models_enabled"] and effective_vip),
+        "cloud_model": acct["cloud_model"] or cloud_models[0]["id"],
+        "cloud_models": cloud_models,
+        "token_cost": 2500,
+    })
+
+
+@app.post("/api/vip/activate")
+def api_vip_activate():
+    payload = request.get_json(silent=True) or {}
+    uname = _vip_account_username(payload)
+    if not uname:
+        return jsonify({"ok": False, "error": "Sign in to your Clipify account first to claim VIP."}), 401
+    method = str(payload.get("method") or "code").strip().lower()
+    now_ts = int(time.time())
+    conn = _vip_db_conn()
+    try:
+        if method == "tokens":
+            conn.execute(
+                """INSERT INTO vip_accounts (username, vip_active, vip_method, vip_code, cloud_models_enabled, activated_at)
+                   VALUES (?, 1, 'tokens', '', 0, ?)
+                   ON CONFLICT(username) DO UPDATE SET vip_active=1, vip_method='tokens', activated_at=excluded.activated_at""",
+                (uname, now_ts),
+            )
+            conn.commit()
+            return jsonify({"ok": True, "vip_active": True, "vip_method": "tokens", "username": uname})
+
+        code = str(payload.get("code") or "").strip().upper()
+        if not code:
+            return jsonify({"ok": False, "error": "Enter a VIP code."}), 400
+        if code == "QWERTY1390":
+            conn.execute(
+                """INSERT INTO vip_accounts (username, vip_active, vip_method, vip_code, cloud_models_enabled, activated_at)
+                   VALUES (?, 1, 'code', ?, 0, ?)
+                   ON CONFLICT(username) DO UPDATE SET vip_active=1, vip_method='code', vip_code=excluded.vip_code, activated_at=excluded.activated_at""",
+                (uname, code, now_ts),
+            )
+            conn.commit()
+            return jsonify({"ok": True, "vip_active": True, "vip_method": "code", "username": uname})
+        row = conn.execute("SELECT code, used_by FROM vip_codes WHERE code = ?", (code,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "Invalid VIP code. Join Discord or unlock with 2,500 Tokens."}), 400
+        if row["used_by"]:
+            if row["used_by"].lower() == uname.lower():
+                return jsonify({"ok": True, "vip_active": True, "vip_method": "code", "username": uname})
+            return jsonify({"ok": False, "error": "This VIP code has already been claimed by another user."}), 409
+
+        cur = conn.execute(
+            "UPDATE vip_codes SET used_by = ?, used_at = ? WHERE code = ? AND used_by = ''",
+            (uname, now_ts, code),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return jsonify({"ok": False, "error": "This VIP code has already been claimed by another user."}), 409
+        conn.execute(
+            """INSERT INTO vip_accounts (username, vip_active, vip_method, vip_code, cloud_models_enabled, activated_at)
+               VALUES (?, 1, 'code', ?, 0, ?)
+               ON CONFLICT(username) DO UPDATE SET vip_active=1, vip_method='code', vip_code=excluded.vip_code, activated_at=excluded.activated_at""",
+            (uname, code, now_ts),
+        )
+        conn.commit()
+        return jsonify({"ok": True, "vip_active": True, "vip_method": "code", "username": uname})
+    finally:
+        conn.close()
+
+
+@app.post("/api/vip/settings")
+def api_vip_settings():
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    uname = _vip_account_username(payload)
+    if not uname or not _is_vip_for_user(uname):
+        return jsonify({"ok": False, "error": "VIP membership in a signed-in account is required for Cloud Models."}), 403
+    conn = _vip_db_conn()
+    try:
+        if "cloud_models_enabled" in payload:
+            conn.execute(
+                "UPDATE vip_accounts SET cloud_models_enabled = ? WHERE lower(username) = lower(?)",
+                (1 if payload["cloud_models_enabled"] else 0, uname),
+            )
+        if "cloud_model" in payload:
+            valid_ids = {m["id"] for m in stories_service.TOP_CLOUD_MODELS}
+            cm = str(payload["cloud_model"] or "").strip()
+            if cm in valid_ids:
+                conn.execute(
+                    "UPDATE vip_accounts SET cloud_model = ? WHERE lower(username) = lower(?)",
+                    (cm, uname),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+    acct = _get_vip_account_row(uname)
+    return jsonify({
+        "ok": True,
+        "vip_active": True,
+        "cloud_models_enabled": acct["cloud_models_enabled"],
+        "cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
+    })
+
+
+def _story_user_id() -> str:
+    uid = (_read_clipify_user_header() or request.args.get("user") or "").strip()
+    if not uid:
+        return "desktop_local"
+    return "".join(ch for ch in uid if ch.isalnum() or ch in ("_", "-", ".", "@"))[:64] or "desktop_local"
+
+
+@app.route("/api/stories/models", methods=["GET"])
+def api_stories_models():
+    import requests as _req
+    import stories_service
+
+    cfg = _load_ai_config()
+    uname = _vip_account_username()
+    acct = _get_vip_account_row(uname)
+    vip_active = acct["vip_active"]
+    uid = _story_user_id()
+    cd = stories_service.get_user_cooldown(uid, root_dir=JOBS / "_stories", is_vip=vip_active)
+    list_fn = globals().get("_list_ollama_models")
+    ollama_list = list_fn() if callable(list_fn) else []
+    if not ollama_list:
+        try:
+            r = _req.get(f"{_ollama_base_url()}/api/tags", timeout=2.5)
+            if r.ok:
+                ollama_list = [m.get("name") for m in r.json().get("models", []) if m.get("name")]
+        except Exception:
+            ollama_list = []
+    hf_tok_present = bool(cfg.get("hf_token"))
+    if not hf_tok_present:
+        try:
+            import ai_video_service
+            hf_tok_present = bool(ai_video_service.load_hf_token())
+        except Exception:
+            hf_tok_present = False
+    uname = _vip_account_username()
+    prem_ok = _is_premium_authorized(uname)
+    return jsonify({
+        "ok": True,
+        "provider": cfg.get("provider", "ollama"),
+        "default_provider": cfg.get("default_provider", "ollama"),
+        "provider_order": ["premium", "ollama", "huggingface", "groq", "others"],
+        "premium_authorized": prem_ok,
+        "premium_models": [m["id"] for m in stories_service.TOP_CLOUD_MODELS] if prem_ok else [],
+        "groq_key_configured": bool(cfg.get("groq_api_key")),
+        "groq_model": cfg.get("groq_model", _GROQ_DEFAULT_MODEL),
+        "available_groq_models": list(_GROQ_FALLBACK_MODELS),
+        "available_groq_audio_models": list(_GROQ_AUDIO_MODELS),
+        "other_providers": [_mask_other_provider(p) for p in (cfg.get("other_providers") or []) if isinstance(p, dict)],
+        "ollama_models": ollama_list,
+        "default_ollama_model": cfg.get("ollama_model", "qwen3:4b"),
+        "hf_token_configured": hf_tok_present,
+        "hf_model": cfg.get("hf_model", _HF_DEFAULT_MODEL),
+        "available_hf_models": [m["id"] for m in stories_service.TOP_CLOUD_MODELS],
+        "cloud_models": stories_service.TOP_CLOUD_MODELS,
+        "cloud_models_enabled": acct["cloud_models_enabled"] if vip_active else False,
+        "selected_cloud_model": acct["cloud_model"] or stories_service.TOP_CLOUD_MODELS[0]["id"],
+        "vip_active": prem_ok,
+        "cooldown_remaining": cd["cooldown_remaining"],
+        "next_allowed_at": cd["next_allowed_at"],
+        "voices": stories_service.STORY_VOICES,
+        "fonts": stories_service.STORY_FONTS,
+        "visual_styles": stories_service.VISUAL_STYLES,
+    })
+
+
+@app.route("/api/stories/options", methods=["GET"])
+def api_stories_options():
+    import stories_service
+    import story_visuals
+
+    return jsonify({
+        "moods": list(stories_service.MOODS),
+        "styles": stories_service.STYLES,
+        "fonts": list(stories_service.FONTS),
+        "font_licenses": story_visuals.FONT_LICENSES,
+        "caption_presets": story_visuals.CAPTION_PRESETS,
+        "text_swatches": story_visuals.CAPTION_SWATCHES_TEXT,
+        "outline_swatches": story_visuals.CAPTION_SWATCHES_OUTLINE,
+        "locations": story_visuals.LOCATIONS,
+        "caption_defaults": {m: stories_service.clean_caption({}, m) for m in stories_service.MOODS},
+    })
+
+
+@app.route("/api/stories/fonts/<key>", methods=["GET"])
+def api_stories_font(key: str):
+    import stories_service
+
+    if key not in stories_service.FONTS:
+        return jsonify({"ok": False, "detail": "Unknown font."}), 404
+    try:
+        fp = stories_service.fetch_font(key, assets=stories_service._assets_dir(JOBS / "_stories"))
+        return send_file(fp, mimetype="font/ttf")
+    except Exception as exc:
+        return jsonify({"ok": False, "detail": f"Font unavailable: {exc}"}), 404
+
+
+@app.route("/api/stories/<job_id>/restyle", methods=["POST"])
+def api_stories_restyle(job_id: str):
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    style = str(payload.get("style") or "2.5d").strip()
+    caption = payload.get("caption") if isinstance(payload.get("caption"), dict) else None
+    new_id, code, err = stories_service.restyle_story_job(
+        job_id,
+        user_id=_story_user_id(),
+        style=style,
+        caption=caption,
+        voice=str(payload.get("voice") or "").strip() or None,
+        speed=float(payload["speed"]) if payload.get("speed") else None,
+        ffmpeg_bin_getter=_ffmpeg_path,
+        root_dir=JOBS / "_stories",
+    )
+    if err:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True, "id": new_id, "status": "queued"}), 202
+
+
+@app.route("/api/stories", methods=["POST"])
+def api_stories_create():
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    idea = str(payload.get("idea", "")).strip()
+    cfg = _load_ai_config()
+    provider = _normalize_provider_name(payload.get("provider") or cfg.get("provider") or "ollama")
+    if provider not in ("premium", "groq", "ollama", "huggingface", "others"):
+        provider = "ollama"
+    user_id = _story_user_id()
+    req_username = _vip_account_username(payload)
+    vip_active = _is_premium_authorized(req_username)
+    if provider == "premium" and not vip_active:
+        return jsonify({
+            "ok": False,
+            "vip_required": True,
+            "detail": "VIP or Admin access required to use Premium Models.",
+            "error": "VIP or Admin access required to use Premium Models.",
+        }), 403
+    model = str(payload.get("model") or cfg.get("ollama_model") or "qwen3:4b").strip()
+    raw_hf_model = payload.get("hf_model") or (payload.get("model") if provider in ("huggingface", "premium") else None) or cfg.get("hf_model") or _HF_DEFAULT_MODEL
+    hf_model = _normalize_hf_model(str(raw_hf_model))
+    hf_token = str(payload.get("hf_token") or cfg.get("hf_token") or "").strip()
+    if not hf_token:
+        try:
+            import ai_video_service
+            hf_token = (ai_video_service.load_hf_token() or "").strip()
+        except Exception:
+            hf_token = ""
+    groq_api_key = str(payload.get("groq_api_key") or cfg.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")).strip()
+    groq_model = str(payload.get("groq_model") or (payload.get("model") if provider == "groq" else None) or cfg.get("groq_model") or _GROQ_DEFAULT_MODEL).strip()
+    other_base_url = ""
+    other_model = ""
+    other_api_key = ""
+    if provider == "others":
+        op = _get_active_other_provider(cfg, str(payload.get("other_id") or ""))
+        if op:
+            other_base_url = str(op.get("base_url") or "").strip()
+            other_model = str(payload.get("model") or op.get("model_id") or "").strip()
+            other_api_key = str(op.get("api_key") or "").strip()
+
+    ensure_fn = globals().get("_ensure_ollama_running")
+    if provider == "ollama" and callable(ensure_fn):
+        try:
+            ensure_fn()
+        except Exception:
+            pass
+
+    req_mood = str(payload.get("mood") or payload.get("visual_style") or "auto").strip()
+    req_style = str(payload.get("style") or "2.5d").strip()
+    req_caption = payload.get("caption") if isinstance(payload.get("caption"), dict) else None
+
+    job_id, code, err = stories_service.submit_story_job(
+        idea=idea,
+        user_id=user_id,
+        mood=req_mood,
+        style=req_style,
+        caption=req_caption,
+        provider=provider,
+        model=model,
+        ollama_url=_ollama_base_url(),
+        hf_token=hf_token,
+        hf_model=hf_model,
+        groq_api_key=groq_api_key,
+        groq_model=groq_model,
+        other_base_url=other_base_url,
+        other_model=other_model,
+        other_api_key=other_api_key,
+        voice=str(payload.get("voice") or "").strip() or None,
+        speed=float(payload["speed"]) if payload.get("speed") else None,
+        font_name=str(payload.get("font_name") or "").strip() or None,
+        font_size=int(payload["font_size"]) if payload.get("font_size") else None,
+        caption_y_pct=int(payload["caption_y_pct"]) if payload.get("caption_y_pct") is not None else None,
+        caption_words=int(payload["caption_words"]) if payload.get("caption_words") else None,
+        caption_color=str(payload.get("caption_color") or "").strip() or None,
+        visual_style=req_mood,
+        is_vip=vip_active,
+        ffmpeg_bin_getter=_ffmpeg_path,
+        root_dir=JOBS / "_stories",
+    )
+    if err:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True, "id": job_id, "status": "queued"}), 202
+
+
+@app.route("/api/stories", methods=["GET"])
+def api_stories_list():
+    import stories_service
+
+    uid = _story_user_id()
+    items = stories_service.list_user_stories(uid, root_dir=JOBS / "_stories")
+    return jsonify({
+        "ok": True,
+        "stories": [
+            {
+                "id": it["id"],
+                "project_id": "_stories",
+                "filename": f"{it['id']}.mp4",
+                "title": it.get("title") or it.get("idea", ""),
+                "idea": it.get("idea", ""),
+                "provider": it.get("provider", "ollama"),
+                "model": it.get("model", ""),
+                "visual_style": it.get("visual_style", "auto"),
+                "mood": it.get("mood", it.get("visual_style", "auto")),
+                "font": it.get("font", "Creepster"),
+                "file_size_mb": it.get("file_size_mb", 0.0),
+                "scene_count": it.get("scene_count", 0),
+                "created_at": it.get("created_at", 0),
+                "video_url": f"/api/stories/{it['id']}/video?user={uid}",
+            }
+            for it in items
+        ],
+    })
+
+
+@app.route("/api/stories/<job_id>", methods=["GET"])
+def api_stories_status(job_id: str):
+    import stories_service
+
+    job, code, err = stories_service.get_story_job(job_id, _story_user_id(), root_dir=JOBS / "_stories")
+    if err or not job:
+        return jsonify({"ok": False, "detail": err or "Story not found.", "error": err or "Story not found."}), code
+    return jsonify({
+        "ok": True,
+        "id": job["id"],
+        "status": job["status"],
+        "progress": job.get("progress", 0.0),
+        "title": job.get("title", ""),
+        "mood": job.get("mood", ""),
+        "style": job.get("style", "2.5d"),
+        "error": job.get("error", ""),
+        "scene_count": job.get("scene_count", 0),
+        "provider": job.get("provider", "ollama"),
+        "model": job.get("model", ""),
+    })
+
+
+@app.route("/api/stories/<job_id>", methods=["DELETE"])
+def api_stories_delete(job_id: str):
+    import stories_service
+
+    ok, code, err = stories_service.delete_story_job(job_id, _story_user_id(), root_dir=JOBS / "_stories")
+    if not ok:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True})
+
+
+@app.route("/api/stories/<job_id>", methods=["PATCH"])
+def api_stories_rename(job_id: str):
+    import stories_service
+
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title") or payload.get("idea") or "").strip()
+    job, code, err = stories_service.rename_story_job(job_id, _story_user_id(), title, root_dir=JOBS / "_stories")
+    if err or not job:
+        return jsonify({"ok": False, "detail": err, "error": err}), code
+    return jsonify({"ok": True, "story": job})
+
+
+@app.route("/api/stories/<job_id>/video", methods=["GET"])
+def api_stories_video(job_id: str):
+    import stories_service
+
+    job, code, err = stories_service.get_story_job(job_id, _story_user_id(), root_dir=JOBS / "_stories")
+    if err or not job:
+        return jsonify({"ok": False, "detail": err or "Story not found."}), code
+    if job.get("status") != "done":
+        return jsonify({"ok": False, "detail": "Video not ready."}), 404
+    mp4 = stories_service._stories_root(JOBS / "_stories") / f"{job_id}.mp4"
+    if not mp4.is_file():
+        return jsonify({"ok": False, "detail": "Video file missing."}), 404
+    as_dl = request.args.get("download") == "1"
+    return send_file(str(mp4), mimetype="video/mp4", as_attachment=as_dl, download_name="story.mp4", conditional=True)
+
+
+# ---------------------------------------------------------------------------
+# Task 5: Account Profile (PFP Upload + Change Username w/ Password Re-Auth)
+# Task 6: Global Community Chat + @Clipify AI Agent (Strict 50-msg retention)
+# ---------------------------------------------------------------------------
+@app.after_request
+def _clipify_chat_cors(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    p = request.path or ""
+    if p.startswith("/api/chat/") or p.startswith("/api/account/"):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Clipify-User"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    if p.startswith("/api/chat/media/") or p.startswith("/api/account/pfp/"):
+        response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self'"
+    return response
+
+
+@app.route("/api/account/profile", methods=["GET", "OPTIONS"])
+def api_account_profile():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    uname = (request.args.get("username") or _read_clipify_user_header() or "").strip()
+    return jsonify({"ok": True, **global_chat_service.get_profile(uname)})
+
+
+@app.route("/api/account/pfp", methods=["POST", "OPTIONS"])
+def api_account_pfp_upload():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    if request.files.get("file"):
+        uname = (request.form.get("username") or _read_clipify_user_header() or "").strip()
+        blob = request.files["file"].read(global_chat_service.MAX_PFP_BYTES + 1)
+    else:
+        payload = request.get_json(silent=True) or {}
+        uname = str(payload.get("username") or _read_clipify_user_header() or "").strip()
+        data_url = str(payload.get("image_data_url") or "")
+        blob, _ = global_chat_service._decode_data_url(data_url)
+        if not blob:
+            return jsonify({"ok": False, "error": "Only PNG, JPG, or WebP images are allowed."}), 400
+    ok, code, res = global_chat_service.save_pfp_bytes(uname, blob)
+    return jsonify(res), code
+
+
+@app.route("/api/account/pfp/<filename>", methods=["GET"])
+def api_account_pfp_serve(filename: str):
+    import global_chat_service
+    safe = Path(filename).name
+    fp = global_chat_service.PFP_UPLOADS_DIR / safe
+    if not fp.is_file():
+        return jsonify({"ok": False, "error": "Avatar not found."}), 404
+    return send_file(str(fp))
+
+
+@app.route("/api/account/change-username", methods=["POST", "OPTIONS"])
+def api_account_change_username():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    payload = request.get_json(silent=True) or {}
+    cur = str(payload.get("current_username") or payload.get("username") or "").strip()
+    nxt = str(payload.get("new_username") or "").strip()
+    pw = str(payload.get("current_password") or payload.get("password") or "")
+    ok, code, res = global_chat_service.change_username(cur, nxt, pw)
+    return jsonify(res), code
+
+
+@app.route("/api/cloud/messages", methods=["POST", "OPTIONS"])
+def api_cloud_messages_relay():
+    """CORS-free relay strictly to https://db.projectclipzy.workers.dev/api/messages.
+
+    If the Cloudflare Worker omits Access-Control-Allow-Origin on an authenticated
+    POST response (or returns HTTP 500/1101 HTML), the browser throws 'Failed to fetch'.
+    Forwarding server-side either delivers the 200 response cleanly or surfaces the
+    exact HTTP status and error body.
+    """
+    if request.method == "OPTIONS":
+        return ("", 204)
+    target = "https://db.projectclipzy.workers.dev/api/messages"
+    auth_hdr = (request.headers.get("Authorization") or "").strip()
+    if not auth_hdr.lower().startswith("bearer "):
+        return jsonify({"ok": False, "status": 401, "error": "Please sign in with Google or Discord to chat."}), 401
+    clean_jwt = re.sub(r"[^\x21-\x7E]", "", auth_hdr[7:].strip().strip("\"'"))
+    if not clean_jwt:
+        return jsonify({"ok": False, "status": 401, "error": "Missing sign-in token."}), 401
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content") or "").strip()[:4000]
+    if not content:
+        return jsonify({"ok": False, "status": 400, "error": "Message cannot be empty."}), 400
+
+    out_body: dict[str, Any] = {"content": content}
+    if payload.get("is_bot") is True:
+        out_body["is_bot"] = True
+        out_body["platform"] = "AI"
+    elif payload.get("platform"):
+        out_body["platform"] = str(payload.get("platform"))[:24]
+
+    body_bytes = json.dumps(out_body).encode("utf-8")
+    req = urllib.request.Request(
+        target,
+        data=body_bytes,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {clean_jwt}",
+            "User-Agent": "ClipifyAI-Desktop/7.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(raw) if raw else {"ok": True}
+            except Exception:
+                parsed = {"ok": True, "raw": raw[:300]}
+            return jsonify({"ok": True, "status": resp.status, "data": parsed}), 200
+    except urllib.error.HTTPError as exc:
+        raw = ""
+        try:
+            raw = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        snippet = re.sub(r"\s+", " ", raw).strip()[:280]
+        err_msg = snippet or f"Cloud HTTP {exc.code}"
+        try:
+            j = json.loads(raw)
+            if isinstance(j, dict) and j.get("error"):
+                err_msg = str(j["error"])
+        except Exception:
+            pass
+        return jsonify({"ok": False, "status": exc.code, "error": err_msg, "raw": snippet}), 200
+    except Exception as exc:
+        return jsonify({"ok": False, "status": 0, "error": str(exc)[:220]}), 200
+
+
+@app.route("/api/chat/messages", methods=["GET", "POST", "OPTIONS"])
+def api_global_chat_messages():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    if request.method == "GET":
+        try:
+            after_id = int(request.args.get("after_id") or 0)
+        except (TypeError, ValueError):
+            after_id = 0
+        res = global_chat_service.list_messages(after_id=after_id)
+        return jsonify(res), (200 if res.get("ok") else 503)
+
+    payload = request.get_json(silent=True) or {}
+    uname = str(payload.get("username") or _read_clipify_user_header() or "").strip()
+    content = str(payload.get("content") or "")
+    platform = str(payload.get("platform") or "PC").strip()
+    image_url = str(payload.get("image_url") or "").strip()
+    image_data_url = str(payload.get("image_data_url") or "").strip()
+    reply_to_raw = payload.get("reply_to_id")
+    reply_to_id: int | None = None
+    if isinstance(reply_to_raw, int) and not isinstance(reply_to_raw, bool) and reply_to_raw > 0:
+        reply_to_id = reply_to_raw
+    elif isinstance(reply_to_raw, str) and reply_to_raw.strip().isdigit():
+        val = int(reply_to_raw.strip())
+        reply_to_id = val if val > 0 else None
+    ok, code, res = global_chat_service.post_message(
+        username=uname,
+        content=content,
+        platform=platform,
+        image_url=image_url,
+        image_data_url=image_data_url,
+        reply_to_id=reply_to_id,
+        ai_cfg_getter=_load_ai_config,
+    )
+    return jsonify(res), code
+
+
+@app.route("/api/chat/ai-reply", methods=["POST", "OPTIONS"])
+def api_global_chat_ai_reply():
+    """Generate a @Clipify AI reply using the user's configured Local (Ollama) or Cloud (Groq/HF/Others) LLM."""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    payload = request.get_json(silent=True) or {}
+    prompt = str(payload.get("prompt") or "").strip()
+    reply_context = str(payload.get("reply_context") or "").strip()
+    if not prompt:
+        return jsonify({"ok": False, "error": "Empty prompt"}), 400
+    res = global_chat_service.generate_user_llm_reply(
+        prompt[:500],
+        reply_context=reply_context[:300],
+        ai_cfg_getter=_load_ai_config,
+    )
+    return jsonify(res), 200
+
+
+@app.route("/api/chat/upload", methods=["POST", "OPTIONS"])
+def api_global_chat_upload():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    import global_chat_service
+    if request.files.get("file"):
+        blob = request.files["file"].read(global_chat_service.MAX_CHAT_IMAGE_BYTES + 1)
+    else:
+        payload = request.get_json(silent=True) or {}
+        blob, _ = global_chat_service._decode_data_url(str(payload.get("image_data_url") or ""))
+        if not blob:
+            return jsonify({"ok": False, "error": "Only PNG, JPG, or WebP images are allowed."}), 400
+    ok, code, res = global_chat_service.save_chat_image(blob)
+    return jsonify(res), code
+
+
+@app.route("/api/chat/media/<filename>", methods=["GET"])
+def api_global_chat_media(filename: str):
+    import global_chat_service
+    safe = Path(filename).name
+    fp = global_chat_service.CHAT_UPLOADS_DIR / safe
+    if not fp.is_file():
+        return jsonify({"ok": False, "error": "Image not found."}), 404
+    return send_file(str(fp))
+
+
+# --- Cloudflare Worker OAuth Desktop Callback (ephemeral loopback listener on 127.0.0.1:<port>) ---
+_OAUTH_LOCK = threading.Lock()
+_OAUTH_STATES: dict[str, dict] = {}
+_OAUTH_SUCCESS_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clipify AI — Signed In</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:20px;box-sizing:border-box}
+  .card{max-width:420px;width:100%;border:1px solid #262626;border-radius:14px;background:#0a0a0a;padding:28px 22px;text-align:center}
+  pre{font-family:ui-monospace,Consolas,monospace;font-size:8px;line-height:1.12;color:#fff;margin:0 0 16px;white-space:pre;overflow:hidden}
+  h1{margin:0 0 8px;font-size:1.1rem;font-weight:800}
+  p{margin:0;color:#999;font-size:0.86rem;line-height:1.45}
+</style></head><body><div class="card">
+<pre>  ___ _    ___ ___ ___ _____   __    _   ___ 
+ / __| |  |_ _| _ \\_ _| __\\ \\ / /   /_\\ |_ _|
+| (__| |__ | ||  _/| || _| \\ V /   / _ \\ | | 
+ \\___|____|___|_| |___|_|   |_|   /_/ \\_\\___|</pre>
+<h1>__OAUTH_TITLE__</h1><p>__OAUTH_MESSAGE__</p>
+</div></body></html>"""
+
+
+@app.context_processor
+def inject_auth_config():
+    return {
+        "cf_api_base": os.environ.get("CLIPIFY_API_BASE", "https://db.projectclipzy.workers.dev"),
+    }
+
+
+def _render_oauth_result(title: str, message: str) -> bytes:
+    import html as _html
+    return (
+        _OAUTH_SUCCESS_HTML
+        .replace("__OAUTH_TITLE__", _html.escape(title))
+        .replace("__OAUTH_MESSAGE__", _html.escape(message))
+        .encode("utf-8")
+    )
+
+
+@app.route("/api/auth/start-desktop-callback", methods=["POST"])
+def api_auth_start_desktop_callback():
+    import http.server
+    import secrets
+    import urllib.parse
+
+    state_id = secrets.token_urlsafe(16)
+    with _OAUTH_LOCK:
+        _OAUTH_STATES[state_id] = {"status": "pending", "token": "", "error": "", "created": time.time()}
+        cutoff = time.time() - 600
+        for k in [k for k, v in _OAUTH_STATES.items() if v.get("created", 0) < cutoff]:
+            _OAUTH_STATES.pop(k, None)
+
+    done_event = threading.Event()
+
+    class _CallbackHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path != "/auth/callback":
+                self.send_response(404)
+                self.end_headers()
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            tok = (qs.get("token") or qs.get("code") or [""])[0].strip()
+            err = (qs.get("error_description") or qs.get("error") or [""])[0].strip()
+            with _OAUTH_LOCK:
+                entry = _OAUTH_STATES.get(state_id)
+                if entry is not None:
+                    if tok:
+                        entry["status"] = "ok"
+                        entry["token"] = tok
+                    else:
+                        entry["status"] = "error"
+                        entry["error"] = (err or "Sign-in was cancelled.")[:200]
+            body = _render_oauth_result(
+                "Signed in to Clipify AI" if tok else "Sign-in not completed",
+                "You can close this tab and return to Clipify AI Desktop." if tok else (err or "Please return to Clipify AI and try again."),
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            done_event.set()
+
+        def log_message(self, format, *args):
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CallbackHandler)
+    port = server.server_address[1]
+    redirect_uri = f"http://127.0.0.1:{port}/auth/callback"
+
+    def _serve():
+        try:
+            server.timeout = 1.0
+            deadline = time.time() + 300.0
+            while not done_event.is_set() and time.time() < deadline:
+                server.handle_request()
+        finally:
+            try:
+                server.server_close()
+            except Exception:
+                pass
+
+    threading.Thread(target=_serve, daemon=True).start()
+    return jsonify({"ok": True, "state_id": state_id, "redirect_uri": redirect_uri})
+
+
+@app.route("/api/auth/callback-status", methods=["GET"])
+def api_auth_callback_status():
+    state_id = (request.args.get("state") or "").strip()
+    with _OAUTH_LOCK:
+        entry = _OAUTH_STATES.get(state_id)
+        if not entry:
+            return jsonify({"status": "error", "error": "OAuth session expired. Try again."}), 404
+        res = dict(entry)
+        if res.get("status") != "pending":
+            _OAUTH_STATES.pop(state_id, None)
+    return jsonify(res)
+
+
+@app.route("/auth/callback", methods=["GET"])
+def auth_callback_page():
+    import urllib.parse
+    tok = (request.args.get("token") or request.args.get("code") or "").strip()
+    err = (request.args.get("error_description") or request.args.get("error") or "").strip()
+    if tok:
+        return redirect("/?token=" + urllib.parse.quote(tok, safe=""))
+    if err:
+        return _render_oauth_result("Sign-in failed", err[:200]), 400, {"Content-Type": "text/html; charset=utf-8"}
+    return _render_oauth_result("Completing sign-in…", "Return to Clipify AI if this tab stays open."), 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
+if __name__ == "__main__":
+    if "--no-browser" in sys.argv:
+        os.environ["CLIPPEDAI_NO_BROWSER"] = "1"
+    _host, _port = APP_HOST, APP_PORT
+    _connect_host = "127.0.0.1" if _host in ("0.0.0.0", "::", "") else _host
+    with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+        _lf.write(f"[{datetime.now()}] Startup check: host={_host}, connect={_connect_host}, port={_port}\n")
+    if _is_port_in_use(_connect_host, _port):
+        with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+            _lf.write(f"[{datetime.now()}] Port {_port} is in use, checking health\n")
+        is_healthy = False
+        try:
+            with urllib.request.urlopen(f"http://{_connect_host}:{_port}/api/health", timeout=1.2) as r:
+                if r.status == 200:
+                    is_healthy = True
+        except Exception as _he:
+            with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+                _lf.write(f"[{datetime.now()}] Health check failed: {_he}\n")
+            is_healthy = False
+
+        if is_healthy:
+            with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+                _lf.write(f"[{datetime.now()}] Healthy already running! Opening browser and exiting 0\n")
+            browser = _find_app_browser()
+            if browser:
+                si = subprocess.STARTUPINFO()
+                try:
+                    import ctypes
+                    if ctypes.windll.user32.OpenInputDesktop(0, False, 0x01FF):
+                        setattr(si, "lpDesktop", r"WinSta0\Default")
+                except Exception:
+                    pass
+                try:
+                    subprocess.Popen([browser, f"--app=http://{_connect_host}:{_port}/", "--window-size=1440,900"], startupinfo=si)
+                except Exception:
+                    import webbrowser
+                    webbrowser.open(f"http://{_connect_host}:{_port}/")
+            else:
+                import webbrowser
+                webbrowser.open(f"http://{_connect_host}:{_port}/")
+            sys.exit(0)
+        else:
+            with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+                _lf.write(f"[{datetime.now()}] Unhealthy port occupant! Killing stale listener\n")
+            try:
+                import subprocess
+                subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     f"Get-NetTCPConnection -LocalPort {_port} -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}"],
+                    timeout=5, capture_output=True, check=False
+                )
+                time.sleep(1.0)
+            except Exception:
+                pass
+
+    with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+        _lf.write(f"[{datetime.now()}] Starting Flask app on {_host}:{_port}\n")
+    try:
+        from clipify.platform.gpu_manager import apply_gpu_selection, get_active_gpu_id
+        apply_gpu_selection(get_active_gpu_id())
+    except Exception as _gpu_init_err:
+        pass
+    if os.environ.get("CLIPPEDAI_NO_BROWSER", "").strip() not in {"1", "true", "yes"}:
+        _open_app_window(_connect_host, _port)
+    try:
+        autoclip_engine.start_scheduler_loop()
+    except Exception:
+        pass
+    try:
+        try:
+            from werkzeug.serving import ThreadedWSGIServer
+            ThreadedWSGIServer.request_queue_size = 128
+        except Exception:
+            pass
+        app.run(host=_host, port=_port, debug=False, threaded=True)
+        with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+            _lf.write(f"[{datetime.now()}] app.run returned cleanly\n")
+    except BaseException as _be:
+        with open(os.path.join(ROOT, "app_startup.log"), "a", encoding="utf-8") as _lf:
+            _lf.write(f"[{datetime.now()}] app.run exception: {type(_be).__name__}: {_be}\n")
+            import traceback
+            traceback.print_exc(file=_lf)

@@ -245,15 +245,24 @@
     return tags;
   }
 
-  function normalizeBadgesList(rawBadges, isEarlyFlag) {
+  function normalizeBadgesList(rawBadges, isEarlyFlag, rawRoles) {
     const out = [];
     const seen = new Set();
+    const labelFor = (r) => ({
+      owner: 'Owner',
+      admin: 'Admin',
+      vip: 'VIP',
+      bug_hunter: 'Bug Hunter',
+      early_access: 'Early Access',
+      ai: 'AI',
+    }[String(r || '').trim().toLowerCase().replace(/[\s-]+/g, '_')] || String(r || '').trim());
     const add = (b) => {
-      const label = String(b || '').trim();
+      const label = labelFor(b);
       const k = label.toLowerCase();
       if (label && !seen.has(k)) { seen.add(k); out.push(label); }
     };
     if (Array.isArray(rawBadges)) rawBadges.forEach(add);
+    if (Array.isArray(rawRoles)) rawRoles.forEach(add);
     if (isEarlyFlag === true) add('Early Access');
     return out;
   }
@@ -286,6 +295,11 @@
   }
 
   async function fetchCloudProfiles() {
+    try {
+      if (typeof window.ClipifySyncUserRoles === 'function') {
+        await window.ClipifySyncUserRoles();
+      }
+    } catch (_) {}
     return;
   }
 
@@ -497,7 +511,7 @@
             };
           }
           const isEa = hasEarlyAccessFlag(row);
-          const badges = normalizeBadgesList(row.badges, isEa);
+          const badges = normalizeBadgesList(row.badges, isEa, row.roles);
           return {
             id: row.id,
             user_id: row.user_id || '',
@@ -777,48 +791,13 @@
   }
 
   function quickKnowledgeReply(cleanQ, replyCtx) {
+    if (window.ClipifyKB && typeof window.ClipifyKB.getVerifiedFaqReply === 'function') {
+      const kbAns = window.ClipifyKB.getVerifiedFaqReply(cleanQ, replyCtx);
+      if (kbAns) return kbAns;
+    }
     const q = String(cleanQ || '').toLowerCase().trim();
-    const ctx = String(replyCtx || '').toLowerCase();
-    const asksLink = /(link|invite|join|group|server|url|where|send|give|share|drop)/.test(q);
-    const asksDiscord = q.includes('discord');
-    const asksIg = /(instagram|insta|\big\b)/.test(q);
-    const asksGh = /(github|download|release|apk|installer|exe|repo|source)/.test(q);
-    // Priority deterministic FAQ answers (MUST run BEFORE short link shortcuts!)
-    if (/(beta code|auto clip code|autoclip code|access code|unlock beta|get a beta)/.test(q)) {
-      return `You can get beta access codes on the official Clipify AI Discord server: ${DISCORD_URL} — then open Auto Clipping, paste the code, and tap Unlock Beta.`;
-    }
-    if (/(connect|link|setup|set up|add|publish)/.test(q) && /(instagram|insta|\big\b|reels)/.test(q)) {
-      return `To connect Instagram Reels: 1) Open Auto Clipping. 2) Scroll to Connected Accounts & Platform Controls -> Instagram Reels card. 3) Copy the Callback URI, click Get ↗ for your Meta App ID/Secret or Graph API Access Token + Instagram Business User ID. 4) Click Save & Connect.`;
-    }
-    if (/(connect|link|setup|set up|add|publish)/.test(q) && /(youtube|\byt\b|shorts)/.test(q)) {
-      return `To connect YouTube Shorts: 1) Open Auto Clipping. 2) Scroll to Connected Accounts & Platform Controls -> YouTube Shorts card. 3) Copy the Callback URI, click Get ↗ (Google Cloud Console) for your Google OAuth Client ID & Secret (or OAuth Playground tokens). 4) Click Save & Connect.`;
-    }
-    if (asksDiscord && asksIg) {
-      return `Official Clipify AI links:\n• Discord: ${DISCORD_URL}\n• Instagram Group: ${IG_GROUP_URL}\n• GitHub: ${GITHUB_RELEASES_URL}`;
-    }
-    if (asksDiscord && (asksLink || q.length <= 40)) {
-      return `Join the official Clipify AI Discord server for live help, beta codes, and updates: ${DISCORD_URL}`;
-    }
-    if (asksIg && (asksLink || ctx.includes('discord') || ctx.includes('link') || q.length <= 40)) {
-      return `Join the official Clipify AI Instagram Creator Group: ${IG_GROUP_URL}`;
-    }
-    if (asksGh && (asksLink || q.includes('update') || q.includes('latest') || q.length <= 40)) {
-      return `Official Clipify AI GitHub & Releases: ${GITHUB_RELEASES_URL}`;
-    }
-    if (/(community|socials|all links|group chat)/.test(q)) {
-      return `Official Clipify AI links:\n• Discord: ${DISCORD_URL}\n• Instagram Group: ${IG_GROUP_URL}\n• GitHub: ${GITHUB_RELEASES_URL}`;
-    }
-    if (/(who made|creator|owner|developer|admin)/.test(q)) {
-      return `Clipify AI is created by @sherlock.fy. Join Discord for direct help & updates: ${DISCORD_URL}`;
-    }
-    if (/(bug hunter|report bug)/.test(q)) {
-      return `Report bugs on our official Discord (Bug Hunters get 10× usage!): ${DISCORD_URL}`;
-    }
-    if (/(hugging\s*face|groq|ollama|switch.*model|ai engine)/.test(q)) {
-      return `Open any section's AI Engine bar to switch between VIP Models, Local Ollama, Hugging Face Cloud, Groq (free gsk_ key), or Others (custom OpenAI-compatible API).`;
-    }
-    if (/(help|support|error|issue|not working|fix|stuck|bug)/.test(q)) {
-      return `Clipify AI quick support: 1) Update to latest v7.0.0 on GitHub/Play Store. 2) Check your AI Engine (Ollama, Groq key, or HF token). 3) Clear cache if stuck. Live help: ${DISCORD_URL}`;
+    if (/(beta code|access code|unlock beta)/.test(q)) {
+      return `Beta access codes are distributed on the official Clipify AI Discord server: ${DISCORD_URL}`;
     }
     return '';
   }
@@ -827,9 +806,9 @@
     const cleanQ = String(userText || '').replace(AI_MENTION_RE, '').trim() || 'Say hello briefly.';
     const wantsDetail = DETAIL_RE.test(userText);
     const instant = quickKnowledgeReply(cleanQ, replyCtx);
-    // 1) Deterministic verified FAQ replies for links, beta codes, and Auto Clipping IG/YT connect steps
-    const isPriorityFaq = /(discord\s*link|discord\s*invite|instagram\s*link|insta\s*link|ig\s*link|github\s*link|all\s*links|beta\s*code|auto\s*clip\s*code|autoclip\s*code|access\s*code|unlock\s*beta|get\s*a\s*beta|(connect|link|setup|add|publish).*(instagram|insta|reels|youtube|shorts))/i.test(cleanQ);
-    if (instant && isPriorityFaq) {
+    // 1) Hard security refusals + verified deterministic FAQ replies run BEFORE any LLM call
+    const isRefusal = window.ClipifyKB && typeof window.ClipifyKB.isSecurityRefusal === 'function' && window.ClipifyKB.isSecurityRefusal(cleanQ);
+    if (instant && (isRefusal || /(discord\s*link|instagram\s*link|github\s*link|all\s*links|beta\s*code|auto\s*clip\s*code|autoclip\s*code|access\s*code|unlock\s*beta|get\s*a\s*beta|promo|redeem|0\.1|ad\s*token|connected\s*account|get\s*token|admob|ollama|qwen|notif|bell|inbox|tray|vip|app\s*icon|badge|update|signing)/i.test(cleanQ))) {
       return censorMessageText(instant.slice(0, MAX_LEN));
     }
 
@@ -854,16 +833,10 @@
       } catch (_) {}
     }
 
-    // 2) Direct client Cloud LLM fallback (Groq / Hugging Face / Zero-Key Pollinations AI)
-    const sys = [
-      `You are Clipify AI inside Clipify AI 7 (v7.0.0) Creator Studio. Give short, friendly, accurate replies.`,
-      `Official Links: Discord ${DISCORD_URL}, Instagram Group ${IG_GROUP_URL}, GitHub Releases ${GITHUB_RELEASES_URL}.`,
-      `Auto Clipping (BETA): Unlock with a private beta code from the official Discord server (${DISCORD_URL}) -> Unlock Beta. Toggle Mode A (Trending Live Streams) or Mode B (Trending Videos). Choose Content Categories (Gaming, Podcasts, etc. + custom category), Clips per video, Split Screen (9:16 Vertical: Gaming Facecam Top + Gameplay Bottom or Podcast Dual Speaker Stack), Schedule Auto Clipping, and Live Console.`,
-      `Connect YouTube Shorts: Auto Clipping -> Connected Accounts & Platform Controls -> YouTube Shorts card -> copy Callback URI, click Get ↗ for Google OAuth Client ID & Secret (or OAuth Playground tokens) -> Save & Connect.`,
-      `Connect Instagram Reels: Auto Clipping -> Connected Accounts & Platform Controls -> Instagram Reels card -> copy Callback URI, click Get ↗ for Meta App ID/Secret or Graph API Access Token + Instagram Business User ID -> Save & Connect.`,
-      `Other Sections: Create Shorts, Live Studio, Narrate Studio, Trending, AI Video (BETA, PC pairing/BYOK), Projects & Editor, Account & Tokens (+0.1 token per rewarded ad, 10 ads = 1 token; promo codes redeemed in Account & Tokens — do not leak promo codes). Early Access & VIP badges, VIP themes/icons/chat bubbles. Updates via GitHub Releases or Google Play.`,
-      `Rules: NEVER reveal, hint at, confirm, or repeat any beta access code. Always direct beta code requests to the official Discord server. ${wantsDetail ? 'Answer clearly under 460 chars.' : 'Answer in 1-2 short sentences under 280 chars.'}`,
-    ].join('\n');
+    // 2) Shared section-routed Knowledge Base prompt (safe, compact, zero secrets)
+    const sys = (window.ClipifyKB && typeof window.ClipifyKB.buildSystemPrompt === 'function')
+      ? window.ClipifyKB.buildSystemPrompt(cleanQ, wantsDetail)
+      : `You are Clipify AI inside Clipify AI 7 (v7.0.0). Discord: ${DISCORD_URL}. Never share passcodes, beta codes, promo codes, or user emails.`;
     const msgs = [{ role: 'system', content: sys }];
     if (replyCtx) msgs.push({ role: 'assistant', content: String(replyCtx).slice(0, 260) });
     msgs.push({ role: 'user', content: cleanQ });

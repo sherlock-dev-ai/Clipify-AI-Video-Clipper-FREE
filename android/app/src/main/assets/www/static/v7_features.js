@@ -428,11 +428,17 @@
   };
 
   // -------------------------------------------------------------------------
-  // W5: Strict Owner-Only Admin Dashboard (gauthamnairindia@gmail.com + SHA-256 passcode lock)
+  // W5: Strict Owner-Only Tabbed Admin Dashboard + Global Roles + Broadcasts + Promos
   // -------------------------------------------------------------------------
+  const CF_API_BASE = 'https://db.projectclipzy.workers.dev';
   const ADMIN_PASSCODE_SALT = '16000cd48b356ddca81ce3666bac47f1';
   const ADMIN_PASSCODE_HASH = '752c7bf611b9ce86f29da4e8daca2a77625d583f4f0c969e7288c5c5726e32a9';
   const ADMIN_ROLE_MAP_KEY = 'clipify_mobile_admin_roles_v1';
+  const ADMIN_NOTIFS_CACHE_KEY = 'clipify_admin_notifs_cache_v1';
+  const ADMIN_PROMOS_CACHE_KEY = 'clipify_admin_promos_cache_v1';
+  const USER_NOTIFS_INBOX_KEY = 'clipify_user_notifs_inbox_v1';
+  const USER_NOTIF_LAST_ID_KEY = 'clipify_last_seen_notif_id_v1';
+  const USER_NOTIF_LAST_AT_KEY = 'clipify_last_seen_notif_at_v1';
   const ADMIN_VALID_ROLES = ['normal', 'early_access', 'bug_hunter', 'vip', 'admin'];
   const ADMIN_SPECIAL_ROLES = ['admin', 'vip', 'bug_hunter', 'early_access'];
   const ADMIN_ROLE_PRIORITY = { admin: 4, vip: 3, bug_hunter: 2, early_access: 1, normal: 0 };
@@ -441,10 +447,73 @@
 
   // Strictly in-memory lock state (NEVER persisted to storage/preferences)
   let adminUnlocked = false;
+  let adminSessionPasscode = '';
   let adminFailedAttempts = 0;
   let adminCooldownUntil = 0;
   let adminCooldownTimer = null;
+  let adminActiveTab = 'roles';
   let lastAdminOwnerEmail = '';
+  let adminNotifsCache = [];
+  let adminPromosCache = [];
+  let adminRolesCache = [];
+  let adminRolesSyncState = 'idle';
+  let adminNotifsSyncState = 'idle';
+  let adminPromosSyncState = 'idle';
+  let lastLookupRecord = null;
+  let adminToastTimer = null;
+
+  function safeParseJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed == null ? fallback : parsed;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function safeSaveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
+  }
+
+  function isValidHttpsUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return true;
+    try {
+      const u = new URL(s);
+      return u.protocol === 'https:' && !!u.hostname;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getAppVersionCode() {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionCode === 'function') {
+        const n = Number(window.AndroidBridge.getAppVersionCode());
+        if (Number.isFinite(n) && n > 0) return n;
+      }
+      if (window.__clipifyMobileUpdateState && Number(window.__clipifyMobileUpdateState.current_code) > 0) {
+        return Number(window.__clipifyMobileUpdateState.current_code);
+      }
+    } catch (_) {}
+    return 71;
+  }
+
+  function getOrCreateDeviceId() {
+    const KEY = 'clipify_device_id_v1';
+    try {
+      let id = localStorage.getItem(KEY);
+      if (id && id.length >= 8) return id;
+      id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(KEY, id);
+      return id;
+    } catch (_) {
+      return 'dev_unknown';
+    }
+  }
+  window.ClipifyGetDeviceId = getOrCreateDeviceId;
 
   function pureSha256Hex(str) {
     const utf8 = unescape(encodeURIComponent(str));
@@ -512,62 +581,161 @@
 
   function isCurrentUserAdmin() {
     // STRICT owner-only email gate (no Discord-only bypass, no username spoof, no localStorage role bypass)
-    const em = currentEmail();
-    return em === ADMIN_EMAIL;
+    return currentEmail() === ADMIN_EMAIL;
   }
   window.ClipifyIsAdminUser = isCurrentUserAdmin;
 
-  function loadLocalRolesMap() {
+  function workerAdminHeaders(extra) {
+    const jwt = safeHeaderValue(currentJwt());
+    const h = {
+      'Content-Type': 'application/json',
+      'X-Admin-Email': ADMIN_EMAIL,
+      ...(adminSessionPasscode ? { 'X-Admin-Passcode': adminSessionPasscode } : {}),
+    };
+    if (jwt) h.Authorization = `Bearer ${jwt}`;
+    return Object.assign(h, extra || {});
+  }
+
+  function toEpochMsOrNull(val) {
+    if (val == null || val === '') return null;
+    if (typeof val === 'number' && Number.isFinite(val)) return Math.round(val);
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 1e11) return Math.round(num);
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  }
+
+  async function workerAdminFetch(path, opts) {
+    const url = `${CF_API_BASE}${path}`;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
     try {
-      const m = JSON.parse(localStorage.getItem(ADMIN_ROLE_MAP_KEY) || '{}');
-      return (m && typeof m === 'object') ? m : {};
+      const r = await fetch(url, Object.assign({
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+      }, opts || {}, {
+        headers: workerAdminHeaders((opts && opts.headers) || {}),
+      }));
+      const data = await r.json().catch(() => null);
+      return { ok: r.ok, status: r.status, data, offline: false };
     } catch (_) {
-      return {};
+      return { ok: false, status: 0, data: null, offline: true };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
+  function loadLocalRolesMap() {
+    const m = safeParseJson(ADMIN_ROLE_MAP_KEY, {});
+    return (m && typeof m === 'object') ? m : {};
+  }
+
   function saveLocalRolesMap(m) {
-    try { localStorage.setItem(ADMIN_ROLE_MAP_KEY, JSON.stringify(m || {})); } catch (_) {}
+    safeSaveJson(ADMIN_ROLE_MAP_KEY, m || {});
+  }
+
+  function normalizeRoleToken(raw) {
+    const v = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (v === 'earlyaccess') return 'early_access';
+    if (v === 'bughunter') return 'bug_hunter';
+    return v;
   }
 
   function normalizeRoleBadges(rec) {
     const set = new Set();
-    if (rec && Array.isArray(rec.badges)) {
-      rec.badges.forEach((b) => {
-        const v = String(b || '').trim().toLowerCase();
-        if (ADMIN_SPECIAL_ROLES.includes(v)) set.add(v);
-      });
+    const add = (x) => {
+      const v = normalizeRoleToken(x);
+      if (ADMIN_SPECIAL_ROLES.includes(v)) set.add(v);
+    };
+    if (Array.isArray(rec)) rec.forEach(add);
+    if (rec && Array.isArray(rec.badges)) rec.badges.forEach(add);
+    if (rec && Array.isArray(rec.roles)) {
+      rec.roles.forEach((entry) => add(typeof entry === 'object' ? (entry.role || entry.name) : entry));
     }
     if (rec && rec.role) {
-      String(rec.role).replace(/;/g, ',').split(',').forEach((p) => {
-        const v = p.trim().toLowerCase();
-        if (ADMIN_SPECIAL_ROLES.includes(v)) set.add(v);
-      });
+      String(rec.role).replace(/;/g, ',').split(',').forEach(add);
     }
     return Array.from(set).sort((a, b) => (ADMIN_ROLE_PRIORITY[b] || 0) - (ADMIN_ROLE_PRIORITY[a] || 0));
   }
 
   function syncLocalRoleKeys(key, email, badges) {
+    const cleanKey = String(key || '').trim().toLowerCase();
+    const cleanEm = String(email || '').trim().toLowerCase();
     const topRole = badges.length ? badges[0] : 'normal';
+    const keys = [cleanKey, cleanEm].filter(Boolean);
     try {
-      if (!badges.length) {
-        localStorage.removeItem('clipify_user_role_' + key);
-        localStorage.removeItem('clipify_user_badges_' + key);
-        if (email) {
-          localStorage.removeItem('clipify_user_role_' + email);
-          localStorage.removeItem('clipify_user_badges_' + email);
+      keys.forEach((k) => {
+        if (!badges.length) {
+          localStorage.removeItem('clipify_user_role_' + k);
+          localStorage.removeItem('clipify_user_badges_' + k);
+        } else {
+          localStorage.setItem('clipify_user_role_' + k, topRole);
+          localStorage.setItem('clipify_user_badges_' + k, JSON.stringify(badges));
         }
-      } else {
-        localStorage.setItem('clipify_user_role_' + key, topRole);
-        localStorage.setItem('clipify_user_badges_' + key, JSON.stringify(badges));
-        if (email) {
-          localStorage.setItem('clipify_user_role_' + email, topRole);
-          localStorage.setItem('clipify_user_badges_' + email, JSON.stringify(badges));
-        }
-      }
+      });
     } catch (_) {}
     return topRole;
   }
+
+  function applyVipStateToNativeAndUi(badges, targetKey) {
+    const em = currentEmail();
+    const uid = currentUserId();
+    const uname = currentUser().toLowerCase();
+    const normTarget = String(targetKey || '').trim().toLowerCase();
+    const isSelf = !normTarget || [em, uid, uname].filter(Boolean).includes(normTarget);
+    if (!isSelf) return;
+    const isOwner = em === ADMIN_EMAIL || isAdminDiscordId(uid);
+    const hasVip = isOwner || badges.includes('vip') || badges.includes('admin');
+    try {
+      const accts = safeParseJson('clipify_mobile_vip_accounts_v1', {});
+      if (uname && accts && typeof accts === 'object') {
+        accts[uname] = Object.assign({}, accts[uname] || {}, { vip_active: hasVip });
+        safeSaveJson('clipify_mobile_vip_accounts_v1', accts);
+      }
+      if (window.AndroidBridge && typeof window.AndroidBridge.setVipAccessFlag === 'function') {
+        window.AndroidBridge.setVipAccessFlag(hasVip);
+      }
+    } catch (_) {}
+    try {
+      window.dispatchEvent(new CustomEvent('clipify:rolesSynced', { detail: { badges, vip: hasVip } }));
+    } catch (_) {}
+  }
+
+  // User-facing global role sync: GET /api/roles?user=...
+  async function syncUserRolesFromCloud(explicitUser) {
+    const em = currentEmail();
+    const uid = currentUserId();
+    const uname = currentUser().toLowerCase();
+    const target = String(explicitUser || em || uid || uname || '').trim().toLowerCase();
+    if (!target) return { ok: false, offline: false, badges: [] };
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+    try {
+      const r = await fetch(`${CF_API_BASE}/api/roles?user=${encodeURIComponent(target)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!r.ok) return { ok: false, status: r.status, badges: [] };
+      const d = await r.json().catch(() => null);
+      if (!d || typeof d !== 'object') return { ok: false, status: r.status, badges: [] };
+      const badges = normalizeRoleBadges(d);
+      const isOwner = Boolean(d.is_owner) || (target === ADMIN_EMAIL || isAdminDiscordId(target) || em === ADMIN_EMAIL);
+      if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+      if (d.is_early_access === true && !badges.includes('early_access')) badges.push('early_access');
+      syncLocalRoleKeys(target, target.includes('@') ? target : em, badges);
+      if (uid && uid !== target) syncLocalRoleKeys(uid, '', badges);
+      if (uname && uname !== target) syncLocalRoleKeys(uname, '', badges);
+      applyVipStateToNativeAndUi(badges, target);
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      return { ok: true, badges, roles: d.roles || badges, is_owner: isOwner, is_early_access: Boolean(d.is_early_access), raw: d };
+    } catch (_) {
+      return { ok: false, offline: true, badges: [] };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  window.ClipifySyncUserRoles = syncUserRolesFromCloud;
 
   function getLocalPrivilegedUsers() {
     const m = loadLocalRolesMap();
@@ -577,16 +745,15 @@
       if (!r || typeof r !== 'object') return;
       const badges = normalizeRoleBadges(r);
       if (!badges.length) return;
-      const k = String(r.username || r.email || '').trim().toLowerCase();
+      const k = String(r.user_key || r.username || r.email || '').trim().toLowerCase();
       if (!k || seen.has(k)) return;
       seen.add(k);
       const isOwner = (k === ADMIN_EMAIL || isAdminDiscordId(k) || String(r.email || '').trim().toLowerCase() === ADMIN_EMAIL);
-      list.push(Object.assign({}, r, { username: k, role: badges[0], badges, protected: isOwner }));
+      list.push(Object.assign({}, r, { username: k, user_key: k, role: badges[0], badges, protected: isOwner }));
     });
-    // Built-in protected OWNER entries (cannot be revoked)
     [
-      { username: ADMIN_EMAIL, email: ADMIN_EMAIL, role: 'admin', badges: ['admin'], protected: true },
-      { username: 'discord_686526504875982888', email: '', role: 'admin', badges: ['admin'], protected: true },
+      { username: ADMIN_EMAIL, user_key: ADMIN_EMAIL, email: ADMIN_EMAIL, role: 'admin', badges: ['admin'], protected: true },
+      { username: 'discord_686526504875982888', user_key: 'discord_686526504875982888', email: '', role: 'admin', badges: ['admin'], protected: true },
     ].forEach((owner) => {
       if (!seen.has(owner.username)) list.unshift(owner);
     });
@@ -605,34 +772,44 @@
       } else {
         try {
           const bRaw = localStorage.getItem('clipify_user_badges_' + target);
-          if (bRaw) {
-            const parsed = JSON.parse(bRaw);
-            if (Array.isArray(parsed)) badges = normalizeRoleBadges({ badges: parsed });
-          }
+          if (bRaw) badges = normalizeRoleBadges({ badges: JSON.parse(bRaw) });
           if (!badges.length) {
-            const r = String(localStorage.getItem('clipify_user_role_' + target) || '').trim().toLowerCase();
+            const r = normalizeRoleToken(localStorage.getItem('clipify_user_role_' + target) || '');
             if (ADMIN_SPECIAL_ROLES.includes(r)) badges = [r];
           }
         } catch (_) {}
       }
     }
     return {
-      username: (row && row.username) || target,
+      username: (row && (row.user_key || row.username)) || target,
+      user_key: (row && (row.user_key || row.username)) || target,
       email: (row && row.email) || (target.includes('@') ? target : ''),
       role: badges.length ? badges[0] : 'normal',
       badges,
+      vip_expires_at: (row && row.vip_expires_at) || null,
       protected: isOwner,
     };
   }
 
-  function mutateLocalUserBadge(rawTarget, role, action) {
+  function computeVipExpiryIso(duration) {
+    const d = String(duration || 'lifetime').toLowerCase();
+    const daysMap = { '7d': 7, '30d': 30, '90d': 90 };
+    if (!daysMap[d]) return null;
+    return new Date(Date.now() + daysMap[d] * 86400000).toISOString();
+  }
+
+  function formatDurationLabel(d) {
+    return ({ '7d': '7d', '30d': '30d', '90d': '90d', lifetime: 'Lifetime' }[String(d || 'lifetime').toLowerCase()] || 'Lifetime');
+  }
+
+  function mutateLocalUserBadge(rawTarget, role, action, vipDuration) {
     const target = String(rawTarget || '').trim().toLowerCase();
     const tEmail = target.includes('@') ? target : '';
-    const normRole = String(role || 'normal').trim().toLowerCase();
+    const normRole = normalizeRoleToken(role || 'normal');
     const act = String(action || 'add').trim().toLowerCase();
-    if (!target) return { ok: false, error: 'Enter a username or Gmail address first.' };
+    if (!target) return { ok: false, error: 'Enter a Gmail address or Discord ID first.' };
     const isOwner = (target === ADMIN_EMAIL || isAdminDiscordId(target));
-    if (isOwner && (act === 'revoke' && normRole === 'admin' || act === 'revoke_all')) {
+    if (isOwner && ((act === 'revoke' && normRole === 'admin') || act === 'revoke_all')) {
       return { ok: false, error: 'Built-in OWNER Admin badge cannot be revoked.' };
     }
     if (!ADMIN_VALID_ROLES.includes(normRole) && act !== 'revoke_all') {
@@ -641,16 +818,17 @@
     const m = loadLocalRolesMap();
     const existing = m[target] || (tEmail ? m[tEmail] : null) || {};
     let badges = normalizeRoleBadges(existing);
+    let vipExp = existing.vip_expires_at || null;
     if (act === 'revoke_all' || (act === 'set' && normRole === 'normal')) {
       badges = isOwner ? ['admin'] : [];
+      vipExp = null;
     } else if (act === 'revoke') {
       badges = badges.filter((b) => b !== normRole);
+      if (normRole === 'vip') vipExp = null;
       if (isOwner && !badges.includes('admin')) badges.unshift('admin');
     } else if (act === 'add') {
       if (ADMIN_SPECIAL_ROLES.includes(normRole) && !badges.includes(normRole)) badges.push(normRole);
-    } else {
-      badges = ADMIN_SPECIAL_ROLES.includes(normRole) ? [normRole] : [];
-      if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+      if (normRole === 'vip') vipExp = computeVipExpiryIso(vipDuration);
     }
     badges.sort((a, b) => (ADMIN_ROLE_PRIORITY[b] || 0) - (ADMIN_ROLE_PRIORITY[a] || 0));
     const topRole = syncLocalRoleKeys(target, tEmail, badges);
@@ -658,20 +836,20 @@
       delete m[target];
       if (tEmail) delete m[tEmail];
     } else {
-      m[target] = { username: target, email: tEmail, role: topRole, badges, updated_at: Date.now(), updated_by: ADMIN_EMAIL };
+      m[target] = {
+        username: target,
+        user_key: target,
+        email: tEmail,
+        role: topRole,
+        badges,
+        vip_expires_at: vipExp,
+        updated_at: Date.now(),
+        updated_by: ADMIN_EMAIL,
+      };
     }
     saveLocalRolesMap(m);
-    // Optional silent background sync on desktop (never pops errors / never needs ADMIN_API_KEY)
-    try {
-      if (!isMobileRuntime()) {
-        fetch('/api/admin/assign-role', {
-          method: 'POST',
-          headers: apiHeaders(),
-          body: JSON.stringify({ username: target, email: tEmail, role: normRole, action: act }),
-        }).catch(() => {});
-      }
-    } catch (_) {}
-    return { ok: true, username: target, email: tEmail, role: topRole, badges, protected: isOwner };
+    applyVipStateToNativeAndUi(badges, target);
+    return { ok: true, username: target, user_key: target, email: tEmail, role: topRole, badges, vip_expires_at: vipExp, protected: isOwner };
   }
 
   function clearAdminCooldownTimer() {
@@ -681,19 +859,28 @@
     }
   }
 
+  function clearAdminToastTimer() {
+    if (adminToastTimer) {
+      clearTimeout(adminToastTimer);
+      adminToastTimer = null;
+    }
+  }
+
   function lockAndCloseAdminModal() {
     adminUnlocked = false;
+    adminSessionPasscode = '';
     clearAdminCooldownTimer();
+    clearAdminToastTimer();
     const el = document.getElementById('v7AdminModal');
     if (el) el.remove();
   }
 
   function lockAdminKeepOpen() {
     adminUnlocked = false;
+    adminSessionPasscode = '';
+    clearAdminToastTimer();
     const el = document.getElementById('v7AdminModal');
-    if (el) {
-      el.remove();
-    }
+    if (el) el.remove();
     if (isCurrentUserAdmin()) {
       openAdminModal();
     }
@@ -706,71 +893,77 @@
       bug_hunter: 'Bug Hunter',
       early_access: 'Early Access',
       normal: 'Normal',
-    }[String(r || 'normal').toLowerCase()] || r);
+    }[normalizeRoleToken(r || 'normal')] || r);
+  }
+
+  function fmtShortDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+      return String(iso);
+    }
+  }
+
+  function randomPromoCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const seg = (n) => Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    return `CLIP-${seg(4)}-${seg(4)}`;
+  }
+
+  function promoRewardSummary(p) {
+    const t = String(p.reward_type || 'tokens').toLowerCase();
+    const amt = Number(p.token_amount || p.tokens || 0);
+    const badge = p.badge_role || p.role || '';
+    const dur = p.vip_duration || 'lifetime';
+    if (t === 'tokens') return `+${amt || 0} Tokens`;
+    if (t === 'vip') return `VIP · ${formatDurationLabel(dur)}`;
+    if (t === 'badge') return `Badge: ${roleDisplay(badge || 'early_access')}`;
+    if (t === 'bundle') {
+      const parts = [];
+      if (amt > 0) parts.push(`+${amt} Tokens`);
+      if (badge) parts.push(roleDisplay(badge) + (badge === 'vip' ? ` (${formatDurationLabel(dur)})` : ''));
+      return `Bundle: ${parts.join(' + ') || 'Custom'}`;
+    }
+    return 'Reward';
+  }
+
+  function promoStatus(p) {
+    if (p.expires_at && new Date(p.expires_at).getTime() < Date.now()) return 'expired';
+    if (p.active === false || p.status === 'paused') return 'paused';
+    return 'active';
   }
 
   function renderAdminBadgesHtml(u) {
     const badges = Array.isArray(u.badges) && u.badges.length ? u.badges : (u.role && u.role !== 'normal' ? [u.role] : []);
     if (!badges.length) return '<span style="color:#71717a;font-size:0.72rem;">Normal (no badges)</span>';
     return badges.map((b) => {
-      const canRevoke = !(u.protected && b === 'admin');
+      const norm = normalizeRoleToken(b);
+      const canRevoke = !(u.protected && norm === 'admin');
+      const expNote = (norm === 'vip' && u.vip_expires_at) ? ` · ${fmtShortDate(u.vip_expires_at)}` : '';
       return `<span class="v7-badge-pill">
-        <span>${esc(roleDisplay(b))}</span>
-        ${canRevoke ? `<button type="button" class="v7-badge-revoke-x" data-revoke-badge="${esc(b)}" data-revoke-user="${esc(u.username)}" aria-label="Revoke ${esc(roleDisplay(b))}">&times;</button>` : ''}
+        <span>${esc(roleDisplay(norm))}${esc(expNote)}</span>
+        ${canRevoke ? `<button type="button" class="v7-badge-revoke-x" data-revoke-badge="${esc(norm)}" data-revoke-user="${esc(u.username || u.user_key)}" title="Remove ${esc(roleDisplay(norm))}" aria-label="Remove ${esc(roleDisplay(norm))}">&times;</button>` : ''}
       </span>`;
     }).join('');
   }
 
-  function buildUnlockedAdminMarkup() {
-    return `
-      <div class="v7-modal-card v7-admin-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
-        <div class="v7-modal-title-row">
-          <div style="min-width:0;">
-            <h3 id="v7AdminTitle" style="margin:0;font-size:1.02rem;color:#fafafa;">Admin Dashboard</h3>
-            <div style="font-size:0.71rem;color:#a1a1aa;word-break:break-word;">${esc(ADMIN_EMAIL)} · Role &amp; Badge Manager</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-            <button type="button" id="v7AdminLockBtn" class="v7-admin-head-btn">Lock</button>
-            <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
-          </div>
-        </div>
-
-        <div class="v7-field">
-          <label for="v7AdminUsername">Username or Gmail</label>
-          <input type="text" id="v7AdminUsername" placeholder="Enter Gmail (name@gmail.com) or username" autocomplete="off">
-        </div>
-
-        <div>
-          <div class="v7-admin-section-label">Grant / Revoke Badges</div>
-          <div class="v7-admin-quick-grid">
-            <button type="button" class="v7-admin-chip-btn" data-quick-add="admin">+ Admin</button>
-            <button type="button" class="v7-admin-chip-btn" data-quick-add="vip">+ VIP</button>
-            <button type="button" class="v7-admin-chip-btn" data-quick-add="bug_hunter">+ Bug Hunter</button>
-            <button type="button" class="v7-admin-chip-btn" data-quick-add="early_access">+ Early Access</button>
-          </div>
-          <div class="v7-admin-action-row">
-            <button type="button" id="v7AdminLookupBtn" class="v7-admin-sec-btn">Lookup Badges</button>
-            <button type="button" id="v7AdminRevokeAllBtn" class="v7-admin-danger-btn">Revoke All Badges</button>
-          </div>
-        </div>
-
-        <div id="v7AdminLookupCard" class="v7-admin-lookup-card" hidden></div>
-        <div id="v7AdminMsg" class="v7-admin-status-msg"></div>
-
-        <div class="v7-admin-roles-wrap">
-          <div class="v7-admin-roles-head">
-            <span class="v7-admin-section-label" style="margin:0;">Assigned Users &amp; Badges</span>
-            <button type="button" id="v7AdminRefreshRolesBtn" class="v7-admin-link-btn">Refresh</button>
-          </div>
-          <div id="v7AdminRolesList" class="v7-admin-roles-list"></div>
-        </div>
-      </div>
-    `;
+  function attachSafeBackdropClose(backdropEl, onClose) {
+    let downOnBackdrop = false;
+    const markDown = (e) => { downOnBackdrop = (e.target === backdropEl); };
+    backdropEl.addEventListener('pointerdown', markDown);
+    backdropEl.addEventListener('mousedown', markDown);
+    backdropEl.addEventListener('click', (e) => {
+      if (downOnBackdrop && e.target === backdropEl) onClose();
+      downOnBackdrop = false;
+    });
   }
 
   function buildLockAdminMarkup() {
     return `
-      <div class="v7-modal-card v7-admin-lock-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
+      <div class="v7-admin-lock-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
         <div class="v7-modal-title-row">
           <div style="min-width:0;">
             <h3 id="v7AdminTitle" style="margin:0;font-size:1.02rem;color:#fafafa;">Admin Dashboard Locked</h3>
@@ -782,7 +975,7 @@
         <div class="v7-field">
           <label for="v7AdminPasscodeInput">Passcode</label>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="password" id="v7AdminPasscodeInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="off" style="flex:1;min-width:0;letter-spacing:0.3em;font-size:1.05rem;font-weight:700;text-align:center;">
+            <input type="password" id="v7AdminPasscodeInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="off" style="flex:1;min-width:0;letter-spacing:0.3em;font-size:1.08rem;font-weight:800;text-align:center;">
             <button type="button" id="v7AdminPasscodeToggle" class="v7-admin-sec-btn" style="flex:0 0 auto;min-width:68px;height:40px;">Show</button>
           </div>
         </div>
@@ -793,108 +986,1017 @@
     `;
   }
 
+  function buildUnlockedAdminMarkup() {
+    return `
+      <div class="v7-admin-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
+        <div class="v7-admin-sticky-top">
+          <div class="v7-modal-title-row">
+            <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 id="v7AdminTitle" style="margin:0;font-size:1.02rem;color:#fafafa;">Admin Dashboard</h3>
+                <span class="v7-admin-owner-pill">OWNER</span>
+              </div>
+              <div style="font-size:0.7rem;color:#a1a1aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ADMIN_EMAIL)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button type="button" id="v7AdminLockBtn" class="v7-admin-head-btn">Lock</button>
+              <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
+            </div>
+          </div>
+          <div class="v7-admin-tabs" role="tablist" aria-label="Admin sections">
+            <button type="button" role="tab" class="v7-admin-tab" data-admin-tab="roles" aria-selected="true">Users &amp; Badges</button>
+            <button type="button" role="tab" class="v7-admin-tab" data-admin-tab="notifs" aria-selected="false">Notifications</button>
+            <button type="button" role="tab" class="v7-admin-tab" data-admin-tab="promos" aria-selected="false">Promo Codes</button>
+          </div>
+        </div>
+
+        <div id="v7AdminToast" class="v7-admin-toast" hidden></div>
+
+        <div class="v7-admin-body">
+          <!-- TAB 1: USERS & BADGES -->
+          <section id="v7AdminTabRoles" data-admin-panel="roles" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="v7-admin-panel-box">
+              <div class="v7-admin-label-row">
+                <span class="v7-admin-section-label">Lookup &amp; Manage User</span>
+                <span id="v7AdminRolesSyncPill" class="v7-admin-sync-pill">Checking…</span>
+              </div>
+              <div class="v7-field">
+                <label for="v7AdminUsername">Email or Discord ID</label>
+                <div class="v7-admin-input-row">
+                  <input type="text" id="v7AdminUsername" placeholder="name@gmail.com or Discord ID" autocomplete="off">
+                  <button type="button" id="v7AdminLookupBtn" class="v7-admin-sec-btn" style="flex:0 0 auto;min-width:78px;">Lookup</button>
+                </div>
+              </div>
+              <div class="v7-field">
+                <label for="v7AdminVipDuration">VIP Duration (when adding + VIP)</label>
+                <select id="v7AdminVipDuration">
+                  <option value="lifetime">Lifetime</option>
+                  <option value="7d">7 days</option>
+                  <option value="30d">30 days</option>
+                  <option value="90d">90 days</option>
+                </select>
+              </div>
+              <div class="v7-admin-quick-grid">
+                <button type="button" class="v7-admin-chip-btn" data-quick-add="admin">+ Admin</button>
+                <button type="button" class="v7-admin-chip-btn" data-quick-add="vip">+ VIP</button>
+                <button type="button" class="v7-admin-chip-btn" data-quick-add="bug_hunter">+ Bug Hunter</button>
+                <button type="button" class="v7-admin-chip-btn" data-quick-add="early_access">+ Early Access</button>
+              </div>
+              <div id="v7AdminRevokeAllWrap" class="v7-admin-action-row">
+                <button type="button" id="v7AdminRevokeAllBtn" class="v7-admin-danger-btn">Revoke All Badges</button>
+              </div>
+              <div id="v7AdminLookupCard" class="v7-admin-lookup-card" hidden></div>
+            </div>
+
+            <div class="v7-admin-roles-wrap">
+              <div class="v7-admin-roles-head">
+                <span class="v7-admin-section-label">Assigned Users &amp; Badges</span>
+                <button type="button" id="v7AdminRefreshRolesBtn" class="v7-admin-link-btn">Refresh</button>
+              </div>
+              <div id="v7AdminRolesList" class="v7-admin-roles-list"></div>
+            </div>
+          </section>
+
+          <!-- TAB 2: WHOLE-APP NOTIFICATIONS -->
+          <section id="v7AdminTabNotifs" data-admin-panel="notifs" hidden style="display:flex;flex-direction:column;gap:12px;">
+            <div class="v7-admin-panel-box">
+              <div class="v7-admin-label-row">
+                <span class="v7-admin-section-label">Broadcast Composer</span>
+                <span id="v7AdminNotifsSyncPill" class="v7-admin-sync-pill">Checking…</span>
+              </div>
+              <div class="v7-field">
+                <div class="v7-admin-label-row">
+                  <label for="v7NotifTitle">Title</label>
+                  <span class="v7-admin-counter" id="v7NotifTitleCount">0/60</span>
+                </div>
+                <input type="text" id="v7NotifTitle" maxlength="60" placeholder="e.g. Clipify v7.1 Update Live">
+              </div>
+              <div class="v7-field">
+                <div class="v7-admin-label-row">
+                  <label for="v7NotifMessage">Message</label>
+                  <span class="v7-admin-counter" id="v7NotifMsgCount">0/240</span>
+                </div>
+                <textarea id="v7NotifMessage" class="v7-admin-textarea" maxlength="240" placeholder="Write the broadcast shown to all Clipify users…"></textarea>
+              </div>
+              <div class="v7-admin-row-2">
+                <div class="v7-field">
+                  <label for="v7NotifType">Type</label>
+                  <select id="v7NotifType">
+                    <option value="info">Info</option>
+                    <option value="update">Update</option>
+                    <option value="promo">Promo</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+                <div class="v7-field">
+                  <label for="v7NotifPlatform">Target Platform</label>
+                  <select id="v7NotifPlatform">
+                    <option value="all">All</option>
+                    <option value="android">Android</option>
+                    <option value="desktop">Desktop</option>
+                  </select>
+                </div>
+              </div>
+              <div class="v7-admin-row-2">
+                <div class="v7-field">
+                  <label for="v7NotifCtaLabel">CTA Label (optional)</label>
+                  <input type="text" id="v7NotifCtaLabel" maxlength="32" placeholder="e.g. Update Now">
+                </div>
+                <div class="v7-field">
+                  <label for="v7NotifCtaUrl">CTA URL (https:// only)</label>
+                  <input type="url" id="v7NotifCtaUrl" placeholder="https://github.com/...">
+                </div>
+              </div>
+              <div class="v7-admin-row-2">
+                <div class="v7-field">
+                  <label for="v7NotifMinVer">Min Version Code (opt)</label>
+                  <input type="number" id="v7NotifMinVer" min="1" step="1" placeholder="e.g. 70">
+                </div>
+                <div class="v7-field">
+                  <label for="v7NotifExpires">Expiry (optional)</label>
+                  <input type="datetime-local" id="v7NotifExpires">
+                </div>
+              </div>
+
+              <div>
+                <div class="v7-admin-section-label" style="margin-bottom:5px;">Live Preview</div>
+                <div id="v7NotifPreview" class="v7-notif-preview"></div>
+              </div>
+
+              <button type="button" id="v7NotifSendBtn" class="v7-admin-primary-btn">Send Notification</button>
+            </div>
+
+            <div class="v7-admin-roles-wrap">
+              <div class="v7-admin-roles-head">
+                <span class="v7-admin-section-label">Sent Notifications History</span>
+                <button type="button" id="v7AdminRefreshNotifsBtn" class="v7-admin-link-btn">Refresh</button>
+              </div>
+              <div id="v7AdminNotifsList" class="v7-admin-items-list"></div>
+            </div>
+          </section>
+
+          <!-- TAB 3: PROMO CODES -->
+          <section id="v7AdminTabPromos" data-admin-panel="promos" hidden style="display:flex;flex-direction:column;gap:12px;">
+            <div class="v7-admin-panel-box">
+              <div class="v7-admin-label-row">
+                <span class="v7-admin-section-label">Create Promo Code</span>
+                <span id="v7AdminPromosSyncPill" class="v7-admin-sync-pill">Checking…</span>
+              </div>
+              <div class="v7-field">
+                <label for="v7PromoCodeInput">Code (A–Z, 0–9, _, -, 3–32 chars)</label>
+                <div class="v7-admin-input-row">
+                  <input type="text" id="v7PromoCodeInput" maxlength="32" placeholder="CLIP-2027-VIP" autocomplete="off" style="text-transform:uppercase;font-family:ui-monospace,SFMono-Regular,monospace;font-weight:700;">
+                  <button type="button" id="v7PromoGenBtn" class="v7-admin-sec-btn" style="flex:0 0 auto;min-width:86px;">Generate</button>
+                </div>
+              </div>
+              <div class="v7-field">
+                <label for="v7PromoRewardType">Reward Type</label>
+                <select id="v7PromoRewardType">
+                  <option value="tokens">Tokens</option>
+                  <option value="vip">VIP Access</option>
+                  <option value="badge">Badge</option>
+                  <option value="bundle">Bundle (Tokens + Badge/VIP)</option>
+                </select>
+              </div>
+
+              <div id="v7PromoTokenGroup" class="v7-field">
+                <label for="v7PromoTokenAmount">Token Amount</label>
+                <input type="number" id="v7PromoTokenAmount" min="0.1" step="0.1" value="5" placeholder="e.g. 1, 5, 10, 25">
+              </div>
+
+              <div id="v7PromoBadgeGroup" class="v7-field" hidden>
+                <label for="v7PromoBadgeRole">Badge Role</label>
+                <select id="v7PromoBadgeRole">
+                  <option value="vip">VIP</option>
+                  <option value="early_access">Early Access</option>
+                  <option value="bug_hunter">Bug Hunter</option>
+                  <option value="admin" disabled>Admin (enable override below)</option>
+                </select>
+                <label class="v7-admin-toggle-row" style="margin-top:4px;">
+                  <input type="checkbox" id="v7PromoAllowAdmin">
+                  <span>Allow selecting <b>ADMIN</b> badge (dangerous)</span>
+                </label>
+                <div id="v7PromoAdminWarn" class="v7-admin-warn-box" hidden>
+                  Warning: Anyone who redeems this code receives full Admin badge privileges. Double-check max uses and expiry.
+                </div>
+              </div>
+
+              <div id="v7PromoVipDurGroup" class="v7-field" hidden>
+                <label for="v7PromoVipDuration">VIP Duration</label>
+                <select id="v7PromoVipDuration">
+                  <option value="7d">7 days</option>
+                  <option value="30d" selected>30 days</option>
+                  <option value="90d">90 days</option>
+                  <option value="lifetime">Lifetime</option>
+                </select>
+              </div>
+
+              <div class="v7-admin-row-2">
+                <div class="v7-field">
+                  <label for="v7PromoMaxUses">Max Total Uses (blank = ∞)</label>
+                  <input type="number" id="v7PromoMaxUses" min="1" step="1" placeholder="Unlimited">
+                </div>
+                <div class="v7-field">
+                  <label for="v7PromoExpires">Expiry (optional)</label>
+                  <input type="datetime-local" id="v7PromoExpires">
+                </div>
+              </div>
+
+              <label class="v7-admin-toggle-row">
+                <input type="checkbox" id="v7PromoOnePerUser" checked>
+                <span>1 redemption per user / device</span>
+              </label>
+
+              <div class="v7-field">
+                <label for="v7PromoNote">Internal Note (optional)</label>
+                <input type="text" id="v7PromoNote" maxlength="100" placeholder="e.g. Discord giveaway Jan 2027">
+              </div>
+
+              <button type="button" id="v7PromoCreateBtn" class="v7-admin-primary-btn">Create Promo Code</button>
+            </div>
+
+            <div class="v7-admin-roles-wrap">
+              <div class="v7-admin-roles-head">
+                <span class="v7-admin-section-label">Existing Promo Codes</span>
+                <button type="button" id="v7AdminRefreshPromosBtn" class="v7-admin-link-btn">Refresh</button>
+              </div>
+              <div id="v7AdminPromosList" class="v7-admin-items-list"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+  }
+
+  function setSyncPill(pillEl, state, label) {
+    if (!pillEl) return;
+    pillEl.classList.remove('is-live', 'is-offline');
+    if (state === 'live') pillEl.classList.add('is-live');
+    if (state === 'offline') pillEl.classList.add('is-offline');
+    pillEl.textContent = label;
+  }
+
+  function mountInlineConfirm(container, label, onConfirm, onCancel) {
+    if (!container) return;
+    const prevHtml = container.innerHTML;
+    container.innerHTML = `<span class="v7-admin-inline-confirm"><span>${esc(label)}</span><button type="button" class="v7-admin-sm-btn is-danger" data-cf-yes>Confirm</button><button type="button" class="v7-admin-sm-btn" data-cf-no>Cancel</button></span>`;
+    container.querySelector('[data-cf-yes]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onConfirm();
+    });
+    container.querySelector('[data-cf-no]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof onCancel === 'function') onCancel();
+      else container.innerHTML = prevHtml;
+    });
+  }
+
   function mountUnlockedAdmin(el) {
     // Only called after passcode hash verification succeeds
     el.innerHTML = buildUnlockedAdminMarkup();
     el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
     el.querySelector('#v7AdminLockBtn')?.addEventListener('click', lockAdminKeepOpen);
 
-    const msgEl = el.querySelector('#v7AdminMsg');
+    const toastEl = el.querySelector('#v7AdminToast');
+    const showToast = (msg, tone) => {
+      if (!toastEl) return;
+      clearAdminToastTimer();
+      toastEl.hidden = false;
+      toastEl.className = `v7-admin-toast ${tone === 'err' ? 'is-err' : (tone === 'warn' ? 'is-warn' : 'is-ok')}`;
+      toastEl.textContent = msg;
+      adminToastTimer = setTimeout(() => { if (toastEl) toastEl.hidden = true; }, 4200);
+    };
+
+    const setBusy = (btn, busy, idleText, busyText) => {
+      if (!btn) return;
+      btn.disabled = !!busy;
+      btn.innerHTML = busy ? `<span class="v7-admin-spinner" aria-hidden="true"></span><span>${esc(busyText || 'Working…')}</span>` : esc(idleText);
+    };
+
+    // Tab switching
+    const switchTab = (tabId) => {
+      adminActiveTab = tabId;
+      el.querySelectorAll('[data-admin-tab]').forEach((t) => {
+        const active = t.getAttribute('data-admin-tab') === tabId;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      el.querySelectorAll('[data-admin-panel]').forEach((p) => {
+        const active = p.getAttribute('data-admin-panel') === tabId;
+        p.hidden = !active;
+        p.style.display = active ? 'flex' : 'none';
+      });
+    };
+    el.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.getAttribute('data-admin-tab')));
+    });
+    switchTab(adminActiveTab || 'roles');
+
+    // ==================== TAB 1: USERS & BADGES ====================
+    const rolesPill = el.querySelector('#v7AdminRolesSyncPill');
     const lookupCard = el.querySelector('#v7AdminLookupCard');
     const listBox = el.querySelector('#v7AdminRolesList');
     const userInput = el.querySelector('#v7AdminUsername');
+    const vipDurSel = el.querySelector('#v7AdminVipDuration');
+    const revokeAllWrap = el.querySelector('#v7AdminRevokeAllWrap');
 
-    const setMsg = (txt, tone) => {
-      if (!msgEl) return;
-      msgEl.style.color = tone === 'ok' ? '#fafafa' : (tone === 'err' ? '#fca5a5' : '#a1a1aa');
-      msgEl.textContent = txt || '';
-    };
-
-    const bindRevoke = (rootNode) => {
-      rootNode.querySelectorAll('[data-revoke-badge]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const u = b.getAttribute('data-revoke-user');
-          const r = b.getAttribute('data-revoke-badge');
-          const res = mutateLocalUserBadge(u, r, 'revoke');
-          if (!res.ok) { setMsg(res.error, 'err'); return; }
-          setMsg(`Revoked ${roleDisplay(r)} from ${res.username} (saved locally)`, 'ok');
-          try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-          renderList();
-          if (userInput && userInput.value.trim().toLowerCase() === res.username) renderLookup(res.username);
-        });
-      });
-      rootNode.querySelectorAll('[data-revoke-all-user]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const u = b.getAttribute('data-revoke-all-user');
-          const res = mutateLocalUserBadge(u, 'normal', 'revoke_all');
-          if (!res.ok) { setMsg(res.error, 'err'); return; }
-          setMsg(`Revoked all removable badges for ${res.username} (saved locally)`, 'ok');
-          try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-          renderList();
-          if (userInput && userInput.value.trim().toLowerCase() === res.username) renderLookup(res.username);
-        });
+    const renderRevokeAllButton = () => {
+      if (!revokeAllWrap) return;
+      revokeAllWrap.innerHTML = '<button type="button" id="v7AdminRevokeAllBtn" class="v7-admin-danger-btn">Revoke All Badges</button>';
+      revokeAllWrap.querySelector('#v7AdminRevokeAllBtn')?.addEventListener('click', () => {
+        const clean = (userInput?.value || '').trim().toLowerCase();
+        if (!clean) { showToast('Enter a Gmail or Discord ID first.', 'err'); return; }
+        mountInlineConfirm(revokeAllWrap, `Revoke all for ${clean}?`, () => {
+          doRevokeAll(clean).finally(renderRevokeAllButton);
+        }, renderRevokeAllButton);
       });
     };
 
-    const renderList = () => {
+    const mergeWithProtectedOwners = (rows) => {
+      const list = Array.isArray(rows) ? rows.slice() : [];
+      const seen = new Set();
+      const out = [];
+      list.forEach((r) => {
+        if (!r || typeof r !== 'object') return;
+        const k = String(r.user_key || r.username || r.email || '').trim().toLowerCase();
+        if (!k || seen.has(k)) return;
+        seen.add(k);
+        const badges = normalizeRoleBadges(r);
+        const isOwner = (k === ADMIN_EMAIL || isAdminDiscordId(k) || String(r.email || '').trim().toLowerCase() === ADMIN_EMAIL);
+        if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+        if (!badges.length && !isOwner) return;
+        out.push(Object.assign({}, r, { username: k, user_key: k, badges, protected: isOwner }));
+      });
+      [
+        { username: ADMIN_EMAIL, user_key: ADMIN_EMAIL, email: ADMIN_EMAIL, role: 'admin', badges: ['admin'], protected: true },
+        { username: 'discord_686526504875982888', user_key: 'discord_686526504875982888', email: '', role: 'admin', badges: ['admin'], protected: true },
+      ].forEach((owner) => {
+        if (!seen.has(owner.username)) out.unshift(owner);
+      });
+      return out;
+    };
+
+    const renderRolesList = (rows) => {
       if (!listBox) return;
-      const users = getLocalPrivilegedUsers();
-      listBox.innerHTML = users.map((u) => {
-        const label = u.email && u.email !== u.username ? `${u.username} (${u.email})` : u.username;
+      const merged = mergeWithProtectedOwners(rows);
+      adminRolesCache = merged;
+      listBox.innerHTML = merged.map((u) => {
+        const key = String(u.user_key || u.username || '').trim().toLowerCase();
+        const label = u.email && u.email !== key ? `${key} (${u.email})` : key;
         return `
-          <div class="v7-admin-user-row">
+          <div class="v7-admin-user-row" data-role-row="${esc(key)}">
             <div class="v7-admin-user-head">
               <b class="v7-admin-user-name">${esc(label)}</b>
-              ${u.protected
-                ? '<span class="v7-owner-tag">OWNER</span>'
-                : `<button type="button" class="v7-admin-revoke-all-sm" data-revoke-all-user="${esc(u.username)}">Revoke All</button>`}
+              <div class="v7-admin-item-actions" data-row-revoke-wrap="${esc(key)}">
+                ${u.protected
+                  ? '<span class="v7-owner-tag">OWNER</span>'
+                  : `<button type="button" class="v7-admin-sm-btn is-danger" data-row-revoke-all="${esc(key)}">Revoke All</button>`}
+              </div>
             </div>
             <div class="v7-badge-row">${renderAdminBadgesHtml(u)}</div>
           </div>`;
       }).join('');
-      bindRevoke(listBox);
+      bindBadgeActions(listBox);
     };
 
-    const renderLookup = (overrideTarget) => {
-      const clean = String(overrideTarget != null ? overrideTarget : (userInput?.value || '')).trim();
+    const renderLookupCard = (rec) => {
+      lastLookupRecord = rec;
+      if (!lookupCard || !rec) return;
+      lookupCard.hidden = false;
+      const key = String(rec.user_key || rec.username || '').trim().toLowerCase();
+      lookupCard.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+          <span style="font-size:0.73rem;color:#a1a1aa;word-break:break-word;">Active badges for <b style="color:#fafafa;">${esc(key)}</b></span>
+          ${rec.protected ? '<span class="v7-owner-tag">OWNER</span>' : ''}
+        </div>
+        <div class="v7-badge-row">${renderAdminBadgesHtml(rec)}</div>
+        ${rec.hardcoded_ea_note ? '<div style="margin-top:6px;font-size:0.69rem;color:#fcd34d;">Hardcoded Early Access tester on server</div>' : ''}
+      `;
+      bindBadgeActions(lookupCard);
+    };
+
+    const loadRolesFromWorker = async (silent) => {
+      setSyncPill(rolesPill, 'loading', 'Syncing…');
+      const res = await workerAdminFetch('/api/admin/roles', { method: 'GET' });
+      if (res.ok && res.data) {
+        adminRolesSyncState = 'live';
+        setSyncPill(rolesPill, 'live', 'Worker Live');
+        const rows = Array.isArray(res.data) ? res.data : (res.data.roles || res.data.users || []);
+        renderRolesList(rows);
+        return;
+      }
+      adminRolesSyncState = 'offline';
+      setSyncPill(rolesPill, 'offline', res.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+      renderRolesList(getLocalPrivilegedUsers());
+      if (!silent) {
+        showToast(res.status === 404
+          ? 'Worker /api/admin/roles not deployed yet — showing local records.'
+          : 'Offline — couldn’t sync roles from Worker.', 'warn');
+      }
+    };
+
+    const doLookup = async (overrideTarget) => {
+      const clean = String(overrideTarget != null ? overrideTarget : (userInput?.value || '')).trim().toLowerCase();
       if (!clean) {
-        setMsg('Enter a username or Gmail first.', 'err');
+        showToast('Enter a Gmail address or Discord ID first.', 'err');
         if (lookupCard) lookupCard.hidden = true;
         return;
       }
-      const d = lookupLocalUserRecord(clean);
-      if (lookupCard) {
-        lookupCard.hidden = false;
-        lookupCard.innerHTML = `<div style="font-size:0.73rem;color:#a1a1aa;margin-bottom:5px;word-break:break-word;">Active badges for <b style="color:#fafafa;">${esc(d.username)}</b>${d.protected ? ' <span class="v7-owner-tag" style="margin-left:4px;">OWNER</span>' : ''}:</div><div class="v7-badge-row">${renderAdminBadgesHtml(d)}</div>`;
-        bindRevoke(lookupCard);
+      const btn = el.querySelector('#v7AdminLookupBtn');
+      setBusy(btn, true, 'Lookup', '…');
+      // Prefer authenticated /api/admin/roles?user=... (includes full details), fallback to public /api/roles?user=...
+      let r = await workerAdminFetch(`/api/admin/roles?user=${encodeURIComponent(clean)}`, { method: 'GET' });
+      if (!r.ok && (r.status === 404 || r.status === 401)) {
+        r = await workerAdminFetch(`/api/roles?user=${encodeURIComponent(clean)}`, { method: 'GET' });
       }
-      setMsg(d.badges.length ? `${d.username}: ${d.badges.map(roleDisplay).join(', ')}` : `${d.username}: Normal (no badges)`, 'info');
+      setBusy(btn, false, 'Lookup');
+      if (r.ok && r.data) {
+        const d = r.data;
+        const badges = normalizeRoleBadges(d);
+        const isOwner = Boolean(d.is_owner) || (clean === ADMIN_EMAIL || isAdminDiscordId(clean));
+        if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+        if (d.is_early_access === true && !badges.includes('early_access')) badges.push('early_access');
+        const details = Array.isArray(d.details) ? d.details : [];
+        const vipDet = details.find((x) => x && String(x.role || '').toLowerCase() === 'vip' && x.expires_at);
+        renderLookupCard({
+          username: d.user_key || clean,
+          user_key: d.user_key || clean,
+          email: clean.includes('@') ? clean : '',
+          badges,
+          matched_keys: Array.isArray(d.matched_keys) ? d.matched_keys : [clean],
+          is_early_access: Boolean(d.is_early_access),
+          vip_expires_at: vipDet ? vipDet.expires_at : (d.vip_expires_at || null),
+          protected: isOwner,
+        });
+        setSyncPill(rolesPill, 'live', 'Worker Live');
+        showToast(badges.length ? `${clean}: ${badges.map(roleDisplay).join(', ')}` : `${clean}: Normal (no badges)`, 'ok');
+        return;
+      }
+      const localRec = lookupLocalUserRecord(clean);
+      renderLookupCard(localRec);
+      if (r.offline || r.status === 404) {
+        showToast(`Local lookup for ${clean} (${r.status === 404 ? 'Worker endpoint pending' : 'Offline'}).`, 'warn');
+      } else if (r.status === 401 || r.status === 403) {
+        showToast('Unauthorized — confirm owner Google sign-in & passcode.', 'err');
+      }
     };
 
-    el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', () => renderLookup());
-    el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', renderList);
-    el.querySelector('#v7AdminRevokeAllBtn')?.addEventListener('click', () => {
-      const clean = (userInput?.value || '').trim();
-      const res = mutateLocalUserBadge(clean, 'normal', 'revoke_all');
-      if (!res.ok) { setMsg(res.error, 'err'); return; }
-      setMsg(`Revoked all removable badges for ${res.username} (saved locally)`, 'ok');
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-      renderList();
-      renderLookup(res.username);
-    });
-    el.querySelectorAll('[data-quick-add]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const clean = (userInput?.value || '').trim();
-        const role = btn.getAttribute('data-quick-add');
-        const res = mutateLocalUserBadge(clean, role, 'add');
-        if (!res.ok) { setMsg(res.error, 'err'); return; }
-        setMsg(`Added ${roleDisplay(role)} to ${res.username} (saved locally)`, 'ok');
-        try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-        renderList();
-        renderLookup(res.username);
+    const doAddBadge = async (role) => {
+      const clean = (userInput?.value || '').trim().toLowerCase();
+      if (!clean) { showToast('Enter a Gmail or Discord ID first.', 'err'); return; }
+      const vipDur = role === 'vip' ? (vipDurSel?.value || 'lifetime') : 'lifetime';
+      const vipExpIso = role === 'vip' ? computeVipExpiryIso(vipDur) : null;
+      const vipExpMs = toEpochMsOrNull(vipExpIso);
+      const chipBtn = el.querySelector(`[data-quick-add="${role}"]`);
+      const origLabel = chipBtn ? chipBtn.textContent : '';
+      if (chipBtn) { chipBtn.disabled = true; chipBtn.textContent = 'Adding…'; }
+
+      const wRes = await workerAdminFetch('/api/admin/roles', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_key: clean,
+          email: clean.includes('@') ? clean : '',
+          role,
+          vip_duration: vipDur,
+          expires_at: vipExpMs,
+        }),
       });
+      if (chipBtn) { chipBtn.disabled = false; chipBtn.textContent = origLabel; }
+      if (wRes.status === 401 || wRes.status === 403) {
+        showToast((wRes.data && wRes.data.error) || 'Unauthorized — verify owner JWT and passcode.', 'err');
+        return;
+      }
+      const localRes = mutateLocalUserBadge(clean, role, 'add', vipDur);
+      if (!localRes.ok) { showToast(localRes.error, 'err'); return; }
+
+      if (wRes.ok) {
+        setSyncPill(rolesPill, 'live', 'Worker Live');
+        const serverBadges = wRes.data ? normalizeRoleBadges(wRes.data) : localRes.badges;
+        if (serverBadges.length) syncLocalRoleKeys(clean, clean.includes('@') ? clean : '', serverBadges);
+        showToast(`Added ${roleDisplay(role)}${role === 'vip' ? ` (${formatDurationLabel(vipDur)})` : ''} to ${clean} globally.`, 'ok');
+        await loadRolesFromWorker(true);
+        renderLookupCard(Object.assign({}, localRes, { badges: serverBadges.length ? serverBadges : localRes.badges }));
+      } else {
+        setSyncPill(rolesPill, 'offline', wRes.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+        showToast(`Added ${roleDisplay(role)} locally (${wRes.status === 404 ? 'Worker endpoint pending' : 'Offline — couldn’t sync'}).`, 'warn');
+        renderRolesList(getLocalPrivilegedUsers());
+        renderLookupCard(localRes);
+      }
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+    };
+
+    const doRevokeBadge = async (userKey, role) => {
+      const clean = String(userKey || '').trim().toLowerCase();
+      if (!clean) return;
+      const isOwner = (clean === ADMIN_EMAIL || isAdminDiscordId(clean));
+      if (isOwner && role === 'admin') {
+        showToast('Built-in OWNER Admin badge cannot be revoked.', 'err');
+        return;
+      }
+      const q = `?user_key=${encodeURIComponent(clean)}&role=${encodeURIComponent(role)}`;
+      const wRes = await workerAdminFetch(`/api/admin/roles${q}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ user_key: clean, role }),
+      });
+      if (wRes.status === 401 || wRes.status === 403) {
+        showToast((wRes.data && wRes.data.error) || 'Unauthorized — verify owner JWT and passcode.', 'err');
+        return;
+      }
+      const localRes = mutateLocalUserBadge(clean, role, 'revoke');
+      if (!localRes.ok) { showToast(localRes.error, 'err'); return; }
+
+      if (wRes.ok) {
+        setSyncPill(rolesPill, 'live', 'Worker Live');
+        const remRoles = wRes.data && Array.isArray(wRes.data.roles)
+          ? wRes.data.roles.map((x) => String(x || '').toUpperCase())
+          : [];
+        const stillHardcodedEa = (role === 'early_access' && remRoles.includes('EARLY_ACCESS'));
+        const nextBadges = wRes.data ? normalizeRoleBadges(wRes.data) : localRes.badges;
+        syncLocalRoleKeys(clean, clean.includes('@') ? clean : '', nextBadges);
+        showToast(
+          stillHardcodedEa
+            ? `Hardcoded Early Access tester on server (${clean} keeps baseline Early Access badge).`
+            : `Removed ${roleDisplay(role)} from ${clean} globally.`,
+          stillHardcodedEa ? 'warn' : 'ok'
+        );
+        await loadRolesFromWorker(true);
+        if (lastLookupRecord && String(lastLookupRecord.username || lastLookupRecord.user_key).toLowerCase() === clean) {
+          renderLookupCard(Object.assign({}, localRes, { badges: nextBadges, hardcoded_ea_note: stillHardcodedEa }));
+        }
+      } else {
+        setSyncPill(rolesPill, 'offline', wRes.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+        showToast(`Removed ${roleDisplay(role)} locally (${wRes.status === 404 ? 'Worker endpoint pending' : 'Offline — couldn’t sync'}).`, 'warn');
+        renderRolesList(getLocalPrivilegedUsers());
+        if (lastLookupRecord && String(lastLookupRecord.username || lastLookupRecord.user_key).toLowerCase() === clean) {
+          renderLookupCard(localRes);
+        }
+      }
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+    };
+
+    const doRevokeAll = async (userKey) => {
+      const clean = String(userKey || '').trim().toLowerCase();
+      if (!clean) return;
+      const q = `?user_key=${encodeURIComponent(clean)}&revoke_all=1`;
+      const wRes = await workerAdminFetch(`/api/admin/roles${q}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ user_key: clean, revoke_all: true }),
+      });
+      if (wRes.status === 401 || wRes.status === 403) {
+        showToast((wRes.data && wRes.data.error) || 'Unauthorized — verify owner JWT and passcode.', 'err');
+        return;
+      }
+      const localRes = mutateLocalUserBadge(clean, 'normal', 'revoke_all');
+      if (!localRes.ok) { showToast(localRes.error, 'err'); return; }
+
+      if (wRes.ok) {
+        setSyncPill(rolesPill, 'live', 'Worker Live');
+        const remRoles = wRes.data && Array.isArray(wRes.data.roles)
+          ? wRes.data.roles.map((x) => String(x || '').toUpperCase())
+          : [];
+        const stillHardcodedEa = remRoles.includes('EARLY_ACCESS');
+        const nextBadges = wRes.data ? normalizeRoleBadges(wRes.data) : localRes.badges;
+        syncLocalRoleKeys(clean, clean.includes('@') ? clean : '', nextBadges);
+        showToast(
+          stillHardcodedEa
+            ? `Revoked removable badges; ${clean} is a Hardcoded Early Access tester on server.`
+            : `Revoked all removable badges for ${clean} globally.`,
+          stillHardcodedEa ? 'warn' : 'ok'
+        );
+        await loadRolesFromWorker(true);
+        if (lastLookupRecord && String(lastLookupRecord.username || lastLookupRecord.user_key).toLowerCase() === clean) {
+          renderLookupCard(Object.assign({}, localRes, { badges: nextBadges, hardcoded_ea_note: stillHardcodedEa }));
+        }
+      } else {
+        setSyncPill(rolesPill, 'offline', wRes.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+        showToast(`Revoked all locally (${wRes.status === 404 ? 'Worker endpoint pending' : 'Offline — couldn’t sync'}).`, 'warn');
+        renderRolesList(getLocalPrivilegedUsers());
+        if (lastLookupRecord && String(lastLookupRecord.username || lastLookupRecord.user_key).toLowerCase() === clean) {
+          renderLookupCard(localRes);
+        }
+      }
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+    };
+
+    function bindBadgeActions(rootNode) {
+      rootNode.querySelectorAll('[data-revoke-badge]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          doRevokeBadge(b.getAttribute('data-revoke-user'), b.getAttribute('data-revoke-badge'));
+        });
+      });
+      rootNode.querySelectorAll('[data-row-revoke-all]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const u = b.getAttribute('data-row-revoke-all');
+          const wrap = b.parentElement;
+          mountInlineConfirm(wrap, 'Revoke all?', () => doRevokeAll(u), () => renderRolesList(adminRolesCache));
+        });
+      });
+    }
+
+    el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', () => doLookup());
+    userInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doLookup(); } });
+    el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', () => loadRolesFromWorker(false));
+    el.querySelectorAll('[data-quick-add]').forEach((btn) => {
+      btn.addEventListener('click', () => doAddBadge(btn.getAttribute('data-quick-add')));
     });
-    renderList();
+    renderRevokeAllButton();
+    renderRolesList(getLocalPrivilegedUsers());
+    loadRolesFromWorker(true);
+
+    // ==================== TAB 2: NOTIFICATIONS ====================
+    const notifsPill = el.querySelector('#v7AdminNotifsSyncPill');
+    const nTitle = el.querySelector('#v7NotifTitle');
+    const nMsg = el.querySelector('#v7NotifMessage');
+    const nType = el.querySelector('#v7NotifType');
+    const nPlat = el.querySelector('#v7NotifPlatform');
+    const nCtaLabel = el.querySelector('#v7NotifCtaLabel');
+    const nCtaUrl = el.querySelector('#v7NotifCtaUrl');
+    const nMinVer = el.querySelector('#v7NotifMinVer');
+    const nExpires = el.querySelector('#v7NotifExpires');
+    const nPreview = el.querySelector('#v7NotifPreview');
+    const nListBox = el.querySelector('#v7AdminNotifsList');
+    const nSendBtn = el.querySelector('#v7NotifSendBtn');
+
+    const updateNotifPreview = () => {
+      const t = (nTitle?.value || '').trim() || 'Broadcast Title';
+      const m = (nMsg?.value || '').trim() || 'Your notification message preview will appear here.';
+      const ty = (nType?.value || 'info').toUpperCase();
+      const pl = (nPlat?.value || 'all').toUpperCase();
+      const cl = (nCtaLabel?.value || '').trim();
+      const cu = (nCtaUrl?.value || '').trim();
+      el.querySelector('#v7NotifTitleCount').textContent = `${(nTitle?.value || '').length}/60`;
+      el.querySelector('#v7NotifMsgCount').textContent = `${(nMsg?.value || '').length}/240`;
+      if (nPreview) {
+        nPreview.innerHTML = `
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="v7-status-pill is-active">${esc(ty)}</span>
+            <span class="v7-status-pill">${esc(pl)}</span>
+            <span style="font-size:0.65rem;color:#71717a;margin-left:auto;">Preview</span>
+          </div>
+          <div style="font-size:0.86rem;font-weight:800;color:#fafafa;word-break:break-word;">${esc(t)}</div>
+          <div style="font-size:0.78rem;color:#d4d4d8;line-height:1.35;word-break:break-word;">${esc(m)}</div>
+          ${cl && cu && isValidHttpsUrl(cu) ? `<div style="margin-top:4px;"><span style="display:inline-flex;padding:4px 10px;border-radius:7px;background:#fafafa;color:#09090b;font-size:0.72rem;font-weight:800;">${esc(cl)} ↗</span></div>` : ''}
+        `;
+      }
+    };
+    [nTitle, nMsg, nType, nPlat, nCtaLabel, nCtaUrl].forEach((node) => {
+      node?.addEventListener('input', updateNotifPreview);
+      node?.addEventListener('change', updateNotifPreview);
+    });
+    updateNotifPreview();
+
+    const saveNotifsLocal = (list) => {
+      adminNotifsCache = Array.isArray(list) ? list : [];
+      safeSaveJson(ADMIN_NOTIFS_CACHE_KEY, adminNotifsCache);
+    };
+
+    const renderNotifsList = (list) => {
+      if (!nListBox) return;
+      const rows = Array.isArray(list) ? list : [];
+      if (!rows.length) {
+        nListBox.innerHTML = '<div style="color:#71717a;font-size:0.76rem;padding:10px;text-align:center;border:1px dashed #27272a;border-radius:10px;">No broadcast notifications sent yet.</div>';
+        return;
+      }
+      nListBox.innerHTML = rows.map((n) => {
+        const paused = n.active === false || n.status === 'paused';
+        const statusCls = paused ? 'is-paused' : 'is-active';
+        return `
+          <div class="v7-admin-item-card" data-notif-card="${esc(n.id)}">
+            <div class="v7-admin-item-head">
+              <div class="v7-admin-item-title">${esc(n.title)}</div>
+              <span class="v7-status-pill ${statusCls}">${paused ? 'Paused' : 'Active'}</span>
+            </div>
+            <div style="font-size:0.76rem;color:#d4d4d8;line-height:1.35;word-break:break-word;">${esc(n.message)}</div>
+            <div class="v7-admin-item-meta">
+              <span class="v7-status-pill">${esc((n.type || 'info').toUpperCase())}</span>
+              <span class="v7-status-pill">${esc((n.platform || 'all').toUpperCase())}</span>
+              <span>${esc(fmtShortDate(n.created_at || n.sent_at || new Date().toISOString()))}</span>
+            </div>
+            <div class="v7-admin-item-actions" data-notif-actions="${esc(n.id)}">
+              <button type="button" class="v7-admin-sm-btn" data-notif-toggle="${esc(n.id)}">${paused ? 'Resume' : 'Pause'}</button>
+              <button type="button" class="v7-admin-sm-btn is-danger" data-notif-del="${esc(n.id)}">Delete</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      nListBox.querySelectorAll('[data-notif-toggle]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-notif-toggle');
+          const item = adminNotifsCache.find((x) => String(x.id) === String(id));
+          if (!item) return;
+          const nextActive = !(item.active !== false && item.status !== 'paused');
+          btn.disabled = true;
+          const wRes = await workerAdminFetch(`/api/admin/notifications/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active: nextActive, status: nextActive ? 'active' : 'paused' }),
+          });
+          item.active = nextActive;
+          item.status = nextActive ? 'active' : 'paused';
+          saveNotifsLocal(adminNotifsCache);
+          renderNotifsList(adminNotifsCache);
+          showToast(wRes.ok
+            ? `${nextActive ? 'Resumed' : 'Paused'} notification globally.`
+            : `${nextActive ? 'Resumed' : 'Paused'} locally (${wRes.status === 404 ? 'Worker pending' : 'Offline'}).`, wRes.ok ? 'ok' : 'warn');
+        });
+      });
+
+      nListBox.querySelectorAll('[data-notif-del]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-notif-del');
+          const wrap = btn.parentElement;
+          mountInlineConfirm(wrap, 'Delete?', async () => {
+            const wRes = await workerAdminFetch(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            saveNotifsLocal(adminNotifsCache.filter((x) => String(x.id) !== String(id)));
+            renderNotifsList(adminNotifsCache);
+            showToast(wRes.ok ? 'Notification deleted globally.' : 'Deleted locally (Worker sync pending).', wRes.ok ? 'ok' : 'warn');
+          }, () => renderNotifsList(adminNotifsCache));
+        });
+      });
+    };
+
+    const loadNotifsFromWorker = async (silent) => {
+      setSyncPill(notifsPill, 'loading', 'Syncing…');
+      const res = await workerAdminFetch('/api/admin/notifications', { method: 'GET' });
+      if (res.ok && res.data) {
+        adminNotifsSyncState = 'live';
+        setSyncPill(notifsPill, 'live', 'Worker Live');
+        const rows = Array.isArray(res.data) ? res.data : (res.data.notifications || []);
+        saveNotifsLocal(rows);
+        renderNotifsList(adminNotifsCache);
+        return;
+      }
+      adminNotifsSyncState = 'offline';
+      setSyncPill(notifsPill, 'offline', res.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+      saveNotifsLocal(safeParseJson(ADMIN_NOTIFS_CACHE_KEY, []));
+      renderNotifsList(adminNotifsCache);
+      if (!silent) showToast('Offline — showing cached notification history.', 'warn');
+    };
+
+    nSendBtn?.addEventListener('click', async () => {
+      const title = (nTitle?.value || '').trim();
+      const message = (nMsg?.value || '').trim();
+      const ctaLabel = (nCtaLabel?.value || '').trim();
+      const ctaUrl = (nCtaUrl?.value || '').trim();
+      if (!title || !message) {
+        showToast('Title and Message are required.', 'err');
+        return;
+      }
+      if (ctaUrl && !isValidHttpsUrl(ctaUrl)) {
+        showToast('CTA URL must start with https:// (javascript: and http: are blocked).', 'err');
+        return;
+      }
+      const payload = {
+        title,
+        message,
+        type: nType?.value || 'info',
+        platform: nPlat?.value || 'all',
+        cta_label: ctaLabel || null,
+        cta_url: ctaUrl || null,
+        min_version_code: nMinVer?.value ? Number(nMinVer.value) : null,
+        expires_at: nExpires?.value ? toEpochMsOrNull(nExpires.value) : null,
+      };
+      setBusy(nSendBtn, true, 'Send Notification', 'Sending…');
+      const wRes = await workerAdminFetch('/api/admin/notifications', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setBusy(nSendBtn, false, 'Send Notification');
+
+      const created = (wRes.ok && wRes.data && (wRes.data.notification || wRes.data)) || Object.assign({
+        id: 'local_' + Date.now(),
+        active: true,
+        status: 'active',
+        created_at: new Date().toISOString(),
+      }, payload);
+      saveNotifsLocal([created, ...adminNotifsCache]);
+      renderNotifsList(adminNotifsCache);
+      if (nTitle) nTitle.value = '';
+      if (nMsg) nMsg.value = '';
+      if (nCtaLabel) nCtaLabel.value = '';
+      if (nCtaUrl) nCtaUrl.value = '';
+      if (nMinVer) nMinVer.value = '';
+      if (nExpires) nExpires.value = '';
+      updateNotifPreview();
+      if (wRes.ok) {
+        setSyncPill(notifsPill, 'live', 'Worker Live');
+        showToast('Broadcast notification sent to all Clipify devices.', 'ok');
+      } else {
+        setSyncPill(notifsPill, 'offline', wRes.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+        showToast(`Saved locally (${wRes.status === 404 ? 'Worker /api/admin/notifications pending' : 'Offline — couldn’t sync'}).`, 'warn');
+      }
+    });
+
+    el.querySelector('#v7AdminRefreshNotifsBtn')?.addEventListener('click', () => loadNotifsFromWorker(false));
+    loadNotifsFromWorker(true);
+
+    // ==================== TAB 3: PROMO CODES ====================
+    const promosPill = el.querySelector('#v7AdminPromosSyncPill');
+    const pCode = el.querySelector('#v7PromoCodeInput');
+    const pType = el.querySelector('#v7PromoRewardType');
+    const pTokGroup = el.querySelector('#v7PromoTokenGroup');
+    const pTokAmt = el.querySelector('#v7PromoTokenAmount');
+    const pBadgeGroup = el.querySelector('#v7PromoBadgeGroup');
+    const pBadgeRole = el.querySelector('#v7PromoBadgeRole');
+    const pAllowAdmin = el.querySelector('#v7PromoAllowAdmin');
+    const pAdminWarn = el.querySelector('#v7PromoAdminWarn');
+    const pVipDurGroup = el.querySelector('#v7PromoVipDurGroup');
+    const pVipDur = el.querySelector('#v7PromoVipDuration');
+    const pMaxUses = el.querySelector('#v7PromoMaxUses');
+    const pExpires = el.querySelector('#v7PromoExpires');
+    const pOnePer = el.querySelector('#v7PromoOnePerUser');
+    const pNote = el.querySelector('#v7PromoNote');
+    const pCreateBtn = el.querySelector('#v7PromoCreateBtn');
+    const pListBox = el.querySelector('#v7AdminPromosList');
+
+    const syncPromoRewardFields = () => {
+      const rt = pType?.value || 'tokens';
+      const showTok = rt === 'tokens' || rt === 'bundle';
+      const showBadge = rt === 'badge' || rt === 'bundle';
+      const showVipDur = rt === 'vip' || (showBadge && pBadgeRole?.value === 'vip');
+      if (pTokGroup) pTokGroup.hidden = !showTok;
+      if (pBadgeGroup) pBadgeGroup.hidden = !showBadge;
+      if (pVipDurGroup) pVipDurGroup.hidden = !showVipDur;
+      const adminOpt = pBadgeRole?.querySelector('option[value="admin"]');
+      if (adminOpt) adminOpt.disabled = !pAllowAdmin?.checked;
+      if (!pAllowAdmin?.checked && pBadgeRole?.value === 'admin') pBadgeRole.value = 'vip';
+      if (pAdminWarn) pAdminWarn.hidden = !(showBadge && pBadgeRole?.value === 'admin');
+    };
+    pType?.addEventListener('change', syncPromoRewardFields);
+    pBadgeRole?.addEventListener('change', syncPromoRewardFields);
+    pAllowAdmin?.addEventListener('change', syncPromoRewardFields);
+    pCode?.addEventListener('input', () => {
+      const clean = pCode.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+      if (pCode.value !== clean) pCode.value = clean;
+    });
+    el.querySelector('#v7PromoGenBtn')?.addEventListener('click', () => {
+      if (pCode) pCode.value = randomPromoCode();
+    });
+    syncPromoRewardFields();
+
+    const savePromosLocal = (list) => {
+      adminPromosCache = Array.isArray(list) ? list : [];
+      safeSaveJson(ADMIN_PROMOS_CACHE_KEY, adminPromosCache);
+    };
+
+    const renderPromosList = (list) => {
+      if (!pListBox) return;
+      const rows = Array.isArray(list) ? list : [];
+      if (!rows.length) {
+        pListBox.innerHTML = '<div style="color:#71717a;font-size:0.76rem;padding:10px;text-align:center;border:1px dashed #27272a;border-radius:10px;">No custom promo codes created yet.</div>';
+        return;
+      }
+      pListBox.innerHTML = rows.map((p) => {
+        const st = promoStatus(p);
+        const stCls = st === 'active' ? 'is-active' : (st === 'paused' ? 'is-paused' : 'is-expired');
+        const used = Number(p.used_count || 0);
+        const max = p.max_uses != null && p.max_uses !== '' ? Number(p.max_uses) : null;
+        return `
+          <div class="v7-admin-item-card" data-promo-card="${esc(p.code)}">
+            <div class="v7-admin-item-head">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                <span class="v7-admin-promo-code">${esc(p.code)}</span>
+                <button type="button" class="v7-admin-sm-btn" data-promo-copy="${esc(p.code)}">Copy</button>
+              </div>
+              <span class="v7-status-pill ${stCls}">${esc(st)}</span>
+            </div>
+            <div class="v7-admin-item-meta">
+              <span class="v7-status-pill">${esc(promoRewardSummary(p))}</span>
+              <span>Uses: <b style="color:#fafafa;">${used} / ${max == null ? '∞' : max}</b></span>
+              ${p.one_per_user !== false ? '<span>· 1/user</span>' : ''}
+              ${p.expires_at ? `<span>· Exp ${esc(fmtShortDate(p.expires_at))}</span>` : ''}
+            </div>
+            ${p.note ? `<div style="font-size:0.71rem;color:#71717a;word-break:break-word;">${esc(p.note)}</div>` : ''}
+            <div class="v7-admin-item-actions" data-promo-actions="${esc(p.code)}">
+              <button type="button" class="v7-admin-sm-btn" data-promo-toggle="${esc(p.code)}">${st === 'paused' ? 'Resume' : 'Pause'}</button>
+              <button type="button" class="v7-admin-sm-btn is-danger" data-promo-del="${esc(p.code)}">Delete</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      pListBox.querySelectorAll('[data-promo-copy]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const code = btn.getAttribute('data-promo-copy');
+          try { await navigator.clipboard.writeText(code); } catch (_) {}
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+        });
+      });
+
+      pListBox.querySelectorAll('[data-promo-toggle]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const code = btn.getAttribute('data-promo-toggle');
+          const item = adminPromosCache.find((x) => String(x.code) === String(code));
+          if (!item) return;
+          const nextActive = promoStatus(item) === 'paused';
+          btn.disabled = true;
+          const wRes = await workerAdminFetch(`/api/admin/promos/${encodeURIComponent(code)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active: nextActive, status: nextActive ? 'active' : 'paused' }),
+          });
+          item.active = nextActive;
+          item.status = nextActive ? 'active' : 'paused';
+          savePromosLocal(adminPromosCache);
+          renderPromosList(adminPromosCache);
+          showToast(wRes.ok
+            ? `${nextActive ? 'Resumed' : 'Paused'} promo ${code}.`
+            : `${nextActive ? 'Resumed' : 'Paused'} locally (Worker sync pending).`, wRes.ok ? 'ok' : 'warn');
+        });
+      });
+
+      pListBox.querySelectorAll('[data-promo-del]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const code = btn.getAttribute('data-promo-del');
+          const wrap = btn.parentElement;
+          mountInlineConfirm(wrap, `Delete ${code}?`, async () => {
+            const wRes = await workerAdminFetch(`/api/admin/promos/${encodeURIComponent(code)}`, { method: 'DELETE' });
+            savePromosLocal(adminPromosCache.filter((x) => String(x.code) !== String(code)));
+            renderPromosList(adminPromosCache);
+            showToast(wRes.ok ? `Deleted promo ${code}.` : 'Deleted locally (Worker sync pending).', wRes.ok ? 'ok' : 'warn');
+          }, () => renderPromosList(adminPromosCache));
+        });
+      });
+    };
+
+    const loadPromosFromWorker = async (silent) => {
+      setSyncPill(promosPill, 'loading', 'Syncing…');
+      const res = await workerAdminFetch('/api/admin/promos', { method: 'GET' });
+      if (res.ok && res.data) {
+        adminPromosSyncState = 'live';
+        setSyncPill(promosPill, 'live', 'Worker Live');
+        const rows = Array.isArray(res.data) ? res.data : (res.data.promos || []);
+        savePromosLocal(rows);
+        renderPromosList(adminPromosCache);
+        return;
+      }
+      adminPromosSyncState = 'offline';
+      setSyncPill(promosPill, 'offline', res.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+      savePromosLocal(safeParseJson(ADMIN_PROMOS_CACHE_KEY, []));
+      renderPromosList(adminPromosCache);
+      if (!silent) showToast('Offline — showing cached promo codes.', 'warn');
+    };
+
+    pCreateBtn?.addEventListener('click', async () => {
+      const code = (pCode?.value || '').trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{3,32}$/.test(code)) {
+        showToast('Code must be 3–32 characters (A–Z, 0–9, _, -).', 'err');
+        return;
+      }
+      const rt = pType?.value || 'tokens';
+      const tokenAmount = (rt === 'tokens' || rt === 'bundle') ? Number(pTokAmt?.value || 0) : 0;
+      if ((rt === 'tokens' || rt === 'bundle') && (!Number.isFinite(tokenAmount) || tokenAmount <= 0)) {
+        showToast('Token amount must be greater than 0.', 'err');
+        return;
+      }
+      const badgeRole = rt === 'vip' ? 'vip' : ((rt === 'badge' || rt === 'bundle') ? (pBadgeRole?.value || 'early_access') : null);
+      if (badgeRole === 'admin' && !pAllowAdmin?.checked) {
+        showToast('Enable the Admin override toggle to create an ADMIN badge promo.', 'err');
+        return;
+      }
+      const vipDuration = (rt === 'vip' || badgeRole === 'vip') ? (pVipDur?.value || '30d') : null;
+      const payload = {
+        code,
+        reward_type: rt,
+        token_amount: tokenAmount > 0 ? Math.round(tokenAmount * 100) / 100 : 0,
+        badge_role: badgeRole,
+        vip_duration: vipDuration,
+        max_uses: pMaxUses?.value ? Number(pMaxUses.value) : null,
+        one_per_user: !!pOnePer?.checked,
+        expires_at: pExpires?.value ? toEpochMsOrNull(pExpires.value) : null,
+        note: (pNote?.value || '').trim() || null,
+        ...(badgeRole === 'admin' && pAllowAdmin?.checked ? { allow_admin_role: true } : {}),
+      };
+      setBusy(pCreateBtn, true, 'Create Promo Code', 'Creating…');
+      const wRes = await workerAdminFetch('/api/admin/promos', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setBusy(pCreateBtn, false, 'Create Promo Code');
+
+      const created = (wRes.ok && wRes.data && (wRes.data.promo || wRes.data)) || Object.assign({
+        used_count: 0,
+        active: true,
+        status: 'active',
+        created_at: new Date().toISOString(),
+      }, payload);
+      savePromosLocal([created, ...adminPromosCache.filter((x) => x.code !== code)]);
+      renderPromosList(adminPromosCache);
+      if (pCode) pCode.value = '';
+      if (pMaxUses) pMaxUses.value = '';
+      if (pExpires) pExpires.value = '';
+      if (pNote) pNote.value = '';
+      if (wRes.ok) {
+        setSyncPill(promosPill, 'live', 'Worker Live');
+        showToast(`Created promo code ${code} (${promoRewardSummary(created)}).`, 'ok');
+      } else {
+        setSyncPill(promosPill, 'offline', wRes.status === 404 ? 'API Pending (Local)' : 'Offline (Local)');
+        showToast(`Saved promo ${code} locally (${wRes.status === 404 ? 'Worker /api/admin/promos pending' : 'Offline — couldn’t sync'}).`, 'warn');
+      }
+    });
+
+    el.querySelector('#v7AdminRefreshPromosBtn')?.addEventListener('click', () => loadPromosFromWorker(false));
+    loadPromosFromWorker(true);
   }
 
   function openAdminModal() {
@@ -904,17 +2006,18 @@
       return;
     }
     adminUnlocked = false;
+    adminSessionPasscode = '';
     clearAdminCooldownTimer();
     const existing = document.getElementById('v7AdminModal');
     if (existing) existing.remove();
 
     const el = document.createElement('div');
     el.id = 'v7AdminModal';
-    el.className = 'v7-modal-backdrop';
+    el.className = 'v7-admin-backdrop';
     el.innerHTML = buildLockAdminMarkup();
     document.body.appendChild(el);
 
-    el.addEventListener('click', (e) => { if (e.target === el) lockAndCloseAdminModal(); });
+    attachSafeBackdropClose(el, lockAndCloseAdminModal);
     el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
 
     const pinInput = el.querySelector('#v7AdminPasscodeInput');
@@ -979,6 +2082,7 @@
       }
       if (ok) {
         adminUnlocked = true;
+        adminSessionPasscode = pin; // memory-only, cleared on Lock/Close/account switch/reload
         adminFailedAttempts = 0;
         adminCooldownUntil = 0;
         clearAdminCooldownTimer();
@@ -1014,11 +2118,15 @@
   }
   window.openClipifyAdminPanel = openAdminModal;
 
-  function syncAdminVisibility() {
+  function syncAdminVisibility(forceReason) {
     const em = currentEmail();
     const isAdmin = isCurrentUserAdmin();
-    if (!isAdmin || (lastAdminOwnerEmail && lastAdminOwnerEmail !== em)) {
-      lockAndCloseAdminModal();
+    const emailChanged = (lastAdminOwnerEmail !== (isAdmin ? em : ''));
+    // ONLY lock/close if owner status was lost OR signed-in email actually changed (never on same-email refreshes/polls!)
+    if (!isAdmin || (forceReason === 'session' && emailChanged)) {
+      if (document.getElementById('v7AdminModal') || adminUnlocked) {
+        lockAndCloseAdminModal();
+      }
     }
     lastAdminOwnerEmail = isAdmin ? em : '';
 
@@ -1045,6 +2153,195 @@
       nav.appendChild(btn);
     }
   }
+
+  // -------------------------------------------------------------------------
+  // User-Facing Broadcast Notifications (Banner + Bell Inbox History)
+  // -------------------------------------------------------------------------
+  function getInboxList() {
+    const rows = safeParseJson(USER_NOTIFS_INBOX_KEY, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  function updateBellDot() {
+    const lastId = String(localStorage.getItem(USER_NOTIF_LAST_ID_KEY) || '');
+    const inbox = getInboxList();
+    const unread = inbox.filter((x) => x && String(x.id) !== lastId && !x.read).length;
+    document.querySelectorAll('.v7-notif-bell-dot').forEach((dot) => {
+      dot.hidden = unread <= 0;
+      dot.textContent = unread > 9 ? '9+' : String(unread);
+    });
+  }
+
+  function showBroadcastBanner(item) {
+    if (!item || !item.title) return;
+    const prev = document.getElementById('v7BroadcastBanner');
+    if (prev) prev.remove();
+    const ctaOk = item.cta_label && item.cta_url && isValidHttpsUrl(item.cta_url);
+    const el = document.createElement('div');
+    el.id = 'v7BroadcastBanner';
+    el.className = 'v7-notif-banner';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="v7-status-pill is-active">${esc((item.type || 'info').toUpperCase())}</span>
+          <span style="font-size:0.68rem;color:#a1a1aa;">${esc(fmtShortDate(item.created_at || new Date().toISOString()))}</span>
+        </div>
+        <button type="button" class="v7-modal-close" id="v7BannerClose" aria-label="Dismiss" style="width:26px;height:26px;font-size:15px;">&times;</button>
+      </div>
+      <div style="font-size:0.9rem;font-weight:800;color:#fafafa;word-break:break-word;">${esc(item.title)}</div>
+      <div style="font-size:0.79rem;color:#d4d4d8;line-height:1.38;word-break:break-word;">${esc(item.message || '')}</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px;">
+        ${ctaOk ? `<a href="${esc(item.cta_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#fafafa;color:#09090b;font-size:0.75rem;font-weight:800;text-decoration:none;">${esc(item.cta_label)} ↗</a>` : ''}
+        <button type="button" id="v7BannerInboxBtn" class="v7-admin-sm-btn">View Inbox</button>
+      </div>
+    `;
+    document.body.appendChild(el);
+    const markSeen = () => {
+      try {
+        localStorage.setItem(USER_NOTIF_LAST_ID_KEY, String(item.id));
+        localStorage.setItem(USER_NOTIF_LAST_AT_KEY, String(item.created_at || new Date().toISOString()));
+      } catch (_) {}
+      const list = getInboxList().map((x) => (String(x.id) === String(item.id) ? Object.assign({}, x, { read: true }) : x));
+      safeSaveJson(USER_NOTIFS_INBOX_KEY, list);
+      updateBellDot();
+    };
+    el.querySelector('#v7BannerClose')?.addEventListener('click', () => { markSeen(); el.remove(); });
+    el.querySelector('#v7BannerInboxBtn')?.addEventListener('click', () => { markSeen(); el.remove(); openNotificationInbox(); });
+  }
+
+  function openNotificationInbox() {
+    const prev = document.getElementById('v7NotifInboxModal');
+    if (prev) prev.remove();
+    const list = getInboxList().map((x) => Object.assign({}, x, { read: true }));
+    safeSaveJson(USER_NOTIFS_INBOX_KEY, list);
+    if (list[0]) {
+      try {
+        localStorage.setItem(USER_NOTIF_LAST_ID_KEY, String(list[0].id));
+        localStorage.setItem(USER_NOTIF_LAST_AT_KEY, String(list[0].created_at || new Date().toISOString()));
+      } catch (_) {}
+    }
+    updateBellDot();
+
+    const el = document.createElement('div');
+    el.id = 'v7NotifInboxModal';
+    el.className = 'v7-admin-backdrop';
+    el.innerHTML = `
+      <div class="v7-admin-card" style="max-width:480px;" role="dialog" aria-modal="true" aria-labelledby="v7InboxTitle">
+        <div class="v7-admin-sticky-top" style="padding-bottom:12px;">
+          <div class="v7-modal-title-row">
+            <h3 id="v7InboxTitle" style="margin:0;font-size:1rem;color:#fafafa;">Notifications</h3>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="v7-admin-head-btn" id="v7InboxRefresh">Refresh</button>
+              <button type="button" class="v7-modal-close" id="v7InboxClose" aria-label="Close">&times;</button>
+            </div>
+          </div>
+        </div>
+        <div class="v7-admin-body" id="v7InboxBody">
+          ${list.length ? list.map((n) => `
+            <div class="v7-admin-item-card">
+              <div class="v7-admin-item-head">
+                <div class="v7-admin-item-title">${esc(n.title)}</div>
+                <span class="v7-status-pill">${esc((n.type || 'info').toUpperCase())}</span>
+              </div>
+              <div style="font-size:0.78rem;color:#d4d4d8;line-height:1.38;word-break:break-word;">${esc(n.message || '')}</div>
+              <div class="v7-admin-item-meta">
+                <span>${esc(fmtShortDate(n.created_at || ''))}</span>
+                ${n.cta_label && n.cta_url && isValidHttpsUrl(n.cta_url) ? `<a href="${esc(n.cta_url)}" target="_blank" rel="noopener noreferrer" style="color:#fafafa;font-weight:700;margin-left:auto;">${esc(n.cta_label)} ↗</a>` : ''}
+              </div>
+            </div>
+          `).join('') : '<div style="text-align:center;color:#71717a;font-size:0.82rem;padding:24px 8px;">You’re all caught up — no announcements yet.</div>'}
+        </div>
+      </div>
+    `;
+    document.body.appendChild(el);
+    attachSafeBackdropClose(el, () => el.remove());
+    el.querySelector('#v7InboxClose')?.addEventListener('click', () => el.remove());
+    el.querySelector('#v7InboxRefresh')?.addEventListener('click', async () => {
+      await pollBroadcastNotifications(false);
+      openNotificationInbox();
+    });
+  }
+
+  function ensureNotificationBellMounted() {
+    if (document.getElementById('v7NotifBellBtn')) return;
+    const target = document.getElementById('mobileHeaderUpdateBtn')?.parentElement
+      || document.querySelector('.topbar-actions, .header-actions, .sidebar-social-row');
+    if (!target) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'v7NotifBellBtn';
+    btn.className = 'v7-notif-bell-btn';
+    btn.title = 'Announcements & Notifications';
+    btn.setAttribute('aria-label', 'Notifications');
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="v7-notif-bell-dot" hidden>0</span>`;
+    btn.addEventListener('click', openNotificationInbox);
+    target.insertBefore(btn, target.firstChild);
+    updateBellDot();
+  }
+
+  async function pollBroadcastNotifications(showBannerIfNew) {
+    const plat = isMobileRuntime() ? 'android' : 'desktop';
+    const ver = getAppVersionCode();
+    const sinceRaw = String(localStorage.getItem(USER_NOTIF_LAST_AT_KEY) || '');
+    const sinceMs = toEpochMsOrNull(sinceRaw);
+    const qs = `?platform=${encodeURIComponent(plat)}&version_code=${encodeURIComponent(ver)}${sinceMs != null ? `&since=${encodeURIComponent(sinceMs)}` : ''}`;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+    try {
+      const r = await fetch(`${CF_API_BASE}/api/notifications${qs}`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!r.ok) return { ok: false, status: r.status };
+      const d = await r.json().catch(() => null);
+      const rows = Array.isArray(d) ? d : ((d && d.notifications) || []);
+      if (!rows.length) return { ok: true, count: 0 };
+      const active = rows.filter((n) => n && n.active !== false && n.status !== 'paused' && (!n.expires_at || new Date(n.expires_at).getTime() > Date.now()));
+      if (!active.length) return { ok: true, count: 0 };
+
+      const prevInbox = getInboxList();
+      const prevIds = new Set(prevInbox.map((x) => String(x.id)));
+      const lastId = String(localStorage.getItem(USER_NOTIF_LAST_ID_KEY) || '');
+      const merged = [...active.map((n) => Object.assign({}, n, { read: String(n.id) === lastId || prevIds.has(String(n.id)) && (prevInbox.find((p) => String(p.id) === String(n.id))?.read) })), ...prevInbox.filter((p) => !active.some((a) => String(a.id) === String(p.id)))].slice(0, 40);
+      safeSaveJson(USER_NOTIFS_INBOX_KEY, merged);
+      updateBellDot();
+
+      if (showBannerIfNew) {
+        const newest = active.find((n) => String(n.id) !== lastId && !prevIds.has(String(n.id)));
+        if (newest) showBroadcastBanner(newest);
+      }
+      return { ok: true, count: active.length };
+    } catch (_) {
+      return { ok: false, offline: true };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  window.ClipifyNotifications = {
+    openInbox: openNotificationInbox,
+    poll: pollBroadcastNotifications,
+    showBanner: showBroadcastBanner,
+  };
+
+  // Android hardware Back button handler: closes only innermost open dialog cleanly
+  window.handleClipifyBackPress = function () {
+    const inbox = document.getElementById('v7NotifInboxModal');
+    if (inbox) { inbox.remove(); return true; }
+    const admin = document.getElementById('v7AdminModal');
+    if (admin) { lockAndCloseAdminModal(); return true; }
+    const banner = document.getElementById('v7BroadcastBanner');
+    if (banner) { banner.remove(); return true; }
+    const acct = document.getElementById('clipifyAcctTokensModal');
+    if (acct && acct.classList.contains('open')) { acct.classList.remove('open'); return true; }
+    const gate = document.getElementById('clipifyClipGateModal');
+    if (gate && gate.classList.contains('open')) { gate.classList.remove('open'); return true; }
+    const cd = document.getElementById('v7CooldownModal');
+    if (cd && !cd.hidden) { cd.hidden = true; return true; }
+    return false;
+  };
 
   // -------------------------------------------------------------------------
   // W6: Master Fix Files Button & Manifest Audit inside #updateModal
@@ -1265,12 +2562,30 @@
     initAutoClipDirectLinks();
     initAiVideoBetaLock();
     initMasterFixFiles();
-    syncAdminVisibility();
-    // Auto-lock and re-evaluate admin visibility on session changes, background, reload, or Escape
-    window.addEventListener('storage', syncAdminVisibility);
+    syncAdminVisibility('boot');
+    ensureNotificationBellMounted();
+    setTimeout(ensureNotificationBellMounted, 1200);
+
+    // Sync user roles (global badges + native VIP flag) & broadcast notifications on boot
+    syncUserRolesFromCloud().catch(() => {});
+    setTimeout(() => pollBroadcastNotifications(true).catch(() => {}), 1800);
+    setInterval(() => {
+      if (!document.hidden) pollBroadcastNotifications(true).catch(() => {});
+    }, 5 * 60 * 1000);
+
+    // Only re-lock Admin Dashboard on ACTUAL email/account change, logout, or full reload.
+    // NEVER lock on visibilitychange (switching apps briefly), window.blur, window.resize, or same-email polls!
+    window.addEventListener('storage', () => syncAdminVisibility('session'));
     window.addEventListener('clipify:sessionChanged', () => {
-      lockAndCloseAdminModal();
-      syncAdminVisibility();
+      const prev = lastAdminOwnerEmail;
+      syncAdminVisibility('session');
+      if (prev !== lastAdminOwnerEmail || !isCurrentUserAdmin()) {
+        syncUserRolesFromCloud().catch(() => {});
+      }
+    });
+    window.addEventListener('clipify:authChanged', () => {
+      syncAdminVisibility('session');
+      syncUserRolesFromCloud().catch(() => {});
     });
     window.addEventListener('hashchange', () => {
       if (window.location.hash === '#admin' && !isCurrentUserAdmin()) {
@@ -1278,15 +2593,18 @@
         lockAndCloseAdminModal();
       }
     });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && adminUnlocked) lockAndCloseAdminModal();
-    });
-    window.addEventListener('pagehide', lockAndCloseAdminModal);
     window.addEventListener('beforeunload', lockAndCloseAdminModal);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && document.getElementById('v7AdminModal')) lockAndCloseAdminModal();
+      if (e.key === 'Escape') {
+        const inbox = document.getElementById('v7NotifInboxModal');
+        if (inbox) { inbox.remove(); return; }
+        if (document.getElementById('v7AdminModal')) lockAndCloseAdminModal();
+      }
     });
-    setInterval(syncAdminVisibility, 1200);
+    setInterval(() => {
+      syncAdminVisibility('poll');
+      ensureNotificationBellMounted();
+    }, 2000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

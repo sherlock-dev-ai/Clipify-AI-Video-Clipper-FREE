@@ -4,8 +4,8 @@
   "file_count": 119,
   "files": {
     "app.py": {
-      "sha256": "8d8c2ededb0de6da317f7ede152e675b6b442857257d24cfcda6dac8d2fe9204",
-      "size": 512009
+      "sha256": "a3d4422fb80d1b4194dcc9b578cd3fbfb2d73e0ef87eab09540ba0f99caf7b54",
+      "size": 581642
     },
     "main.py": {
       "sha256": "d7af663b62c7c7a054ef2346efee31bf2fd2a42d58c54442b32bfc89c1ad89bd",
@@ -40,7 +40,7 @@
       "size": 24801
     },
     "version.json": {
-      "sha256": "c7ae47d86f0583ee195b3767689e994df4e65c3e78603d426c04d7f7aa8631a4",
+      "sha256": "2f15624dd0184c66173b3c3155969de61f0415bf2537c62f67d31b05251fcac8",
       "size": 207
     },
     "templates/_sidebar_nav.html": {
@@ -48,8 +48,8 @@
       "size": 9954
     },
     "templates/index.html": {
-      "sha256": "18610d723227a19b2cb567916015c45657e6a0c8af3a8ef1f2b2e44128240e99",
-      "size": 319698
+      "sha256": "a0af2d209afc7a8184da563b368153e7dc50b603a0ab43b89d6a888332465da9",
+      "size": 319784
     },
     "templates/live.html": {
       "sha256": "c11204ca51ca4ca46f504c837c89652395a7c1d6dec3dcaa8bc6da0b23524eb2",
@@ -64,8 +64,8 @@
       "size": 13920
     },
     "static/account_tokens.js": {
-      "sha256": "2af59d97cb7cb554a2568bf76e2d70ef7decb1c130665a2a9980d067866fd67d",
-      "size": 36815
+      "sha256": "32f8ec68390579ffcc3af2f5fcb9b2a8f0267b07cee7864fc64aee8e9fc82fe0",
+      "size": 60938
     },
     "static/ai_engine_bar.js": {
       "sha256": "56c621cc18c0103b3dc5df7f19645b691554b0c50366fcbcd5ef6249bd9326da",
@@ -176,8 +176,8 @@
       "size": 52568
     },
     "static/global_chat.js": {
-      "sha256": "0ee22bf35a738a255d0345672e023e8feeb960af49dbebd79a56fae7bb4d648c",
-      "size": 133995
+      "sha256": "eba95ffd91359ad55dfe5e3f1375dfe798753ef43b98ea6a647ce321f58e3c6a",
+      "size": 130182
     },
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
@@ -448,12 +448,12 @@
       "size": 50944
     },
     "static/v7_features.css": {
-      "sha256": "60b0f3fb047ebdd4117eaef00362c56ef92381647df9fc7a1e8cebbc060e99a1",
-      "size": 15687
+      "sha256": "c99596b464d2fa0eda861ff0be3c1f26a093db572729512e008130e50cba8a52",
+      "size": 26030
     },
     "static/v7_features.js": {
-      "sha256": "bf716030c59ab65f001e05a476f4351c8552c676b8f98213a30ad8e6001f3e90",
-      "size": 59319
+      "sha256": "d9a22e24ffdf45336e662b7abe75b3fcfb473dc4a7f06d223c7fa11de7832278",
+      "size": 125159
     },
     "static/vip.js": {
       "sha256": "d4bb637fe4a83f5704c017112f74c6c286b75c2e5ca25e6116fe5e33222c8770",
@@ -478,6 +478,15 @@
     "auto_clipping/storage.py": {
       "sha256": "141ad450f7e8f79fa1dbb62ded6e558d720b502c7447de26ea766a7679d91737",
       "size": 19418
+    },
+    "clipify_kb.py": {
+      "sha256": "d1fee60d3e353adf87eb025d29799388bdd0f43b4e50840c07afe9468bef7d9e",
+      "size": 11973
+    },
+    "static/clipify_kb.js": {
+      "sha256": "bfdcdf34da258ba8f3de9ed7d82bf98c118b8089783debd1afbd3e20dd6d2302",
+      "size": 13041
     }
-  }
+  },
+  "android_version_code": 71
 }

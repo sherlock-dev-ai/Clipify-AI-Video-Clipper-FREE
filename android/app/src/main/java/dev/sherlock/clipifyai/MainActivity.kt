@@ -216,6 +216,11 @@ class MainActivity : AppCompatActivity() {
         loadInitialPage()
         handleCustomIntent(intent)
         requestStartupPermissionsIfNeeded()
+        try {
+            dev.sherlock.clipifyai.service.BroadcastNotificationWorker.schedulePeriodic(this)
+        } catch (e: Exception) {
+            Log.w(TAG, "Broadcast worker schedule skipped: ${e.message}")
+        }
 
         val filter = IntentFilter("dev.sherlock.clipifyai.ACTION_CMD")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -967,16 +972,24 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        val currentUrl = binding.webView.url ?: ""
-        if (binding.webView.canGoBack()) {
-            binding.webView.goBack()
-            return
+        binding.webView.evaluateJavascript(
+            "(function(){try{return typeof window.handleClipifyBackPress==='function'?!!window.handleClipifyBackPress():false;}catch(e){return false;}})();"
+        ) { result ->
+            if (result == "true") return@evaluateJavascript
+            runOnUiThread {
+                val currentUrl = binding.webView.url ?: ""
+                if (binding.webView.canGoBack()) {
+                    binding.webView.goBack()
+                    return@runOnUiThread
+                }
+                if (!currentUrl.startsWith("file:///android_asset/www/")) {
+                    binding.webView.loadUrl("file:///android_asset/www/index.html")
+                    return@runOnUiThread
+                }
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
         }
-        if (!currentUrl.startsWith("file:///android_asset/www/")) {
-            binding.webView.loadUrl("file:///android_asset/www/index.html")
-            return
-        }
-        super.onBackPressed()
     }
 
     private fun handleSelectedVideo(videoUri: Uri) {
@@ -1656,6 +1669,12 @@ class MainActivity : AppCompatActivity() {
         if (rewardedAd == null && !isLoadingRewardedAd && mobileAdsInitialized) {
             preloadRewardedAd()
         }
+        try {
+            binding.webView.evaluateJavascript(
+                "if(window.ClipifyNotifications&&window.ClipifyNotifications.poll)window.ClipifyNotifications.poll(true);if(window.ClipifySyncUserRoles)window.ClipifySyncUserRoles();",
+                null
+            )
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {

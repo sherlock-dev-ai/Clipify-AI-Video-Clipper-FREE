@@ -216,11 +216,13 @@ class MainActivity : AppCompatActivity() {
         loadInitialPage()
         handleCustomIntent(intent)
         requestStartupPermissionsIfNeeded()
-        try {
-            dev.sherlock.clipifyai.service.BroadcastNotificationWorker.schedulePeriodic(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "Broadcast worker schedule skipped: ${e.message}")
-        }
+        Thread {
+            try {
+                dev.sherlock.clipifyai.service.BroadcastNotificationWorker.schedulePeriodic(applicationContext)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Broadcast worker schedule skipped: ${t.message}")
+            }
+        }.start()
 
         val filter = IntentFilter("dev.sherlock.clipifyai.ACTION_CMD")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -972,23 +974,30 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        binding.webView.evaluateJavascript(
-            "(function(){try{return typeof window.handleClipifyBackPress==='function'?!!window.handleClipifyBackPress():false;}catch(e){return false;}})();"
-        ) { result ->
-            if (result == "true") return@evaluateJavascript
-            runOnUiThread {
-                val currentUrl = binding.webView.url ?: ""
-                if (binding.webView.canGoBack()) {
-                    binding.webView.goBack()
-                    return@runOnUiThread
+        if (isFinishing || isDestroyed) return
+        try {
+            binding.webView.evaluateJavascript(
+                "(function(){try{return typeof window.handleClipifyBackPress==='function'?!!window.handleClipifyBackPress():false;}catch(e){return false;}})();"
+            ) { result ->
+                if (result == "true") return@evaluateJavascript
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val currentUrl = binding.webView.url ?: ""
+                    if (binding.webView.canGoBack()) {
+                        binding.webView.goBack()
+                        return@runOnUiThread
+                    }
+                    if (!currentUrl.startsWith("file:///android_asset/www/")) {
+                        binding.webView.loadUrl("file:///android_asset/www/index.html")
+                        return@runOnUiThread
+                    }
+                    @Suppress("DEPRECATION")
+                    super.onBackPressed()
                 }
-                if (!currentUrl.startsWith("file:///android_asset/www/")) {
-                    binding.webView.loadUrl("file:///android_asset/www/index.html")
-                    return@runOnUiThread
-                }
-                @Suppress("DEPRECATION")
-                super.onBackPressed()
             }
+        } catch (_: Throwable) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
         }
     }
 
@@ -3027,26 +3036,34 @@ class MainActivity : AppCompatActivity() {
                         }
                         val apkUri = androidx.core.content.FileProvider.getUriForFile(
                             this@MainActivity,
-                            "dev.sherlock.clipifyai.fileprovider",
+                            "$packageName.fileprovider",
                             apkFile
                         )
                         val installIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(apkUri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         }
-                        startActivity(installIntent)
-                        binding.webView.evaluateJavascript(
-                            "window.onMobileUpdateReady && window.onMobileUpdateReady(true, 'Installer opened! Tap Install to complete update.');",
-                            null
-                        )
+                        if (installIntent.resolveActivity(packageManager) != null) {
+                            startActivity(installIntent)
+                            binding.webView.evaluateJavascript(
+                                "window.onMobileUpdateReady && window.onMobileUpdateReady(true, 'Installer opened! Tap Install to complete update.');",
+                                null
+                            )
+                        } else {
+                            openExternalUrl(apkUrl)
+                            binding.webView.evaluateJavascript(
+                                "window.onMobileUpdateReady && window.onMobileUpdateReady(false, 'Opened release download in browser.');",
+                                null
+                            )
+                        }
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     runOnUiThread {
                         binding.webView.evaluateJavascript(
                             "window.onMobileUpdateReady && window.onMobileUpdateReady(false, 'Download failed. Opening release page...');",
                             null
                         )
-                        openExternalUrl(apkUrl)
+                        try { openExternalUrl(apkUrl) } catch (_: Throwable) {}
                     }
                 }
             }.start()
@@ -3864,7 +3881,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "File not found: $filePath", Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
-                    val uri = FileProvider.getUriForFile(this@MainActivity, "dev.sherlock.clipifyai.fileprovider", file)
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
                     val intent = Intent(Intent.ACTION_VIEW).apply {
                         setDataAndType(uri, "video/mp4")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -3885,7 +3902,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "File not found", Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
-                    val uri = FileProvider.getUriForFile(this@MainActivity, "dev.sherlock.clipifyai.fileprovider", file)
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "video/mp4"
                         putExtra(Intent.EXTRA_STREAM, uri)

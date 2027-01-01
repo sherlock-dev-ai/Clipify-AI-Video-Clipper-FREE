@@ -43,7 +43,7 @@
 
   function safeAvatar(raw) {
     const u = String(raw || '').trim();
-    if (/^(https:\/\/|static\/|assets\/)/i.test(u)) return u;
+    if (/^(https:\/\/|static\/|assets\/|data:image\/(png|jpeg|webp);base64,)/i.test(u)) return u;
     return TOKEN_IMG;
   }
 
@@ -556,7 +556,7 @@
       .cat-btn:disabled { opacity: 0.5; cursor: not-allowed; }
       .cat-btn-primary { background: #ffffff; color: #000000; border-color: #ffffff; }
       .cat-stat-pill { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.06); border: 1px solid #27272a; color: #d4d4d8; }
-      .cat-pill-early { display: inline-flex; align-items: center; gap: 4px; border-color: rgba(56,189,248,0.48); background: linear-gradient(135deg, rgba(14,165,233,0.24), rgba(7,89,133,0.18)); color: #e0f2fe; box-shadow: inset 0 1px 0 rgba(224,242,254,0.22), 0 0 10px rgba(14,165,233,0.16); }
+      .cat-pill-early { display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; border-color: #24455d; background: #0e161d; color: #a9d5f2; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 7px; }
       .cat-conn-card { padding: 0; gap: 0; flex-shrink: 0; }
       .cat-conn-header { width: 100%; min-height: 48px; padding: 10px 14px; background: transparent; border: none; color: #fafafa; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; text-align: left; box-sizing: border-box; }
       .cat-conn-header:hover { background: rgba(255,255,255,0.03); }
@@ -590,6 +590,33 @@
       .cat-conn-pill { font-size: 0.66rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; border: 1px solid #27272a; background: #18181b; color: #a1a1aa; }
       .cat-conn-pill.is-on { border-color: rgba(74,222,128,0.45); color: #4ade80; background: rgba(20,83,45,0.22); }
       .cat-conn-confirm { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 8px; border: 1px solid #7f1d1d; background: #190909; font-size: 0.68rem; color: #fca5a5; font-weight: 700; }
+      .cat-prof-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap; }
+      .cat-prof-id { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+      .cat-avatar-btn { position: relative; width: 54px; height: 54px; padding: 0; border-radius: 50%; border: 1.5px solid #3f3f46; background: #18181b; cursor: pointer; flex-shrink: 0; overflow: hidden; }
+      .cat-avatar-btn:hover { border-color: #ffffff; }
+      .cat-avatar-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .cat-avatar-cam { position: absolute; right: 0; bottom: 0; left: 0; height: 18px; background: rgba(9,9,11,0.78); color: #fafafa; font-size: 0.56rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; display: flex; align-items: center; justify-content: center; }
+      .cat-prof-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+      .cat-prof-sub { font-size: 0.72rem; color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+      .cat-prof-editor { margin-top: 10px; padding-top: 11px; border-top: 1px solid #262626; display: flex; flex-direction: column; gap: 10px; }
+      .cat-prof-editor[hidden] { display: none !important; }
+      .cat-prof-row { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+      .cat-prof-preview { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; border: 1px solid #3f3f46; flex-shrink: 0; background: #18181b; }
+      .cat-prof-inp { flex: 0 0 auto; min-width: 0; width: 100%; height: 38px; min-height: 38px; padding: 0 11px; border-radius: 9px; background: #09090b; border: 1px solid #27272a; color: #fafafa; font-size: 0.84rem; outline: none; box-sizing: border-box; }
+      .cat-prof-inp:focus { border-color: #fafafa; }
+      .cat-prof-lbl { font-size: 0.67rem; font-weight: 700; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.05em; }
+      .cat-role-tags { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+      .cat-role-tag { height: 16px; padding: 0 6px; gap: 4px; display: inline-flex; align-items: center; border-radius: 4px; font-size: 0.54rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid #2e2e34; background: #141417; color: #d4d4d8; }
+      .cat-role-dot { width: 5px; height: 5px; border-radius: 50%; background: #a1a1aa; flex-shrink: 0; }
+      .cat-role-tag.is-admin { border-color: #5c262d; background: #1c1113; color: #f2b8bf; }
+      .cat-role-tag.is-admin .cat-role-dot { background: #e55365; }
+      .cat-role-tag.is-vip { border-color: #5a4520; background: #1b160d; color: #f0d295; }
+      .cat-role-tag.is-vip .cat-role-dot { background: #e0a938; }
+      .cat-role-tag.is-bug_hunter { border-color: #234d3a; background: #0e1914; color: #a3dfc0; }
+      .cat-role-tag.is-bug_hunter .cat-role-dot { background: #3fb97e; }
+      .cat-role-tag.is-early_access { border-color: #24455d; background: #0e161d; color: #a9d5f2; }
+      .cat-role-tag.is-early_access .cat-role-dot { background: #4da8e0; }
+      @media (max-width: 420px) { .cat-prof-top { flex-wrap: wrap; } .cat-prof-acts { width: 100%; justify-content: flex-end; } }
     `;
     document.head.appendChild(style);
   }
@@ -607,20 +634,46 @@
           <h3 id="catModalTitle" style="margin:0;font-size:1.05rem;">Account &amp; Tokens</h3>
           <button type="button" class="cat-close" id="catCloseBtn" aria-label="Close">✕</button>
         </div>
-        <div class="cat-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-              <img id="catHeroPfp" src="${TOKEN_IMG}" alt="Avatar" style="width:50px;height:50px;border-radius:50%;object-fit:cover;border:1.5px solid #3f3f46;flex-shrink:0;">
-              <div style="min-width:0;">
-                <div id="catAcctHeroName" style="font-size:1.05rem;font-weight:900;color:#fff;word-break:break-word;">Creator</div>
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
-                  <span class="cat-stat-pill" id="catCloudStatus">Signed In</span>
-                  <span class="cat-stat-pill" id="catAcctIdPill"></span>
-                  <span class="cat-stat-pill cat-pill-early" id="catEarlyAccessBadge" style="display:none;">⚡ Early Access</span>
+        <div class="cat-card" id="catProfileCard">
+          <div class="cat-prof-top">
+            <div class="cat-prof-id">
+              <button type="button" class="cat-avatar-btn" id="catAvatarEditTrigger" title="Change profile picture" aria-label="Change profile picture">
+                <img id="catHeroPfp" src="${TOKEN_IMG}" alt="Avatar">
+                <span class="cat-avatar-cam">Edit</span>
+              </button>
+              <div style="min-width:0;flex:1;">
+                <div id="catAcctHeroName" style="font-size:1.05rem;font-weight:800;color:#fff;word-break:break-word;line-height:1.2;">Creator</div>
+                <div class="cat-prof-sub" id="catAcctSubLine">Signed In</div>
+                <div class="cat-role-tags" id="catRoleTags">
+                  <span class="cat-stat-pill" id="catAcctIdPill" style="display:none;"></span>
+                  <span class="cat-role-tag is-early_access" id="catEarlyAccessBadge" style="display:none;"><span class="cat-role-dot"></span>Early Access</span>
                 </div>
               </div>
             </div>
-            <button type="button" class="cat-btn" id="catRefreshBtn" style="height:34px;font-size:0.78rem;">↻ Refresh</button>
+            <div class="cat-prof-acts">
+              <button type="button" class="cat-btn" id="catEditProfileBtn" style="height:32px;padding:0 11px;font-size:0.75rem;">Edit Profile</button>
+              <button type="button" class="cat-btn" id="catRefreshBtn" title="Sync account & balance" aria-label="Refresh" style="height:32px;width:32px;padding:0;font-size:0.86rem;">↻</button>
+            </div>
+          </div>
+
+          <div class="cat-prof-editor" id="catProfileEditor" hidden>
+            <div class="cat-prof-lbl">Profile Picture</div>
+            <div class="cat-prof-row">
+              <img id="catEditPfpPreview" class="cat-prof-preview" src="${TOKEN_IMG}" alt="Preview">
+              <input type="file" id="catPfpFileInput" accept="image/png,image/jpeg,image/webp" hidden>
+              <button type="button" class="cat-btn" id="catUploadPfpBtn" style="height:34px;padding:0 11px;font-size:0.74rem;">Upload Photo</button>
+              <button type="button" class="cat-btn" id="catClearPfpBtn" style="height:34px;padding:0 10px;font-size:0.74rem;">Reset</button>
+            </div>
+            <input type="url" id="catEditAvatarUrl" class="cat-prof-inp" placeholder="Or paste https:// image URL…" autocomplete="off" spellcheck="false">
+
+            <div class="cat-prof-lbl">Display Username</div>
+            <input type="text" id="catEditUsernameInput" class="cat-prof-inp" maxlength="28" placeholder="3–28 chars (letters, numbers, . _ -)" autocomplete="off" spellcheck="false">
+
+            <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;">
+              <button type="button" class="cat-btn" id="catCancelProfileBtn" style="height:34px;padding:0 12px;font-size:0.76rem;">Cancel</button>
+              <button type="button" class="cat-btn cat-btn-primary" id="catSaveProfileBtn" style="height:34px;padding:0 14px;font-size:0.76rem;">Save Profile</button>
+            </div>
+            <div id="catProfileStatus" style="font-size:0.74rem;color:#a1a1aa;min-height:14px;"></div>
           </div>
         </div>
         <div class="cat-card">
@@ -690,26 +743,41 @@
       $('catAcctHeroName').textContent = name;
       $('catHeroPfp').src = safeAvatar(activeSession.avatar_url || activeSession.pfp_url);
       $('catTokenBalance').textContent = fmtTokens(activeSession.tokens);
-      $('catAcctIdPill').textContent = activeSession.user_id ? `ID: ${String(activeSession.user_id).slice(0, 10)}` : 'Active';
-      const eaBadge = $('catEarlyAccessBadge');
-      if (eaBadge) {
+      const subEl = $('catAcctSubLine');
+      if (subEl) {
+        const emTxt = String(activeSession.email || '').trim();
+        const idTxt = activeSession.user_id ? `ID: ${String(activeSession.user_id).slice(0, 10)}` : '';
+        subEl.textContent = emTxt || idTxt || 'Signed In';
+      }
+      const roleTagsEl = $('catRoleTags');
+      if (roleTagsEl) {
         const em = String(activeSession.email || '').trim().toLowerCase();
         const uid = String(activeSession.user_id || activeSession.id || '').trim().toLowerCase();
         const un = String(activeSession.username || '').trim().toLowerCase();
-        const hasLocalEa = (() => {
-          try {
-            return [un, em, uid].filter(Boolean).some((k) => {
-              const r = String(localStorage.getItem('clipify_user_role_' + k) || '').toLowerCase();
-              return r === 'early_access' || r === 'earlyaccess' || r === 'early access';
-            });
-          } catch (_) { return false; }
-        })();
-        const showEa = Boolean(
-          activeSession.is_early_access === true
-          || (Array.isArray(activeSession.badges) && activeSession.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access'))
-          || hasLocalEa
-        );
-        eaBadge.style.display = showEa ? 'inline-flex' : 'none';
+        const tagMap = new Map();
+        const addTag = (raw) => {
+          const norm = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+          if (!norm || norm === 'owner' || norm === 'normal') return;
+          const lbl = ({ admin: 'Admin', vip: 'VIP', bug_hunter: 'Bug Hunter', early_access: 'Early Access' }[norm] || '');
+          if (lbl && !tagMap.has(norm)) tagMap.set(norm, lbl);
+        };
+        if (Array.isArray(activeSession.badges)) activeSession.badges.forEach(addTag);
+        if (Array.isArray(activeSession.roles)) activeSession.roles.forEach(addTag);
+        if (activeSession.is_early_access === true) addTag('early_access');
+        try {
+          [un, em, uid].filter(Boolean).forEach((k) => {
+            const bRaw = localStorage.getItem('clipify_user_badges_' + k);
+            if (bRaw) {
+              const arr = JSON.parse(bRaw);
+              if (Array.isArray(arr)) arr.forEach(addTag);
+            }
+            addTag(localStorage.getItem('clipify_user_role_' + k) || '');
+          });
+        } catch (_) {}
+        roleTagsEl.innerHTML = Array.from(tagMap.entries())
+          .map(([k, lbl]) => `<span class="cat-role-tag is-${esc(k)}"><span class="cat-role-dot"></span>${esc(lbl)}</span>`)
+          .join('');
+        roleTagsEl.style.display = tagMap.size ? 'flex' : 'none';
       }
       const footerRow = $('catFooterRow');
       const existingAdmBtn = $('catAdminPanelBtn');
@@ -741,6 +809,171 @@
     $('catCloseBtn').addEventListener('click', () => wrap.classList.remove('open'));
     wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.classList.remove('open'); });
     $('catWatchAdBtn').addEventListener('click', () => triggerWatchAdForToken());
+
+    // ---- Inline Profile Editor (Username + PFP Upload / URL) ----
+    let pendingAvatarData = null;
+
+    function toggleProfileEditor(forceOpen) {
+      const ed = $('catProfileEditor');
+      if (!ed) return;
+      const open = typeof forceOpen === 'boolean' ? forceOpen : ed.hidden;
+      ed.hidden = !open;
+      const btn = $('catEditProfileBtn');
+      if (btn) btn.textContent = open ? 'Close' : 'Edit Profile';
+      if (open && activeSession) {
+        pendingAvatarData = null;
+        const curName = activeSession.nickname || activeSession.username || '';
+        const curAv = activeSession.avatar_url || activeSession.pfp_url || '';
+        const uInp = $('catEditUsernameInput');
+        const aInp = $('catEditAvatarUrl');
+        const pv = $('catEditPfpPreview');
+        if (uInp) uInp.value = curName;
+        if (aInp) aInp.value = /^https:\/\//i.test(curAv) ? curAv : '';
+        if (pv) pv.src = safeAvatar(curAv);
+        const st = $('catProfileStatus');
+        if (st) st.textContent = '';
+      }
+    }
+    $('catEditProfileBtn')?.addEventListener('click', () => toggleProfileEditor());
+    $('catAvatarEditTrigger')?.addEventListener('click', () => toggleProfileEditor(true));
+    $('catCancelProfileBtn')?.addEventListener('click', () => toggleProfileEditor(false));
+    $('catUploadPfpBtn')?.addEventListener('click', () => $('catPfpFileInput')?.click());
+
+    $('catPfpFileInput')?.addEventListener('change', (e) => {
+      const file = e.target && e.target.files && e.target.files[0];
+      if (!file) return;
+      const st = $('catProfileStatus');
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const size = 256;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            if (dataUrl.length > 160000) dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+            pendingAvatarData = dataUrl;
+            const pv = $('catEditPfpPreview');
+            if (pv) pv.src = dataUrl;
+            const aInp = $('catEditAvatarUrl');
+            if (aInp) aInp.value = '';
+            if (st) { st.style.color = '#a1a1aa'; st.textContent = 'Photo ready — tap Save Profile to apply.'; }
+          } catch (_) {
+            if (st) { st.style.color = '#fca5a5'; st.textContent = 'Could not process image.'; }
+          }
+        };
+        img.onerror = () => { if (st) { st.style.color = '#fca5a5'; st.textContent = 'Invalid image file.'; } };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    $('catEditAvatarUrl')?.addEventListener('input', () => {
+      const u = ($('catEditAvatarUrl')?.value || '').trim();
+      if (/^https:\/\//i.test(u)) {
+        pendingAvatarData = null;
+        const pv = $('catEditPfpPreview');
+        if (pv) pv.src = u;
+      }
+    });
+
+    $('catClearPfpBtn')?.addEventListener('click', () => {
+      pendingAvatarData = '';
+      const aInp = $('catEditAvatarUrl');
+      if (aInp) aInp.value = '';
+      const pv = $('catEditPfpPreview');
+      if (pv) pv.src = TOKEN_IMG;
+      const st = $('catProfileStatus');
+      if (st) { st.style.color = '#a1a1aa'; st.textContent = 'Reset to default — tap Save Profile to apply.'; }
+    });
+
+    $('catSaveProfileBtn')?.addEventListener('click', async () => {
+      const st = $('catProfileStatus');
+      const saveBtn = $('catSaveProfileBtn');
+      const newName = ($('catEditUsernameInput')?.value || '').trim();
+      const urlInp = ($('catEditAvatarUrl')?.value || '').trim();
+      if (newName && !/^[a-zA-Z0-9._ -]{3,28}$/.test(newName)) {
+        if (st) { st.style.color = '#fca5a5'; st.textContent = 'Username must be 3–28 chars (letters, numbers, spaces, . _ -).'; }
+        return;
+      }
+      if (urlInp && !/^https:\/\//i.test(urlInp)) {
+        if (st) { st.style.color = '#fca5a5'; st.textContent = 'Avatar URL must start with https://'; }
+        return;
+      }
+      const nextAvatar = pendingAvatarData !== null
+        ? pendingAvatarData
+        : (urlInp || (activeSession && (activeSession.avatar_url || activeSession.pfp_url)) || '');
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      if (st) { st.style.color = '#a1a1aa'; st.textContent = 'Updating profile…'; }
+
+      let syncedCloud = false;
+      let errMsg = '';
+      const jwt = getJwt();
+      if (jwt) {
+        try {
+          const r = await fetch(`${API_BASE}/api/me`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${jwt}`,
+            },
+            body: JSON.stringify({
+              username: newName || (activeSession && activeSession.username) || '',
+              avatar: nextAvatar,
+            }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok) {
+            syncedCloud = true;
+          } else if (r.status === 409) {
+            errMsg = d.error || 'That username is already taken.';
+          } else if (r.status === 400) {
+            errMsg = d.error || 'Invalid username or avatar.';
+          }
+        } catch (_) {}
+      }
+
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save Profile';
+      if (errMsg) {
+        if (st) { st.style.color = '#fca5a5'; st.textContent = errMsg; }
+        return;
+      }
+      loadSessionFromStorage();
+      if (activeSession) {
+        if (newName) {
+          activeSession.username = newName;
+          activeSession.nickname = newName;
+        }
+        activeSession.avatar_url = nextAvatar;
+        activeSession.pfp_url = nextAvatar;
+        saveSession(activeSession);
+        try {
+          const cu = JSON.parse(localStorage.getItem('clipify_cf_user_v1') || 'null');
+          if (cu && typeof cu === 'object') {
+            if (newName) cu.username = newName;
+            cu.avatar = nextAvatar;
+            localStorage.setItem('clipify_cf_user_v1', JSON.stringify(cu));
+          }
+        } catch (_) {}
+      }
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      refreshUI();
+      if (st) {
+        st.style.color = '#4ade80';
+        st.textContent = syncedCloud ? '✓ Profile saved & synced.' : '✓ Profile saved on this device.';
+      }
+      setTimeout(() => { if ($('catProfileEditor') && !$('catProfileEditor').hidden) toggleProfileEditor(false); }, 900);
+    });
 
     async function handlePromoSubmit() {
       const inp = $('catPromoInput');

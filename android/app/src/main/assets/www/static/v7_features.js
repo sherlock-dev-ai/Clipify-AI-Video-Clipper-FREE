@@ -498,7 +498,7 @@
         return Number(window.__clipifyMobileUpdateState.current_code);
       }
     } catch (_) {}
-    return 71;
+    return 72;
   }
 
   function getOrCreateDeviceId() {
@@ -941,9 +941,11 @@
     if (!badges.length) return '<span style="color:#71717a;font-size:0.72rem;">Normal (no badges)</span>';
     return badges.map((b) => {
       const norm = normalizeRoleToken(b);
+      if (!norm || norm === 'owner') return '';
       const canRevoke = !(u.protected && norm === 'admin');
       const expNote = (norm === 'vip' && u.vip_expires_at) ? ` · ${fmtShortDate(u.vip_expires_at)}` : '';
-      return `<span class="v7-badge-pill">
+      return `<span class="v7-badge-pill is-${esc(norm)}">
+        <span class="v7-badge-dot" aria-hidden="true"></span>
         <span>${esc(roleDisplay(norm))}${esc(expNote)}</span>
         ${canRevoke ? `<button type="button" class="v7-badge-revoke-x" data-revoke-badge="${esc(norm)}" data-revoke-user="${esc(u.username || u.user_key)}" title="Remove ${esc(roleDisplay(norm))}" aria-label="Remove ${esc(roleDisplay(norm))}">&times;</button>` : ''}
       </span>`;
@@ -994,7 +996,6 @@
             <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <h3 id="v7AdminTitle" style="margin:0;font-size:1.02rem;color:#fafafa;">Admin Dashboard</h3>
-                <span class="v7-admin-owner-pill">OWNER</span>
               </div>
               <div style="font-size:0.7rem;color:#a1a1aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ADMIN_EMAIL)}</div>
             </div>
@@ -1349,7 +1350,7 @@
               <b class="v7-admin-user-name">${esc(label)}</b>
               <div class="v7-admin-item-actions" data-row-revoke-wrap="${esc(key)}">
                 ${u.protected
-                  ? '<span class="v7-owner-tag">OWNER</span>'
+                  ? ''
                   : `<button type="button" class="v7-admin-sm-btn is-danger" data-row-revoke-all="${esc(key)}">Revoke All</button>`}
               </div>
             </div>
@@ -1367,7 +1368,6 @@
       lookupCard.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
           <span style="font-size:0.73rem;color:#a1a1aa;word-break:break-word;">Active badges for <b style="color:#fafafa;">${esc(key)}</b></span>
-          ${rec.protected ? '<span class="v7-owner-tag">OWNER</span>' : ''}
         </div>
         <div class="v7-badge-row">${renderAdminBadgesHtml(rec)}</div>
         ${rec.hardcoded_ea_note ? '<div style="margin-top:6px;font-size:0.69rem;color:#fcd34d;">Hardcoded Early Access tester on server</div>' : ''}

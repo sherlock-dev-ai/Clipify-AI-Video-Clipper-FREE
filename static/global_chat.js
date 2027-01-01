@@ -249,7 +249,6 @@
     const out = [];
     const seen = new Set();
     const labelFor = (r) => ({
-      owner: 'Owner',
       admin: 'Admin',
       vip: 'VIP',
       bug_hunter: 'Bug Hunter',
@@ -259,7 +258,9 @@
     const add = (b) => {
       const label = labelFor(b);
       const k = label.toLowerCase();
-      if (label && !seen.has(k)) { seen.add(k); out.push(label); }
+      if (!label || k === 'owner' || seen.has(k)) return;
+      seen.add(k);
+      out.push(label);
     };
     if (Array.isArray(rawBadges)) rawBadges.forEach(add);
     if (Array.isArray(rawRoles)) rawRoles.forEach(add);
@@ -1121,48 +1122,49 @@
       #gcDrawer .gc-msg.is-ai .gc-bubble { background: linear-gradient(155deg, rgba(165, 180, 252, 0.07), rgba(16, 16, 20, 0.98)); border-color: rgba(165, 180, 252, 0.22); }
       .gc-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
       .gc-user { font-size: 0.75rem; font-weight: 700; color: #f4f4f5; letter-spacing: 0.005em; }
-      /* Premium glassmorphic role badges with crisp inline SVG icons */
+      /* Clean flat role tags (matte surface, hairline border, crisp status dot — zero glow) */
       .gc-pill {
-        height: 18px; padding: 0 7px 0 5px; gap: 3.5px;
+        height: 16px; padding: 0 6px; gap: 4px;
         display: inline-flex; align-items: center; justify-content: center;
-        border-radius: 999px; line-height: 1; white-space: nowrap; flex-shrink: 0;
-        font-size: 0.57rem; font-weight: 700; letter-spacing: 0.02em;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        background: linear-gradient(135deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
-        color: #e4e4e7;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+        border-radius: 4px; line-height: 1; white-space: nowrap; flex-shrink: 0;
+        font-size: 0.54rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+        border: 1px solid #2e2e34;
+        background: #141417;
+        color: #d4d4d8;
       }
-      .gc-pill svg { width: 10px; height: 10px; flex-shrink: 0; display: block; }
+      .gc-pill-dot {
+        width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; background: #a1a1aa;
+      }
       .gc-pill-admin {
-        border-color: rgba(251, 113, 133, 0.42);
-        background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(159, 18, 57, 0.16));
-        color: #ffe4e6;
-        box-shadow: inset 0 1px 0 rgba(255, 228, 230, 0.20), 0 0 10px rgba(244, 63, 94, 0.14);
+        border-color: #5c262d;
+        background: #1c1113;
+        color: #f2b8bf;
       }
+      .gc-pill-admin .gc-pill-dot { background: #e55365; }
       .gc-pill-vip {
-        border-color: rgba(251, 191, 36, 0.48);
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(146, 64, 14, 0.16));
-        color: #fef3c7;
-        box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.24), 0 0 10px rgba(245, 158, 11, 0.16);
+        border-color: #5a4520;
+        background: #1b160d;
+        color: #f0d295;
       }
+      .gc-pill-vip .gc-pill-dot { background: #e0a938; }
       .gc-pill-bughunter {
-        border-color: rgba(52, 211, 153, 0.42);
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(6, 95, 70, 0.16));
-        color: #d1fae5;
-        box-shadow: inset 0 1px 0 rgba(209, 250, 229, 0.20), 0 0 10px rgba(16, 185, 129, 0.14);
+        border-color: #234d3a;
+        background: #0e1914;
+        color: #a3dfc0;
       }
+      .gc-pill-bughunter .gc-pill-dot { background: #3fb97e; }
       .gc-pill-ai {
-        border-color: rgba(129, 140, 248, 0.45);
-        background: linear-gradient(135deg, rgba(99, 102, 241, 0.24), rgba(55, 48, 163, 0.18));
-        color: #e0e7ff;
-        box-shadow: inset 0 1px 0 rgba(224, 231, 255, 0.22), 0 0 10px rgba(99, 102, 241, 0.18);
+        border-color: #38383f;
+        background: #18181b;
+        color: #e4e4e7;
       }
+      .gc-pill-ai .gc-pill-dot { background: #a1a1aa; }
       .gc-pill-early {
-        border-color: rgba(56, 189, 248, 0.46);
-        background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(7, 89, 133, 0.18));
-        color: #e0f2fe;
-        box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.22), 0 0 10px rgba(14, 165, 233, 0.16);
+        border-color: #24455d;
+        background: #0e161d;
+        color: #a9d5f2;
       }
+      .gc-pill-early .gc-pill-dot { background: #4da8e0; }
       .gc-gif-img {
         margin-top: 6px; max-width: 230px; max-height: 190px; border-radius: 10px;
         border: 1px solid rgba(255,255,255,0.14); display: block; object-fit: cover; cursor: zoom-in;
@@ -1441,26 +1443,21 @@
   }
 
   function renderTagBadge(tag) {
-    const low = String(tag || '').toLowerCase();
+    const low = String(tag || '').trim().toLowerCase();
+    if (!low || low === 'owner') return '';
     let cls = 'gc-pill';
-    let icon = '';
     if (low === 'admin') {
       cls += ' gc-pill-admin';
-      icon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm0 2h14v2H5v-2z"/></svg>';
     } else if (low === 'vip') {
       cls += ' gc-pill-vip';
-      icon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.3L22 9.2l-5 4.9 1.2 6.9L12 17.7 5.8 21l1.2-6.9-5-4.9 7.1-.9L12 2z"/></svg>';
     } else if (low.includes('bug')) {
       cls += ' gc-pill-bughunter';
-      icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M19 13h3M2 13h3M19 7l-2.5 1.5M5 7l2.5 1.5M19 19l-2.5-1.5M5 19l2.5-1.5M10 3l1 3M14 3l-1 3"/></svg>';
     } else if (low.includes('early')) {
       cls += ' gc-pill-early';
-      icon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>';
     } else if (low === 'ai') {
       cls += ' gc-pill-ai';
-      icon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
     }
-    return `<span class="${cls}">${icon}<span>${esc(tag)}</span></span>`;
+    return `<span class="${cls}"><span class="gc-pill-dot" aria-hidden="true"></span><span>${esc(tag)}</span></span>`;
   }
 
   function renderMsgContent(content, username) {

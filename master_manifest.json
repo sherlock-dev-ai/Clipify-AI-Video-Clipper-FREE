@@ -4,7 +4,7 @@
   "file_count": 119,
   "files": {
     "app.py": {
-      "sha256": "a3d4422fb80d1b4194dcc9b578cd3fbfb2d73e0ef87eab09540ba0f99caf7b54",
+      "sha256": "3e5bc3c77b2216d52f1b08933e9273131df748343f8beaef4e9569e04c754f2a",
       "size": 581642
     },
     "main.py": {
@@ -40,7 +40,7 @@
       "size": 24801
     },
     "version.json": {
-      "sha256": "2f15624dd0184c66173b3c3155969de61f0415bf2537c62f67d31b05251fcac8",
+      "sha256": "55508c152c2845854a751e16058283458efa67955e727862c08592406c47e939",
       "size": 207
     },
     "templates/_sidebar_nav.html": {
@@ -48,7 +48,7 @@
       "size": 9954
     },
     "templates/index.html": {
-      "sha256": "a0af2d209afc7a8184da563b368153e7dc50b603a0ab43b89d6a888332465da9",
+      "sha256": "ce179776c29b86941b50748e2d9c85b84642a04fb227485b2936ca715fbc118b",
       "size": 319784
     },
     "templates/live.html": {
@@ -64,8 +64,8 @@
       "size": 13920
     },
     "static/account_tokens.js": {
-      "sha256": "32f8ec68390579ffcc3af2f5fcb9b2a8f0267b07cee7864fc64aee8e9fc82fe0",
-      "size": 60938
+      "sha256": "3068aaa822ab1d239e37c7ce52fcf59a4e1f324426c84fda6d68d469f07d7199",
+      "size": 73917
     },
     "static/ai_engine_bar.js": {
       "sha256": "56c621cc18c0103b3dc5df7f19645b691554b0c50366fcbcd5ef6249bd9326da",
@@ -176,8 +176,8 @@
       "size": 52568
     },
     "static/global_chat.js": {
-      "sha256": "eba95ffd91359ad55dfe5e3f1375dfe798753ef43b98ea6a647ce321f58e3c6a",
-      "size": 130182
+      "sha256": "dd8a9ae802bf916ec98a769bb28c37b3812a0a80f71ae16d35db5a809700d4a2",
+      "size": 128661
     },
     "static/gpu_selector.js": {
       "sha256": "9498339796a98b7a82f324f2895f29a9cea35c64a3609cc7a860d0d8118fa4ef",
@@ -448,12 +448,12 @@
       "size": 50944
     },
     "static/v7_features.css": {
-      "sha256": "c99596b464d2fa0eda861ff0be3c1f26a093db572729512e008130e50cba8a52",
-      "size": 26030
+      "sha256": "58dbd70c952827b44a456a64333444eaa3a0243d46ced13ff42deb54123a74f4",
+      "size": 26807
     },
     "static/v7_features.js": {
-      "sha256": "d9a22e24ffdf45336e662b7abe75b3fcfb473dc4a7f06d223c7fa11de7832278",
-      "size": 125159
+      "sha256": "d31bd7e5b86b98994af40853fdbd7da6d4ab055eb9b97941b55298e2e7335572",
+      "size": 125107
     },
     "static/vip.js": {
       "sha256": "d4bb637fe4a83f5704c017112f74c6c286b75c2e5ca25e6116fe5e33222c8770",
@@ -488,5 +488,5 @@
       "size": 13041
     }
   },
-  "android_version_code": 71
+  "android_version_code": 72
 }

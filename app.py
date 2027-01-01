@@ -10666,7 +10666,7 @@ def api_notifications_feed():
 
     since = (request.args.get("since") or "").strip()
     plat = (request.args.get("platform") or "desktop").strip().lower()
-    ver = (request.args.get("version_code") or "71").strip()
+    ver = (request.args.get("version_code") or "72").strip()
     qs = urllib.parse.urlencode({k: v for k, v in (("platform", plat), ("version_code", ver), ("since", since)) if v})
     url = f"https://db.projectclipzy.workers.dev/api/notifications?{qs}"
     try:

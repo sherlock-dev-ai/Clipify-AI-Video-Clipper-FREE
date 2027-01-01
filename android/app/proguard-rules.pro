@@ -27,3 +27,10 @@
 # Google Mobile Ads (AdMob)
 -keep class com.google.android.gms.ads.** { *; }
 -dontwarn com.google.android.gms.ads.**
+
+# WorkManager (BroadcastNotificationWorker)
+-keep class androidx.work.** { *; }
+-keepclassmembers class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-dontwarn androidx.work.**

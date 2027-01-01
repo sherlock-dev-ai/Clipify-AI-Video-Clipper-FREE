@@ -38,9 +38,9 @@ class BroadcastNotificationWorker(
         return try {
             pollAndPost(applicationContext)
             Result.success()
-        } catch (e: Exception) {
-            Log.w(TAG, "Broadcast poll skipped: ${e.message}")
-            Result.retry()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Broadcast poll skipped: ${t.message}")
+            Result.success()
         }
     }
 
@@ -71,18 +71,22 @@ class BroadcastNotificationWorker(
         }
 
         fun schedulePeriodic(context: Context) {
-            createChannel(context)
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val req = PeriodicWorkRequestBuilder<BroadcastNotificationWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(constraints)
-                .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-                WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                req
-            )
+            try {
+                createChannel(context)
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                val req = PeriodicWorkRequestBuilder<BroadcastNotificationWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(constraints)
+                    .build()
+                WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+                    WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    req
+                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "WorkManager schedule skipped: ${t.message}")
+            }
         }
 
         private fun isSafeHttpsUrl(raw: String): Boolean {

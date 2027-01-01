@@ -2842,7 +2842,19 @@
       });
       const rel = await resp.json();
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
-      const latestTag = rel.tag_name || `v${currentNorm}`;
+      let latestTag = rel.tag_name || `v${currentNorm}`;
+      let remoteCode = 0;
+      try {
+        const vjResp = await originalFetch('https://raw.githubusercontent.com/sherlock-dev-ai/Clipify-AI-Video-Clipper-FREE/main/version.json?t=' + Date.now(), { cache: 'no-store' });
+        if (vjResp && vjResp.ok) {
+          const vj = await vjResp.json();
+          if (vj && vj.version) latestTag = String(vj.version).trim();
+          if (vj && vj.android_version_code) remoteCode = parseInt(vj.android_version_code, 10) || 0;
+        }
+      } catch (_) {}
+      const localCode = (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionCode === 'function')
+        ? (parseInt(window.AndroidBridge.getAppVersionCode(), 10) || 0)
+        : 0;
       const latestNorm = norm(latestTag);
       const apkAsset = assets.find(a => (a.name || '').toLowerCase().includes(latestNorm) && (a.name || '').toLowerCase().endsWith('.apk'))
         || assets.find(a => (a.name || '').toLowerCase().endsWith('.apk'));
@@ -2852,17 +2864,23 @@
 
       const apkSig = apkAsset ? `${apkAsset.id || ''}_${apkAsset.updated_at || ''}_${apkAsset.size || ''}` : '';
       const lastSig = localStorage.getItem('clipify_installed_apk_sig') || '';
-      const hasNewerBuild = Boolean(apkSig && lastSig && apkSig !== lastSig);
+      const isNewerCode = Boolean(localCode > 0 && remoteCode > 0 && remoteCode > localCode);
       const isSameVersion = (currentNorm === latestNorm);
+      const hasNewerBuild = isNewerCode || Boolean((!remoteCode || localCode <= 0) && apkSig && lastSig && apkSig !== lastSig);
+      if (!hasNewerBuild && isSameVersion && apkSig) {
+        try { localStorage.setItem('clipify_installed_apk_sig', apkSig); } catch (_) { }
+      }
 
       showMobileUpdateModal({
         title: isSameVersion
-          ? (hasNewerBuild ? `New Build Ready: ${latestTag}` : `v${currentNorm} (${latestTag})`)
+          ? (hasNewerBuild ? `Update Ready: ${latestTag}${remoteCode ? ` (b${remoteCode})` : ''}` : `Up to Date — v${currentNorm}`)
           : `Update Available: ${latestTag}`,
         bodyHtml: isSameVersion
-          ? `<div style="padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#86efac;font-weight:600;margin-bottom:10px;">Installed: v${currentNorm} · Latest Release: ${latestTag}</div>Tap <b>Install Latest Build</b> below to download and install the newest <b>${latestTag}</b> APK from GitHub.`
+          ? (hasNewerBuild
+              ? `<div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid #3f3f46;color:#fafafa;font-weight:600;margin-bottom:10px;">Installed: v${currentNorm} (b${localCode || '?'}) · Latest: ${latestTag}${remoteCode ? ` (b${remoteCode})` : ''}</div>Tap <b>Install Update</b> below to download and install the newest APK.`
+              : `<div style="padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#86efac;font-weight:600;margin-bottom:10px;">You are on the latest build: v${currentNorm} (b${localCode || remoteCode || '?'})</div>You can still reinstall the APK below if needed.`)
           : `Installed: <b>v${currentNorm}</b> &nbsp;→&nbsp; Latest: <b style="color:#4ade80;">${latestTag}</b><br><br>Tap <b>Install Update</b> to download and open the Android installer.`,
-        actionHtml: `<button type="button" id="mUpdInstallBtn" style="padding:10px 16px;border-radius:10px;background:#ffffff;color:#000000;border:none;font-weight:700;">${isSameVersion ? 'Install Latest Build' : 'Install Update'}</button>`,
+        actionHtml: `<button type="button" id="mUpdInstallBtn" style="padding:10px 16px;border-radius:10px;background:#ffffff;color:#000000;border:none;font-weight:700;">${hasNewerBuild || !isSameVersion ? 'Install Update' : 'Reinstall Latest APK'}</button>`,
         onMount: (ov) => {
           const btn = ov.querySelector('#mUpdInstallBtn');
           if (!btn) return;
@@ -2932,6 +2950,22 @@
       : '5.0.7';
     const curVer = String(rawVer || '5.0.7').replace(/^v/i, '').split('-')[0].trim();
     const prevSeen = localStorage.getItem('clipify_last_seen_version');
+    const curCodeBoot = (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionCode === 'function')
+      ? (parseInt(window.AndroidBridge.getAppVersionCode(), 10) || 0)
+      : 0;
+    const prevSeenCode = parseInt(localStorage.getItem('clipify_last_seen_version_code') || '0', 10) || 0;
+    if (curCodeBoot > 0 && prevSeenCode !== curCodeBoot) {
+      try {
+        localStorage.removeItem('clipify_installed_apk_sig');
+        localStorage.setItem('clipify_last_seen_version_code', String(curCodeBoot));
+      } catch (_) {}
+      if (window.AndroidBridge && window.AndroidBridge.setUpdateAvailableBadge) {
+        window.AndroidBridge.setUpdateAvailableBadge(false, '');
+      }
+      if (prevSeenCode > 0 && window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`✓ Updated to v${curVer} (b${curCodeBoot})!`);
+      }
+    }
     if (prevSeen && prevSeen !== curVer && window.AndroidBridge && window.AndroidBridge.showToast) {
       window.AndroidBridge.showToast(`✓ Updated to v${curVer} successfully!`);
     }
@@ -2958,6 +2992,7 @@
       const localCode = (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionCode === 'function')
         ? (parseInt(window.AndroidBridge.getAppVersionCode(), 10) || 0)
         : 0;
+      const lastSig = (() => { try { return localStorage.getItem('clipify_installed_apk_sig') || ''; } catch (_) { return ''; } })();
       const installSrc = (window.AndroidBridge && window.AndroidBridge.getInstallSource)
         ? String(window.AndroidBridge.getInstallSource() || 'github')
         : 'github';

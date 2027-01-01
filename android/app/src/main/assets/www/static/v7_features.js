@@ -966,7 +966,228 @@
     }
   }
 
+  let activeAdminSelectCleanup = null;
+
+  function closeAdminSelectMenu() {
+    if (typeof activeAdminSelectCleanup === 'function') {
+      const fn = activeAdminSelectCleanup;
+      activeAdminSelectCleanup = null;
+      fn();
+      return true;
+    }
+    const stray = document.getElementById('v7AdminSelectMenu');
+    if (stray) { stray.remove(); return true; }
+    return false;
+  }
+
+  function enhanceAdminSelects(rootEl) {
+    const syncers = [];
+    if (!rootEl) return () => {};
+    rootEl.querySelectorAll('select').forEach((sel) => {
+      if (sel.dataset.v7Enhanced === '1') return;
+      sel.dataset.v7Enhanced = '1';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'v7-select-wrap';
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      sel.classList.add('v7-select-native');
+      sel.tabIndex = -1;
+      sel.setAttribute('aria-hidden', 'true');
+
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'v7-select-trigger';
+      trigger.id = sel.id ? `${sel.id}__trigger` : '';
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      if (sel.id) {
+        const lbl = rootEl.querySelector(`label[for="${sel.id}"]`);
+        if (lbl) {
+          if (!lbl.id) lbl.id = `${sel.id}__label`;
+          trigger.setAttribute('aria-labelledby', `${lbl.id} ${trigger.id}`);
+          lbl.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            trigger.focus();
+            trigger.click();
+          });
+        }
+      }
+
+      const labelSpan = document.createElement('span');
+      labelSpan.className = 'v7-select-trigger-label';
+      const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      chev.setAttribute('viewBox', '0 0 24 24');
+      chev.setAttribute('fill', 'none');
+      chev.setAttribute('stroke', 'currentColor');
+      chev.setAttribute('stroke-width', '2.2');
+      chev.setAttribute('stroke-linecap', 'round');
+      chev.setAttribute('stroke-linejoin', 'round');
+      chev.setAttribute('class', 'v7-select-chevron');
+      chev.setAttribute('aria-hidden', 'true');
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      poly.setAttribute('points', '6 9 12 15 18 9');
+      chev.appendChild(poly);
+      trigger.appendChild(labelSpan);
+      trigger.appendChild(chev);
+      wrap.appendChild(trigger);
+
+      const syncTrigger = () => {
+        const chosen = sel.options[sel.selectedIndex] || sel.options[0];
+        labelSpan.textContent = chosen ? chosen.textContent.trim() : 'Select…';
+        trigger.disabled = !!sel.disabled;
+      };
+      syncTrigger();
+      sel.addEventListener('change', syncTrigger);
+      syncers.push(syncTrigger);
+
+      const openMenu = () => {
+        if (sel.disabled) return;
+        const alreadyOpen = trigger.classList.contains('is-open');
+        closeAdminSelectMenu();
+        if (alreadyOpen) return;
+
+        const menu = document.createElement('div');
+        menu.id = 'v7AdminSelectMenu';
+        menu.className = 'v7-select-menu';
+        menu.setAttribute('role', 'listbox');
+        menu.dataset.forSelect = sel.id || '';
+
+        Array.from(sel.options).forEach((opt) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'v7-select-option' + (opt.value === sel.value ? ' is-selected' : '');
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('aria-selected', opt.value === sel.value ? 'true' : 'false');
+          btn.dataset.value = opt.value;
+          if (opt.disabled) btn.disabled = true;
+
+          const txt = document.createElement('span');
+          txt.textContent = opt.textContent.trim();
+          btn.appendChild(txt);
+          if (opt.value === sel.value) {
+            const chk = document.createElement('span');
+            chk.className = 'v7-select-check';
+            chk.textContent = '✓';
+            btn.appendChild(chk);
+          }
+
+          btn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (opt.disabled) return;
+            sel.value = opt.value;
+            sel.dispatchEvent(new Event('input', { bubbles: true }));
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            syncers.forEach((fn) => fn());
+            closeAdminSelectMenu();
+            trigger.focus();
+          });
+          menu.appendChild(btn);
+        });
+
+        // Stop clicks/pointerdowns inside menu from ever bubbling to modal backdrop
+        menu.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        menu.addEventListener('mousedown', (ev) => ev.stopPropagation());
+        menu.addEventListener('click', (ev) => ev.stopPropagation());
+
+        document.body.appendChild(menu);
+        trigger.classList.add('is-open');
+        trigger.setAttribute('aria-expanded', 'true');
+
+        const positionMenu = () => {
+          if (!trigger.isConnected) { closeAdminSelectMenu(); return; }
+          const r = trigger.getBoundingClientRect();
+          const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+          const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+          const width = Math.min(Math.max(r.width, 160), vw - 16);
+          menu.style.width = `${Math.round(width)}px`;
+          const left = Math.max(8, Math.min(r.left, vw - width - 8));
+          menu.style.left = `${Math.round(left)}px`;
+
+          const spaceBelow = vh - r.bottom - 10;
+          const spaceAbove = r.top - 10;
+          const naturalH = Math.min(menu.scrollHeight || 220, 260);
+          if (spaceBelow < naturalH && spaceAbove > spaceBelow) {
+            const maxH = Math.max(120, Math.min(260, spaceAbove));
+            menu.style.maxHeight = `${Math.round(maxH)}px`;
+            menu.style.top = 'auto';
+            menu.style.bottom = `${Math.round(vh - r.top + 6)}px`;
+          } else {
+            const maxH = Math.max(120, Math.min(260, spaceBelow));
+            menu.style.maxHeight = `${Math.round(maxH)}px`;
+            menu.style.bottom = 'auto';
+            menu.style.top = `${Math.round(r.bottom + 6)}px`;
+          }
+        };
+        positionMenu();
+
+        const onOutside = (ev) => {
+          if (!menu.contains(ev.target) && !trigger.contains(ev.target)) {
+            closeAdminSelectMenu();
+          }
+        };
+        const onScrollOrResize = (ev) => {
+          if (ev && ev.target && menu.contains(ev.target)) return;
+          positionMenu();
+        };
+        const onKey = (ev) => {
+          const items = Array.from(menu.querySelectorAll('.v7-select-option:not(:disabled)'));
+          if (!items.length) return;
+          const curIdx = items.indexOf(document.activeElement);
+          if (ev.key === 'ArrowDown') {
+            ev.preventDefault();
+            items[(curIdx + 1) % items.length].focus();
+          } else if (ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            items[(curIdx - 1 + items.length) % items.length].focus();
+          } else if (ev.key === 'Home') {
+            ev.preventDefault();
+            items[0].focus();
+          } else if (ev.key === 'End') {
+            ev.preventDefault();
+            items[items.length - 1].focus();
+          }
+        };
+
+        const bodyEl = rootEl.querySelector('.v7-admin-body');
+        setTimeout(() => document.addEventListener('pointerdown', onOutside, true), 0);
+        window.addEventListener('resize', onScrollOrResize);
+        bodyEl?.addEventListener('scroll', onScrollOrResize, { passive: true });
+        menu.addEventListener('keydown', onKey);
+
+        activeAdminSelectCleanup = () => {
+          document.removeEventListener('pointerdown', onOutside, true);
+          window.removeEventListener('resize', onScrollOrResize);
+          bodyEl?.removeEventListener('scroll', onScrollOrResize);
+          menu.removeEventListener('keydown', onKey);
+          menu.remove();
+          trigger.classList.remove('is-open');
+          trigger.setAttribute('aria-expanded', 'false');
+        };
+      };
+
+      trigger.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openMenu();
+      });
+      trigger.addEventListener('keydown', (ev) => {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openMenu();
+          const selOpt = document.querySelector('#v7AdminSelectMenu .v7-select-option.is-selected:not(:disabled)')
+            || document.querySelector('#v7AdminSelectMenu .v7-select-option:not(:disabled)');
+          selOpt?.focus();
+        }
+      });
+    });
+
+    return () => syncers.forEach((fn) => fn());
+  }
+
   function lockAndCloseAdminModal() {
+    closeAdminSelectMenu();
     adminUnlocked = false;
     adminSessionPasscode = '';
     clearAdminCooldownTimer();
@@ -1376,6 +1597,7 @@
 
     // Tab switching
     const switchTab = (tabId) => {
+      closeAdminSelectMenu();
       adminActiveTab = tabId;
       el.querySelectorAll('[data-admin-tab]').forEach((t) => {
         const active = t.getAttribute('data-admin-tab') === tabId;
@@ -1916,6 +2138,8 @@
     const pCreateBtn = el.querySelector('#v7PromoCreateBtn');
     const pListBox = el.querySelector('#v7AdminPromosList');
 
+    const syncAdminSelectTriggers = enhanceAdminSelects(el);
+
     const syncPromoRewardFields = () => {
       const rt = pType?.value || 'tokens';
       const showTok = rt === 'tokens' || rt === 'bundle';
@@ -1928,6 +2152,7 @@
       if (adminOpt) adminOpt.disabled = !pAllowAdmin?.checked;
       if (!pAllowAdmin?.checked && pBadgeRole?.value === 'admin') pBadgeRole.value = 'vip';
       if (pAdminWarn) pAdminWarn.hidden = !(showBadge && pBadgeRole?.value === 'admin');
+      syncAdminSelectTriggers();
     };
     pType?.addEventListener('change', syncPromoRewardFields);
     pBadgeRole?.addEventListener('change', syncPromoRewardFields);
@@ -2456,6 +2681,7 @@
 
   // Android hardware Back button handler: closes only innermost open dialog cleanly
   window.handleClipifyBackPress = function () {
+    if (closeAdminSelectMenu()) return true;
     const inbox = document.getElementById('v7NotifInboxModal');
     if (inbox) { inbox.remove(); return true; }
     const admin = document.getElementById('v7AdminModal');
@@ -2730,6 +2956,7 @@
     window.addEventListener('beforeunload', lockAndCloseAdminModal);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (closeAdminSelectMenu()) return;
         const inbox = document.getElementById('v7NotifInboxModal');
         if (inbox) { inbox.remove(); return; }
         if (document.getElementById('v7AdminModal')) lockAndCloseAdminModal();

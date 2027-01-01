@@ -227,25 +227,9 @@ def is_admin_allowed(
     email: str = "",
     user_id: str = "",
 ) -> bool:
-    if is_admin_discord_id(user_id) or is_admin_email(email):
-        return True
-    u = clean_username(username).lower()
-    if u in (ADMIN_EMAIL, ADMIN_DISCORD_ID, ADMIN_DISCORD_UID):
-        return True
-    # Also allow users explicitly assigned the 'admin' role in SQLite
-    if u:
-        with _DB_LOCK:
-            conn = _v7_conn()
-            try:
-                row = conn.execute(
-                    "SELECT role FROM user_roles WHERE lower(username) = lower(?) OR (email != '' AND lower(email) = lower(?))",
-                    (u, clean_email(email) or u),
-                ).fetchone()
-                if row and str(row["role"]).strip().lower() == "admin":
-                    return True
-            finally:
-                conn.close()
-    return False
+    # Strict owner-only Admin Dashboard API gate: email must equal gauthamnairindia@gmail.com.
+    # (Built-in OWNER badge protection for both email and Discord ID remains in get_user_role/list_privileged_roles.)
+    return is_admin_email(email)
 
 
 def _admin_authorized_with_pw_or_email(

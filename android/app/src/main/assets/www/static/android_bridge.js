@@ -1764,17 +1764,10 @@
         const effEmail = reqEmail || bodyEmail;
         const effUid = reqUid || bodyUid;
         const isAdminDiscordId = (v) => v === '686526504875982888' || v === 'discord_686526504875982888';
-        const isAllowedAdmin = (
-          isAdminDiscordId(effUid)
-          || effEmail === 'gauthamnairindia@gmail.com'
-          || reqUser === 'gauthamnairindia@gmail.com'
-          || isAdminDiscordId(reqUser)
-          || (effEmail && String(localStorage.getItem('clipify_user_role_' + effEmail) || '').toLowerCase() === 'admin')
-          || (effUid && String(localStorage.getItem('clipify_user_role_' + effUid) || '').toLowerCase() === 'admin')
-          || (reqUser && String(localStorage.getItem('clipify_user_role_' + reqUser) || '').toLowerCase() === 'admin')
-        );
+        // STRICT owner-only Admin Dashboard API gate: email must strictly equal gauthamnairindia@gmail.com
+        const isAllowedAdmin = (effEmail === 'gauthamnairindia@gmail.com');
         if (!isAllowedAdmin) {
-          return new Response(JSON.stringify({ ok: false, error: 'Unauthorized. Admin Panel is restricted to gauthamnairindia@gmail.com and Discord ID 686526504875982888.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ ok: false, error: 'Unauthorized.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
         }
         const ROLE_MAP_KEY = 'clipify_mobile_admin_roles_v1';
         const VALID_ROLES = ['normal', 'early_access', 'bug_hunter', 'vip', 'admin'];

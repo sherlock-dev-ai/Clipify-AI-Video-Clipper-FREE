@@ -518,8 +518,7 @@
           <div id="catPromoStatus" style="font-size:0.78rem;color:#a1a1aa;min-height:16px;"></div>
         </div>
         <div id="catRefreshMsg" style="font-size:0.78rem;color:#a1a1aa;min-height:14px;"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px;border-top:1px solid #262626;">
-          <button type="button" class="cat-btn" id="catAdminPanelBtn" style="display:none;border-color:#52525b;">🔒 Admin Panel</button>
+        <div id="catFooterRow" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px;border-top:1px solid #262626;">
           <button type="button" class="cat-btn" id="catLogoutBtn" style="margin-left:auto;">Sign Out</button>
         </div>
       </div>
@@ -560,17 +559,28 @@
         );
         eaBadge.style.display = showEa ? 'inline-flex' : 'none';
       }
-      const admBtn = $('catAdminPanelBtn');
-      if (admBtn) {
-        const em = String(activeSession.email || '').trim().toLowerCase();
-        const uid = String(activeSession.user_id || activeSession.id || '').trim().toLowerCase();
-        const un = String(activeSession.username || '').trim().toLowerCase();
-        const isAdm = (typeof window.ClipifyIsAdminUser === 'function' && window.ClipifyIsAdminUser())
-          || uid === '686526504875982888'
-          || uid === 'discord_686526504875982888'
-          || em === 'gauthamnairindia@gmail.com'
-          || un === 'gauthamnairindia@gmail.com';
-        admBtn.style.display = isAdm ? 'inline-flex' : 'none';
+      const footerRow = $('catFooterRow');
+      const existingAdmBtn = $('catAdminPanelBtn');
+      const emAdm = String(activeSession.email || '').trim().toLowerCase();
+      const isStrictOwner = (typeof window.ClipifyIsAdminUser === 'function'
+        ? window.ClipifyIsAdminUser()
+        : (emAdm === 'gauthamnairindia@gmail.com'));
+      if (isStrictOwner) {
+        if (!existingAdmBtn && footerRow) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'cat-btn';
+          btn.id = 'catAdminPanelBtn';
+          btn.style.borderColor = '#52525b';
+          btn.textContent = 'Admin Dashboard';
+          btn.addEventListener('click', () => {
+            wrap.classList.remove('open');
+            if (typeof window.openClipifyAdminPanel === 'function') window.openClipifyAdminPanel();
+          });
+          footerRow.insertBefore(btn, footerRow.firstChild);
+        }
+      } else if (existingAdmBtn) {
+        existingAdmBtn.remove();
       }
       updateBadges();
     }
@@ -579,10 +589,6 @@
     $('catCloseBtn').addEventListener('click', () => wrap.classList.remove('open'));
     wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.classList.remove('open'); });
     $('catWatchAdBtn').addEventListener('click', () => triggerWatchAdForToken());
-    $('catAdminPanelBtn')?.addEventListener('click', () => {
-      wrap.classList.remove('open');
-      if (typeof window.openClipifyAdminPanel === 'function') window.openClipifyAdminPanel();
-    });
 
     async function handlePromoSubmit() {
       const inp = $('catPromoInput');

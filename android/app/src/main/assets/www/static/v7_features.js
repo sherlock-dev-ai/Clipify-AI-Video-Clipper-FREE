@@ -428,283 +428,606 @@
   };
 
   // -------------------------------------------------------------------------
-  // W5: Windows-Only Admin Panel (strictly hidden on Android & non-sherlock.fy + password lock)
+  // W5: Strict Owner-Only Admin Dashboard (gauthamnairindia@gmail.com + SHA-256 passcode lock)
   // -------------------------------------------------------------------------
-  let adminSessionPassword = '';
+  const ADMIN_PASSCODE_SALT = '16000cd48b356ddca81ce3666bac47f1';
+  const ADMIN_PASSCODE_HASH = '752c7bf611b9ce86f29da4e8daca2a77625d583f4f0c969e7288c5c5726e32a9';
+  const ADMIN_ROLE_MAP_KEY = 'clipify_mobile_admin_roles_v1';
+  const ADMIN_VALID_ROLES = ['normal', 'early_access', 'bug_hunter', 'vip', 'admin'];
+  const ADMIN_SPECIAL_ROLES = ['admin', 'vip', 'bug_hunter', 'early_access'];
+  const ADMIN_ROLE_PRIORITY = { admin: 4, vip: 3, bug_hunter: 2, early_access: 1, normal: 0 };
+  const ADMIN_MAX_ATTEMPTS = 5;
+  const ADMIN_COOLDOWN_MS = 30000;
 
-  function lockAndCloseAdminModal() {
-    adminSessionPassword = '';
-    const el = document.getElementById('v7AdminModal');
-    if (el) {
-      el.hidden = true;
-      const pw = el.querySelector('#v7AdminPasswordInput');
-      if (pw) pw.value = '';
-      const lockView = el.querySelector('#v7AdminLockView');
-      const bodyView = el.querySelector('#v7AdminBodyView');
-      if (lockView) lockView.style.display = 'block';
-      if (bodyView) bodyView.style.display = 'none';
-      const lockMsg = el.querySelector('#v7AdminLockMsg');
-      if (lockMsg) lockMsg.textContent = '';
+  // Strictly in-memory lock state (NEVER persisted to storage/preferences)
+  let adminUnlocked = false;
+  let adminFailedAttempts = 0;
+  let adminCooldownUntil = 0;
+  let adminCooldownTimer = null;
+  let lastAdminOwnerEmail = '';
+
+  function pureSha256Hex(str) {
+    const utf8 = unescape(encodeURIComponent(str));
+    const bytes = [];
+    for (let i = 0; i < utf8.length; i++) bytes.push(utf8.charCodeAt(i));
+    const bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    const hi = Math.floor(bitLen / 0x100000000);
+    const lo = bitLen >>> 0;
+    bytes.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
+    bytes.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
+
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const rrot = (x, n) => (x >>> n) | (x << (32 - n));
+    const W = new Array(64);
+    for (let i = 0; i < bytes.length; i += 64) {
+      for (let t = 0; t < 16; t++) {
+        W[t] = (bytes[i + t * 4] << 24) | (bytes[i + t * 4 + 1] << 16) | (bytes[i + t * 4 + 2] << 8) | bytes[i + t * 4 + 3];
+      }
+      for (let t = 16; t < 64; t++) {
+        const s0 = rrot(W[t - 15], 7) ^ rrot(W[t - 15], 18) ^ (W[t - 15] >>> 3);
+        const s1 = rrot(W[t - 2], 17) ^ rrot(W[t - 2], 19) ^ (W[t - 2] >>> 10);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let t = 0; t < 64; t++) {
+        const S1 = rrot(e, 6) ^ rrot(e, 11) ^ rrot(e, 25);
+        const ch = (e & f) ^ ((~e) & g);
+        const temp1 = (h + S1 + ch + K[t] + W[t]) | 0;
+        const S0 = rrot(a, 2) ^ rrot(a, 13) ^ rrot(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + temp1) | 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+      }
+      H = [(H[0] + a) | 0, (H[1] + b) | 0, (H[2] + c) | 0, (H[3] + d) | 0, (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];
     }
+    return H.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
   }
 
-  function adminHeaders(extra) {
-    const pw = safeHeaderValue(adminSessionPassword);
-    return apiHeaders(Object.assign(
-      pw ? { 'X-Clipify-Admin-Password': pw } : {},
-      extra || {}
-    ));
+  async function verifyAdminPasscode(pin) {
+    const clean = String(pin || '').trim();
+    if (!/^\d{4}$/.test(clean)) return false;
+    const input = `${ADMIN_PASSCODE_SALT}:${clean}`;
+    try {
+      if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+        const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+        const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return hex === ADMIN_PASSCODE_HASH;
+      }
+    } catch (_) {}
+    return pureSha256Hex(input) === ADMIN_PASSCODE_HASH;
   }
 
   function isCurrentUserAdmin() {
+    // STRICT owner-only email gate (no Discord-only bypass, no username spoof, no localStorage role bypass)
     const em = currentEmail();
-    const uid = currentUserId();
-    const u = currentUser().toLowerCase();
-    if (isAdminDiscordId(uid) || em === ADMIN_EMAIL || u === ADMIN_EMAIL || isAdminDiscordId(u)) return true;
-    try {
-      if (em && String(localStorage.getItem('clipify_user_role_' + em) || '').toLowerCase() === 'admin') return true;
-      if (uid && String(localStorage.getItem('clipify_user_role_' + uid) || '').toLowerCase() === 'admin') return true;
-      if (u && String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase() === 'admin') return true;
-    } catch (_) {}
-    return false;
+    return em === ADMIN_EMAIL;
   }
   window.ClipifyIsAdminUser = isCurrentUserAdmin;
 
-  function ensureAdminModal() {
-    let el = document.getElementById('v7AdminModal');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'v7AdminModal';
-    el.className = 'v7-modal-backdrop';
-    el.hidden = true;
-    el.innerHTML = `
-      <div class="v7-modal-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
-        <div class="v7-modal-title-row">
-          <div>
-            <h3 id="v7AdminTitle" style="margin:0;font-size:1.05rem;">🔒 Admin Panel</h3>
-            <div style="font-size:0.72rem;color:#a1a1aa;">gauthamnairindia@gmail.com · Discord ID 686526504875982888 · Role Manager</div>
-          </div>
-          <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
-        </div>
+  function loadLocalRolesMap() {
+    try {
+      const m = JSON.parse(localStorage.getItem(ADMIN_ROLE_MAP_KEY) || '{}');
+      return (m && typeof m === 'object') ? m : {};
+    } catch (_) {
+      return {};
+    }
+  }
 
-        <div id="v7AdminLockView">
-          <div class="v7-field">
-            <label for="v7AdminPasswordInput">Admin Password</label>
-            <input type="password" id="v7AdminPasswordInput" placeholder="Enter admin password" autocomplete="off">
-          </div>
-          <button type="button" id="v7AdminUnlockBtn" style="width:100%;height:40px;margin-top:8px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Unlock Admin Panel</button>
-          <div id="v7AdminLockMsg" style="font-size:0.8rem;min-height:18px;margin-top:6px;color:#fca5a5;"></div>
-        </div>
+  function saveLocalRolesMap(m) {
+    try { localStorage.setItem(ADMIN_ROLE_MAP_KEY, JSON.stringify(m || {})); } catch (_) {}
+  }
 
-        <div id="v7AdminBodyView" style="display:none;">
-          <div class="v7-field">
-            <label for="v7AdminUsername">Username or Gmail</label>
-            <input type="text" id="v7AdminUsername" placeholder="Enter Gmail (name@gmail.com) or username">
-          </div>
-          <div style="margin-bottom:10px;">
-            <div style="font-size:0.72rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Grant / Revoke Badges</div>
-            <div id="v7AdminBadgeButtons" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-              <button type="button" data-quick-add="admin" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;font-size:0.74rem;font-weight:700;cursor:pointer;">+ Admin</button>
-              <button type="button" data-quick-add="vip" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#fde68a;font-size:0.74rem;font-weight:700;cursor:pointer;">+ VIP</button>
-              <button type="button" data-quick-add="bug_hunter" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#86efac;font-size:0.74rem;font-weight:700;cursor:pointer;">+ Bug Hunter</button>
-              <button type="button" data-quick-add="early_access" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#a5b4fc;font-size:0.74rem;font-weight:700;cursor:pointer;">+ Early Access</button>
-            </div>
-            <div style="display:flex;gap:6px;margin-top:6px;">
-              <button type="button" id="v7AdminLookupBtn" style="flex:1;height:36px;padding:0 12px;border-radius:8px;border:1px solid #3f3f46;background:#09090b;color:#fafafa;font-weight:700;font-size:0.76rem;cursor:pointer;">Lookup Badges</button>
-              <button type="button" id="v7AdminRevokeAllBtn" style="flex:1;height:36px;padding:0 12px;border-radius:8px;border:1px solid #7f1d1d;background:#1f0a0a;color:#fca5a5;font-weight:700;font-size:0.76rem;cursor:pointer;">Revoke All Badges</button>
-            </div>
-          </div>
-          <div id="v7AdminLookupCard" style="display:none;margin-bottom:8px;padding:8px 10px;border:1px solid #27272a;border-radius:9px;background:#09090b;"></div>
-          <div class="v7-field" style="display:none;">
-            <label for="v7AdminRole">Role</label>
-            <select id="v7AdminRole">
-              <option value="admin">Admin</option>
-              <option value="vip">VIP</option>
-              <option value="bug_hunter">Bug Hunter</option>
-              <option value="early_access">Early Access</option>
-              <option value="normal">Normal</option>
-            </select>
-          </div>
-          <div id="v7AdminMsg" style="font-size:0.78rem;min-height:18px;margin-top:4px;color:#a1a1aa;"></div>
-          <div style="margin-top:12px;padding-top:10px;border-top:1px solid #27272a;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span style="font-size:0.74rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;">Assigned Users &amp; Badges</span>
-              <button type="button" id="v7AdminRefreshRolesBtn" style="background:none;border:none;color:#a5b4fc;font-size:0.72rem;cursor:pointer;">Refresh</button>
-            </div>
-            <div id="v7AdminRolesList" style="max-height:190px;overflow-y:auto;font-size:0.78rem;color:#d4d4d8;">Loading…</div>
-          </div>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(el);
-    el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
+  function normalizeRoleBadges(rec) {
+    const set = new Set();
+    if (rec && Array.isArray(rec.badges)) {
+      rec.badges.forEach((b) => {
+        const v = String(b || '').trim().toLowerCase();
+        if (ADMIN_SPECIAL_ROLES.includes(v)) set.add(v);
+      });
+    }
+    if (rec && rec.role) {
+      String(rec.role).replace(/;/g, ',').split(',').forEach((p) => {
+        const v = p.trim().toLowerCase();
+        if (ADMIN_SPECIAL_ROLES.includes(v)) set.add(v);
+      });
+    }
+    return Array.from(set).sort((a, b) => (ADMIN_ROLE_PRIORITY[b] || 0) - (ADMIN_ROLE_PRIORITY[a] || 0));
+  }
 
-    const roleDisplay = (r) => ({
+  function syncLocalRoleKeys(key, email, badges) {
+    const topRole = badges.length ? badges[0] : 'normal';
+    try {
+      if (!badges.length) {
+        localStorage.removeItem('clipify_user_role_' + key);
+        localStorage.removeItem('clipify_user_badges_' + key);
+        if (email) {
+          localStorage.removeItem('clipify_user_role_' + email);
+          localStorage.removeItem('clipify_user_badges_' + email);
+        }
+      } else {
+        localStorage.setItem('clipify_user_role_' + key, topRole);
+        localStorage.setItem('clipify_user_badges_' + key, JSON.stringify(badges));
+        if (email) {
+          localStorage.setItem('clipify_user_role_' + email, topRole);
+          localStorage.setItem('clipify_user_badges_' + email, JSON.stringify(badges));
+        }
+      }
+    } catch (_) {}
+    return topRole;
+  }
+
+  function getLocalPrivilegedUsers() {
+    const m = loadLocalRolesMap();
+    const list = [];
+    const seen = new Set();
+    Object.values(m).forEach((r) => {
+      if (!r || typeof r !== 'object') return;
+      const badges = normalizeRoleBadges(r);
+      if (!badges.length) return;
+      const k = String(r.username || r.email || '').trim().toLowerCase();
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      const isOwner = (k === ADMIN_EMAIL || isAdminDiscordId(k) || String(r.email || '').trim().toLowerCase() === ADMIN_EMAIL);
+      list.push(Object.assign({}, r, { username: k, role: badges[0], badges, protected: isOwner }));
+    });
+    // Built-in protected OWNER entries (cannot be revoked)
+    [
+      { username: ADMIN_EMAIL, email: ADMIN_EMAIL, role: 'admin', badges: ['admin'], protected: true },
+      { username: 'discord_686526504875982888', email: '', role: 'admin', badges: ['admin'], protected: true },
+    ].forEach((owner) => {
+      if (!seen.has(owner.username)) list.unshift(owner);
+    });
+    return list;
+  }
+
+  function lookupLocalUserRecord(rawTarget) {
+    const target = String(rawTarget || '').trim().toLowerCase();
+    const m = loadLocalRolesMap();
+    const row = m[target] || Object.values(m).find((x) => x && String(x.email || '').trim().toLowerCase() === target);
+    let badges = normalizeRoleBadges(row);
+    const isOwner = (target === ADMIN_EMAIL || isAdminDiscordId(target) || String((row && row.email) || '').trim().toLowerCase() === ADMIN_EMAIL);
+    if (!badges.length) {
+      if (isOwner) {
+        badges = ['admin'];
+      } else {
+        try {
+          const bRaw = localStorage.getItem('clipify_user_badges_' + target);
+          if (bRaw) {
+            const parsed = JSON.parse(bRaw);
+            if (Array.isArray(parsed)) badges = normalizeRoleBadges({ badges: parsed });
+          }
+          if (!badges.length) {
+            const r = String(localStorage.getItem('clipify_user_role_' + target) || '').trim().toLowerCase();
+            if (ADMIN_SPECIAL_ROLES.includes(r)) badges = [r];
+          }
+        } catch (_) {}
+      }
+    }
+    return {
+      username: (row && row.username) || target,
+      email: (row && row.email) || (target.includes('@') ? target : ''),
+      role: badges.length ? badges[0] : 'normal',
+      badges,
+      protected: isOwner,
+    };
+  }
+
+  function mutateLocalUserBadge(rawTarget, role, action) {
+    const target = String(rawTarget || '').trim().toLowerCase();
+    const tEmail = target.includes('@') ? target : '';
+    const normRole = String(role || 'normal').trim().toLowerCase();
+    const act = String(action || 'add').trim().toLowerCase();
+    if (!target) return { ok: false, error: 'Enter a username or Gmail address first.' };
+    const isOwner = (target === ADMIN_EMAIL || isAdminDiscordId(target));
+    if (isOwner && (act === 'revoke' && normRole === 'admin' || act === 'revoke_all')) {
+      return { ok: false, error: 'Built-in OWNER Admin badge cannot be revoked.' };
+    }
+    if (!ADMIN_VALID_ROLES.includes(normRole) && act !== 'revoke_all') {
+      return { ok: false, error: 'Invalid badge role.' };
+    }
+    const m = loadLocalRolesMap();
+    const existing = m[target] || (tEmail ? m[tEmail] : null) || {};
+    let badges = normalizeRoleBadges(existing);
+    if (act === 'revoke_all' || (act === 'set' && normRole === 'normal')) {
+      badges = isOwner ? ['admin'] : [];
+    } else if (act === 'revoke') {
+      badges = badges.filter((b) => b !== normRole);
+      if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+    } else if (act === 'add') {
+      if (ADMIN_SPECIAL_ROLES.includes(normRole) && !badges.includes(normRole)) badges.push(normRole);
+    } else {
+      badges = ADMIN_SPECIAL_ROLES.includes(normRole) ? [normRole] : [];
+      if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+    }
+    badges.sort((a, b) => (ADMIN_ROLE_PRIORITY[b] || 0) - (ADMIN_ROLE_PRIORITY[a] || 0));
+    const topRole = syncLocalRoleKeys(target, tEmail, badges);
+    if (!badges.length) {
+      delete m[target];
+      if (tEmail) delete m[tEmail];
+    } else {
+      m[target] = { username: target, email: tEmail, role: topRole, badges, updated_at: Date.now(), updated_by: ADMIN_EMAIL };
+    }
+    saveLocalRolesMap(m);
+    // Optional silent background sync on desktop (never pops errors / never needs ADMIN_API_KEY)
+    try {
+      if (!isMobileRuntime()) {
+        fetch('/api/admin/assign-role', {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ username: target, email: tEmail, role: normRole, action: act }),
+        }).catch(() => {});
+      }
+    } catch (_) {}
+    return { ok: true, username: target, email: tEmail, role: topRole, badges, protected: isOwner };
+  }
+
+  function clearAdminCooldownTimer() {
+    if (adminCooldownTimer) {
+      clearInterval(adminCooldownTimer);
+      adminCooldownTimer = null;
+    }
+  }
+
+  function lockAndCloseAdminModal() {
+    adminUnlocked = false;
+    clearAdminCooldownTimer();
+    const el = document.getElementById('v7AdminModal');
+    if (el) el.remove();
+  }
+
+  function lockAdminKeepOpen() {
+    adminUnlocked = false;
+    const el = document.getElementById('v7AdminModal');
+    if (el) {
+      el.remove();
+    }
+    if (isCurrentUserAdmin()) {
+      openAdminModal();
+    }
+  }
+
+  function roleDisplay(r) {
+    return ({
       admin: 'Admin',
       vip: 'VIP',
       bug_hunter: 'Bug Hunter',
       early_access: 'Early Access',
       normal: 'Normal',
     }[String(r || 'normal').toLowerCase()] || r);
+  }
 
-    const mutateBadge = async (target, role, action) => {
-      const clean = String(target || '').trim();
-      if (!clean) {
-        msg.style.color = '#f87171';
-        msg.textContent = 'Enter a username or Gmail address first.';
-        return;
-      }
-      const isEmail = clean.includes('@');
-      const r = await fetch('/api/admin/assign-role', {
-        method: 'POST',
-        headers: adminHeaders(),
-        body: JSON.stringify({ username: clean, email: isEmail ? clean.toLowerCase() : '', role, action }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Badge update failed.'; return; }
-      try {
-        const key = String(d.username || clean).trim().toLowerCase();
-        if (!d.role || d.role === 'normal') localStorage.removeItem('clipify_user_role_' + key);
-        else localStorage.setItem('clipify_user_role_' + key, d.role);
-        if (Array.isArray(d.badges)) {
-          if (!d.badges.length) localStorage.removeItem('clipify_user_badges_' + key);
-          else localStorage.setItem('clipify_user_badges_' + key, JSON.stringify(d.badges));
-        }
-      } catch (_) {}
-      msg.style.color = '#4ade80';
-      const actionTxt = action === 'revoke_all' ? 'Revoked all badges' : (action === 'revoke' ? `Revoked ${roleDisplay(role)}` : `Added ${roleDisplay(role)}`);
-      msg.textContent = `✓ ${actionTxt} for ${d.username || clean} (${d.cloud_synced ? 'cloud synced' : 'saved locally'})`;
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-      loadPrivilegedList();
-      if (el._renderLookup) el._renderLookup(clean);
+  function renderAdminBadgesHtml(u) {
+    const badges = Array.isArray(u.badges) && u.badges.length ? u.badges : (u.role && u.role !== 'normal' ? [u.role] : []);
+    if (!badges.length) return '<span style="color:#71717a;font-size:0.72rem;">Normal (no badges)</span>';
+    return badges.map((b) => {
+      const canRevoke = !(u.protected && b === 'admin');
+      return `<span class="v7-badge-pill">
+        <span>${esc(roleDisplay(b))}</span>
+        ${canRevoke ? `<button type="button" class="v7-badge-revoke-x" data-revoke-badge="${esc(b)}" data-revoke-user="${esc(u.username)}" aria-label="Revoke ${esc(roleDisplay(b))}">&times;</button>` : ''}
+      </span>`;
+    }).join('');
+  }
+
+  function buildUnlockedAdminMarkup() {
+    return `
+      <div class="v7-modal-card v7-admin-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
+        <div class="v7-modal-title-row">
+          <div style="min-width:0;">
+            <h3 id="v7AdminTitle" style="margin:0;font-size:1.02rem;color:#fafafa;">Admin Dashboard</h3>
+            <div style="font-size:0.71rem;color:#a1a1aa;word-break:break-word;">${esc(ADMIN_EMAIL)} · Role &amp; Badge Manager</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <button type="button" id="v7AdminLockBtn" class="v7-admin-head-btn">Lock</button>
+            <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
+          </div>
+        </div>
+
+        <div class="v7-field">
+          <label for="v7AdminUsername">Username or Gmail</label>
+          <input type="text" id="v7AdminUsername" placeholder="Enter Gmail (name@gmail.com) or username" autocomplete="off">
+        </div>
+
+        <div>
+          <div class="v7-admin-section-label">Grant / Revoke Badges</div>
+          <div class="v7-admin-quick-grid">
+            <button type="button" class="v7-admin-chip-btn" data-quick-add="admin">+ Admin</button>
+            <button type="button" class="v7-admin-chip-btn" data-quick-add="vip">+ VIP</button>
+            <button type="button" class="v7-admin-chip-btn" data-quick-add="bug_hunter">+ Bug Hunter</button>
+            <button type="button" class="v7-admin-chip-btn" data-quick-add="early_access">+ Early Access</button>
+          </div>
+          <div class="v7-admin-action-row">
+            <button type="button" id="v7AdminLookupBtn" class="v7-admin-sec-btn">Lookup Badges</button>
+            <button type="button" id="v7AdminRevokeAllBtn" class="v7-admin-danger-btn">Revoke All Badges</button>
+          </div>
+        </div>
+
+        <div id="v7AdminLookupCard" class="v7-admin-lookup-card" hidden></div>
+        <div id="v7AdminMsg" class="v7-admin-status-msg"></div>
+
+        <div class="v7-admin-roles-wrap">
+          <div class="v7-admin-roles-head">
+            <span class="v7-admin-section-label" style="margin:0;">Assigned Users &amp; Badges</span>
+            <button type="button" id="v7AdminRefreshRolesBtn" class="v7-admin-link-btn">Refresh</button>
+          </div>
+          <div id="v7AdminRolesList" class="v7-admin-roles-list"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildLockAdminMarkup() {
+    return `
+      <div class="v7-modal-card v7-admin-lock-card" role="dialog" aria-modal="true" aria-labelledby="v7AdminTitle">
+        <div class="v7-modal-title-row">
+          <div style="min-width:0;">
+            <h3 id="v7AdminTitle" style="margin:0;font-size:1.02rem;color:#fafafa;">Admin Dashboard Locked</h3>
+            <div style="font-size:0.72rem;color:#a1a1aa;">Enter your 4-digit passcode to continue</div>
+          </div>
+          <button type="button" class="v7-modal-close" id="v7AdminClose" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="v7-field">
+          <label for="v7AdminPasscodeInput">Passcode</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="password" id="v7AdminPasscodeInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="off" style="flex:1;min-width:0;letter-spacing:0.3em;font-size:1.05rem;font-weight:700;text-align:center;">
+            <button type="button" id="v7AdminPasscodeToggle" class="v7-admin-sec-btn" style="flex:0 0 auto;min-width:68px;height:40px;">Show</button>
+          </div>
+        </div>
+
+        <button type="button" id="v7AdminUnlockBtn" class="v7-admin-primary-btn">Unlock</button>
+        <div id="v7AdminLockMsg" class="v7-admin-status-msg" style="min-height:18px;"></div>
+      </div>
+    `;
+  }
+
+  function mountUnlockedAdmin(el) {
+    // Only called after passcode hash verification succeeds
+    el.innerHTML = buildUnlockedAdminMarkup();
+    el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
+    el.querySelector('#v7AdminLockBtn')?.addEventListener('click', lockAdminKeepOpen);
+
+    const msgEl = el.querySelector('#v7AdminMsg');
+    const lookupCard = el.querySelector('#v7AdminLookupCard');
+    const listBox = el.querySelector('#v7AdminRolesList');
+    const userInput = el.querySelector('#v7AdminUsername');
+
+    const setMsg = (txt, tone) => {
+      if (!msgEl) return;
+      msgEl.style.color = tone === 'ok' ? '#fafafa' : (tone === 'err' ? '#fca5a5' : '#a1a1aa');
+      msgEl.textContent = txt || '';
     };
 
-    const renderUserBadgesHtml = (u) => {
-      const badges = Array.isArray(u.badges) && u.badges.length ? u.badges : (u.role && u.role !== 'normal' ? [u.role] : []);
-      if (!badges.length) return '<span style="color:#71717a;font-size:0.7rem;">Normal (no badges)</span>';
-      return badges.map((b) => {
-        const canRevoke = !u.protected;
-        return `<span style="display:inline-flex;align-items:center;gap:4px;background:#18181b;border:1px solid #3f3f46;color:#fafafa;border-radius:999px;padding:2px 8px;font-size:0.68rem;font-weight:700;margin:2px 4px 2px 0;">
-          ${esc(roleDisplay(b))}
-          ${canRevoke ? `<button type="button" data-revoke-badge="${esc(b)}" data-revoke-user="${esc(u.username)}" title="Revoke ${esc(roleDisplay(b))}" style="background:none;border:none;color:#fca5a5;font-size:0.75rem;line-height:1;padding:0;cursor:pointer;">×</button>` : ''}
-        </span>`;
-      }).join('');
-    };
-
-    const bindRevokeHandlers = (rootNode) => {
+    const bindRevoke = (rootNode) => {
       rootNode.querySelectorAll('[data-revoke-badge]').forEach((b) => {
         b.addEventListener('click', () => {
-          mutateBadge(b.getAttribute('data-revoke-user'), b.getAttribute('data-revoke-badge'), 'revoke');
+          const u = b.getAttribute('data-revoke-user');
+          const r = b.getAttribute('data-revoke-badge');
+          const res = mutateLocalUserBadge(u, r, 'revoke');
+          if (!res.ok) { setMsg(res.error, 'err'); return; }
+          setMsg(`Revoked ${roleDisplay(r)} from ${res.username} (saved locally)`, 'ok');
+          try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+          renderList();
+          if (userInput && userInput.value.trim().toLowerCase() === res.username) renderLookup(res.username);
         });
       });
       rootNode.querySelectorAll('[data-revoke-all-user]').forEach((b) => {
         b.addEventListener('click', () => {
-          mutateBadge(b.getAttribute('data-revoke-all-user'), 'normal', 'revoke_all');
+          const u = b.getAttribute('data-revoke-all-user');
+          const res = mutateLocalUserBadge(u, 'normal', 'revoke_all');
+          if (!res.ok) { setMsg(res.error, 'err'); return; }
+          setMsg(`Revoked all removable badges for ${res.username} (saved locally)`, 'ok');
+          try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+          renderList();
+          if (userInput && userInput.value.trim().toLowerCase() === res.username) renderLookup(res.username);
         });
       });
     };
 
-    const loadPrivilegedList = async () => {
-      const box = el.querySelector('#v7AdminRolesList');
-      if (!box) return;
-      const r = await fetch('/api/admin/roles', { headers: adminHeaders() });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || !Array.isArray(d.users) || !d.users.length) {
-        box.textContent = 'No assigned special roles yet.';
-        return;
-      }
-      box.innerHTML = d.users.map((u) => {
+    const renderList = () => {
+      if (!listBox) return;
+      const users = getLocalPrivilegedUsers();
+      listBox.innerHTML = users.map((u) => {
         const label = u.email && u.email !== u.username ? `${u.username} (${u.email})` : u.username;
         return `
-        <div style="display:flex;flex-direction:column;gap:4px;padding:7px 0;border-bottom:1px solid #18181b;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <b style="min-width:0;overflow:hidden;text-overflow:ellipsis;color:#fafafa;">${esc(label)}</b>
-            ${u.protected
-              ? '<span style="font-size:0.65rem;color:#71717a;font-weight:700;">OWNER</span>'
-              : `<button type="button" data-revoke-all-user="${esc(u.username)}" style="background:#18181b;color:#fca5a5;border:1px solid #3f3f46;border-radius:6px;padding:2px 8px;font-size:0.68rem;cursor:pointer;flex-shrink:0;">Revoke All</button>`}
-          </div>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;">${renderUserBadgesHtml(u)}</div>
-        </div>`;
+          <div class="v7-admin-user-row">
+            <div class="v7-admin-user-head">
+              <b class="v7-admin-user-name">${esc(label)}</b>
+              ${u.protected
+                ? '<span class="v7-owner-tag">OWNER</span>'
+                : `<button type="button" class="v7-admin-revoke-all-sm" data-revoke-all-user="${esc(u.username)}">Revoke All</button>`}
+            </div>
+            <div class="v7-badge-row">${renderAdminBadgesHtml(u)}</div>
+          </div>`;
       }).join('');
-      bindRevokeHandlers(box);
+      bindRevoke(listBox);
     };
-    el._loadRoles = loadPrivilegedList;
 
-    const doUnlock = async (skipPw) => {
-      const pw = skipPw ? '' : (el.querySelector('#v7AdminPasswordInput')?.value || '').trim();
-      const lMsg = el.querySelector('#v7AdminLockMsg');
-      if (!skipPw && !pw) { if (lMsg) lMsg.textContent = 'Enter the admin password.'; return; }
-      const r = await fetch('/api/admin/unlock', {
-        method: 'POST',
-        headers: apiHeaders(),
-        body: JSON.stringify({ password: pw, email: currentEmail(), user_id: currentUserId() }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || !d.ok) {
-        adminSessionPassword = '';
-        if (lMsg) lMsg.textContent = d.error || 'Incorrect password.';
+    const renderLookup = (overrideTarget) => {
+      const clean = String(overrideTarget != null ? overrideTarget : (userInput?.value || '')).trim();
+      if (!clean) {
+        setMsg('Enter a username or Gmail first.', 'err');
+        if (lookupCard) lookupCard.hidden = true;
         return;
       }
-      adminSessionPassword = pw;
-      el.querySelector('#v7AdminLockView').style.display = 'none';
-      el.querySelector('#v7AdminBodyView').style.display = 'block';
-      if (lMsg) lMsg.textContent = '';
-      loadPrivilegedList();
-    };
-    el._doUnlock = doUnlock;
-    el.querySelector('#v7AdminUnlockBtn')?.addEventListener('click', () => doUnlock(false));
-    el.querySelector('#v7AdminPasswordInput')?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); doUnlock(false); }
-    });
-    el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', loadPrivilegedList);
-
-    const msg = el.querySelector('#v7AdminMsg');
-    const lookupCard = el.querySelector('#v7AdminLookupCard');
-    const renderLookup = async (target) => {
-      const clean = String(target || el.querySelector('#v7AdminUsername')?.value || '').trim();
-      if (!clean) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username or Gmail first.'; return; }
-      const r = await fetch(`/api/admin/user-role?username=${encodeURIComponent(clean)}`, { headers: adminHeaders() });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Lookup failed.'; return; }
+      const d = lookupLocalUserRecord(clean);
       if (lookupCard) {
-        lookupCard.style.display = 'block';
-        lookupCard.innerHTML = `<div style="font-size:0.74rem;color:#a1a1aa;margin-bottom:4px;">Active badges for <b style="color:#fafafa;">${esc(d.username || clean)}</b>:</div><div style="display:flex;flex-wrap:wrap;align-items:center;">${renderUserBadgesHtml(d)}</div>`;
-        bindRevokeHandlers(lookupCard);
+        lookupCard.hidden = false;
+        lookupCard.innerHTML = `<div style="font-size:0.73rem;color:#a1a1aa;margin-bottom:5px;word-break:break-word;">Active badges for <b style="color:#fafafa;">${esc(d.username)}</b>${d.protected ? ' <span class="v7-owner-tag" style="margin-left:4px;">OWNER</span>' : ''}:</div><div class="v7-badge-row">${renderAdminBadgesHtml(d)}</div>`;
+        bindRevoke(lookupCard);
       }
-      msg.style.color = '#a5b4fc';
-      msg.textContent = `${d.username || clean}: ${Array.isArray(d.badges) && d.badges.length ? d.badges.map(roleDisplay).join(', ') : roleDisplay(d.role)}`;
+      setMsg(d.badges.length ? `${d.username}: ${d.badges.map(roleDisplay).join(', ')}` : `${d.username}: Normal (no badges)`, 'info');
     };
-    el._renderLookup = renderLookup;
 
     el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', () => renderLookup());
+    el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', renderList);
     el.querySelector('#v7AdminRevokeAllBtn')?.addEventListener('click', () => {
-      mutateBadge(el.querySelector('#v7AdminUsername')?.value || '', 'normal', 'revoke_all');
+      const clean = (userInput?.value || '').trim();
+      const res = mutateLocalUserBadge(clean, 'normal', 'revoke_all');
+      if (!res.ok) { setMsg(res.error, 'err'); return; }
+      setMsg(`Revoked all removable badges for ${res.username} (saved locally)`, 'ok');
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      renderList();
+      renderLookup(res.username);
     });
     el.querySelectorAll('[data-quick-add]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        mutateBadge(el.querySelector('#v7AdminUsername')?.value || '', btn.getAttribute('data-quick-add'), 'add');
+        const clean = (userInput?.value || '').trim();
+        const role = btn.getAttribute('data-quick-add');
+        const res = mutateLocalUserBadge(clean, role, 'add');
+        if (!res.ok) { setMsg(res.error, 'err'); return; }
+        setMsg(`Added ${roleDisplay(role)} to ${res.username} (saved locally)`, 'ok');
+        try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+        renderList();
+        renderLookup(res.username);
       });
     });
-    return el;
+    renderList();
   }
 
   function openAdminModal() {
-    lockAndCloseAdminModal();
-    const modal = ensureAdminModal();
-    modal.hidden = false;
-    const uLow = currentUser().toLowerCase();
-    if ((isAdminDiscordId(currentUserId()) || currentEmail() === ADMIN_EMAIL || uLow === ADMIN_EMAIL || isAdminDiscordId(uLow)) && typeof modal._doUnlock === 'function') {
-      modal._doUnlock(true);
+    // Hard guard: silently ignore any direct/programmatic call for non-owners
+    if (!isCurrentUserAdmin()) {
+      lockAndCloseAdminModal();
+      return;
     }
+    adminUnlocked = false;
+    clearAdminCooldownTimer();
+    const existing = document.getElementById('v7AdminModal');
+    if (existing) existing.remove();
+
+    const el = document.createElement('div');
+    el.id = 'v7AdminModal';
+    el.className = 'v7-modal-backdrop';
+    el.innerHTML = buildLockAdminMarkup();
+    document.body.appendChild(el);
+
+    el.addEventListener('click', (e) => { if (e.target === el) lockAndCloseAdminModal(); });
+    el.querySelector('#v7AdminClose')?.addEventListener('click', lockAndCloseAdminModal);
+
+    const pinInput = el.querySelector('#v7AdminPasscodeInput');
+    const toggleBtn = el.querySelector('#v7AdminPasscodeToggle');
+    const unlockBtn = el.querySelector('#v7AdminUnlockBtn');
+    const lockMsg = el.querySelector('#v7AdminLockMsg');
+
+    const updateCooldownUI = () => {
+      const remMs = adminCooldownUntil - Date.now();
+      if (remMs > 0) {
+        const secs = Math.ceil(remMs / 1000);
+        if (pinInput) pinInput.disabled = true;
+        if (unlockBtn) unlockBtn.disabled = true;
+        if (lockMsg) {
+          lockMsg.style.color = '#fca5a5';
+          lockMsg.textContent = `Too many attempts. Try again in ${secs}s.`;
+        }
+        return true;
+      }
+      clearAdminCooldownTimer();
+      if (pinInput) pinInput.disabled = false;
+      if (unlockBtn) unlockBtn.disabled = false;
+      if (lockMsg && /Too many attempts/i.test(lockMsg.textContent || '')) {
+        lockMsg.textContent = '';
+      }
+      return false;
+    };
+
+    if (updateCooldownUI()) {
+      adminCooldownTimer = setInterval(updateCooldownUI, 500);
+    }
+
+    toggleBtn?.addEventListener('click', () => {
+      if (!pinInput) return;
+      const isPw = pinInput.type === 'password';
+      pinInput.type = isPw ? 'text' : 'password';
+      toggleBtn.textContent = isPw ? 'Hide' : 'Show';
+      pinInput.focus();
+    });
+
+    pinInput?.addEventListener('input', () => {
+      const clean = pinInput.value.replace(/\D/g, '').slice(0, 4);
+      if (pinInput.value !== clean) pinInput.value = clean;
+    });
+
+    const attemptUnlock = async () => {
+      if (!isCurrentUserAdmin()) {
+        lockAndCloseAdminModal();
+        return;
+      }
+      if (updateCooldownUI()) return;
+      const pin = (pinInput?.value || '').trim();
+      if (pin.length !== 4) {
+        if (lockMsg) { lockMsg.style.color = '#fca5a5'; lockMsg.textContent = 'Enter a 4-digit passcode.'; }
+        return;
+      }
+      if (unlockBtn) unlockBtn.disabled = true;
+      const ok = await verifyAdminPasscode(pin);
+      if (!isCurrentUserAdmin()) {
+        lockAndCloseAdminModal();
+        return;
+      }
+      if (ok) {
+        adminUnlocked = true;
+        adminFailedAttempts = 0;
+        adminCooldownUntil = 0;
+        clearAdminCooldownTimer();
+        mountUnlockedAdmin(el);
+        return;
+      }
+      adminFailedAttempts += 1;
+      if (pinInput) pinInput.value = '';
+      if (adminFailedAttempts >= ADMIN_MAX_ATTEMPTS) {
+        adminFailedAttempts = 0;
+        adminCooldownUntil = Date.now() + ADMIN_COOLDOWN_MS;
+        updateCooldownUI();
+        clearAdminCooldownTimer();
+        adminCooldownTimer = setInterval(updateCooldownUI, 500);
+      } else {
+        const left = ADMIN_MAX_ATTEMPTS - adminFailedAttempts;
+        if (unlockBtn) unlockBtn.disabled = false;
+        if (lockMsg) {
+          lockMsg.style.color = '#fca5a5';
+          lockMsg.textContent = `Incorrect passcode. ${left} attempt${left === 1 ? '' : 's'} remaining.`;
+        }
+      }
+    };
+
+    unlockBtn?.addEventListener('click', attemptUnlock);
+    pinInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        attemptUnlock();
+      }
+    });
+    setTimeout(() => { try { if (!pinInput?.disabled) pinInput?.focus(); } catch (_) {} }, 40);
   }
   window.openClipifyAdminPanel = openAdminModal;
 
   function syncAdminVisibility() {
-    const existing = document.getElementById('navAdminPanelBtn');
+    const em = currentEmail();
     const isAdmin = isCurrentUserAdmin();
+    if (!isAdmin || (lastAdminOwnerEmail && lastAdminOwnerEmail !== em)) {
+      lockAndCloseAdminModal();
+    }
+    lastAdminOwnerEmail = isAdmin ? em : '';
+
+    const existing = document.getElementById('navAdminPanelBtn');
     if (!isAdmin) {
       if (existing) existing.remove();
-      lockAndCloseAdminModal();
+      if (window.location.hash === '#admin') {
+        try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) {}
+      }
       return;
     }
     if (existing) return;
@@ -714,7 +1037,7 @@
       btn.id = 'navAdminPanelBtn';
       btn.href = '#admin';
       btn.className = 'v7-admin-nav-btn';
-      btn.innerHTML = '<span>🔒 Admin Panel</span>';
+      btn.innerHTML = '<span>Admin Dashboard</span>';
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         openAdminModal();
@@ -943,9 +1266,27 @@
     initAiVideoBetaLock();
     initMasterFixFiles();
     syncAdminVisibility();
-    // Re-evaluate admin visibility whenever account session updates
+    // Auto-lock and re-evaluate admin visibility on session changes, background, reload, or Escape
     window.addEventListener('storage', syncAdminVisibility);
-    setInterval(syncAdminVisibility, 1800);
+    window.addEventListener('clipify:sessionChanged', () => {
+      lockAndCloseAdminModal();
+      syncAdminVisibility();
+    });
+    window.addEventListener('hashchange', () => {
+      if (window.location.hash === '#admin' && !isCurrentUserAdmin()) {
+        try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) {}
+        lockAndCloseAdminModal();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && adminUnlocked) lockAndCloseAdminModal();
+    });
+    window.addEventListener('pagehide', lockAndCloseAdminModal);
+    window.addEventListener('beforeunload', lockAndCloseAdminModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('v7AdminModal')) lockAndCloseAdminModal();
+    });
+    setInterval(syncAdminVisibility, 1200);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

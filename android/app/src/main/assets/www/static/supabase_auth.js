@@ -43,7 +43,19 @@
 
   function safeAvatar(u) {
     const raw = String(u || '').trim();
-    return /^https:\/\//i.test(raw) ? raw : '';
+    if (/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(raw)) return raw;
+    return '';
+  }
+
+  function readAcctCache(userKey) {
+    const k = String(userKey || '').trim().toLowerCase();
+    if (!k) return null;
+    try {
+      const m = JSON.parse(localStorage.getItem('clipify_acct_cache_v1') || '{}');
+      return (m && typeof m === 'object' && m[k]) ? m[k] : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   function readBridge() {
@@ -66,26 +78,32 @@
   function writeBridge(state) {
     if (state && state.user) {
       const prev = readBridge() || {};
-      const uname = String(state.user.username || 'creator').trim();
-      const email = String(state.user.email || (prev.user_id === state.user.id ? (prev.email || '') : '')).trim().toLowerCase();
-      const av = safeAvatar(state.user.avatar);
+      const nextUid = String(state.user.id || prev.user_id || '');
+      const cached = nextUid ? readAcctCache(nextUid) : null;
+      const uname = String(state.user.username || (cached && cached.username) || prev.username || 'creator').trim();
+      const email = String(state.user.email || (prev.user_id === nextUid ? (prev.email || '') : '')).trim().toLowerCase();
+      const av = safeAvatar(state.user.avatar) || safeAvatar(prev.avatar_url || prev.pfp_url) || safeAvatar(cached && cached.avatar);
       const isEa = Boolean(
         state.user.is_early_access === true
         || (Array.isArray(state.user.badges) && state.user.badges.some((b) => String(b || '').trim().toLowerCase() === 'early access'))
       );
       const badges = normalizeBadges(state.user.badges, isEa);
+      const sameUser = !!(prev.user_id && nextUid && prev.user_id === nextUid);
+      const keptTokens = sameUser && prev.tokens !== undefined
+        ? Number(prev.tokens)
+        : (cached && cached.tokens !== undefined ? Number(cached.tokens) : 0);
       const bridged = {
         username: uname,
         nickname: uname,
-        user_id: String(state.user.id || ''),
+        user_id: nextUid,
         email,
         pfp_url: av,
         avatar_url: av,
         is_early_access: isEa,
         badges,
         auth_provider: 'cloudflare',
-        tokens: Number(prev.user_id === state.user.id ? (prev.tokens || 0) : 0),
-        ads_watched: Number(prev.user_id === state.user.id ? (prev.ads_watched || 0) : 0),
+        tokens: Number.isFinite(keptTokens) ? keptTokens : 0,
+        ads_watched: Number(sameUser ? (prev.ads_watched || 0) : 0),
       };
       try { localStorage.setItem(BRIDGE_SESSION_KEY, JSON.stringify(bridged)); } catch (_) {}
       window.dispatchEvent(new CustomEvent('clipify:sessionChanged', { detail: { session: bridged } }));
@@ -128,7 +146,15 @@
       const jwt = sanitizeJwt(localStorage.getItem(JWT_KEY) || '');
       if (!jwt) return null;
       const rawUser = localStorage.getItem(USER_KEY);
-      const user = rawUser ? JSON.parse(rawUser) : null;
+      const prev = readBridge() || {};
+      const user = rawUser ? JSON.parse(rawUser) : (prev.user_id || prev.username ? {
+        id: prev.user_id || '',
+        username: prev.username || 'creator',
+        email: prev.email || '',
+        avatar: prev.avatar_url || prev.pfp_url || '',
+        badges: Array.isArray(prev.badges) ? prev.badges : [],
+        is_early_access: Boolean(prev.is_early_access),
+      } : null);
       return {
         access_token: jwt,
         user: user || { id: '', username: 'creator', avatar: '' },
@@ -232,6 +258,21 @@
       if (res.unauthorized) {
         persistAuth(null, 'SIGNED_OUT');
         throw new Error('Sign-in token is invalid or expired.');
+      }
+      // On 503 quota_limited or network glitch, NEVER wipe cached user/avatar/tokens!
+      if (res.status === 503 || res.status === 0) {
+        const refEl = document.getElementById('catRefreshMsg');
+        if (refEl) {
+          refEl.style.color = '#fcd34d';
+          refEl.textContent = 'Sync paused — retrying after reset';
+        }
+        try {
+          const cachedRaw = localStorage.getItem('clipify_supabase_session_v1');
+          const cachedSess = cachedRaw ? JSON.parse(cachedRaw) : null;
+          if (cachedSess && (cachedSess.username || cachedSess.email)) {
+            return cachedSess;
+          }
+        } catch (_) {}
       }
       const codeLabel = res.status ? `HTTP ${res.status}` : 'network error';
       const detail = res.snippet ? ` — ${res.snippet}` : '';

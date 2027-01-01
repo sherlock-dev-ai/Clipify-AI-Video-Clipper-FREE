@@ -702,38 +702,138 @@
   }
 
   // User-facing global role sync: GET /api/roles?user=...
-  async function syncUserRolesFromCloud(explicitUser) {
+  // In-flight Promise dedupe + 5-min per-user TTL cache (memory + localStorage) to protect Cloudflare D1 quota.
+  const ROLE_CACHE_TTL_MS = 5 * 60 * 1000;
+  const ROLE_CACHE_LS_KEY = 'clipify_roles_ttl_cache_v1';
+  const NOTIF_POLL_TTL_MS = 5 * 60 * 1000;
+  const NOTIF_POLL_LS_KEY = 'clipify_notif_last_poll_ts_v1';
+  const roleSyncInFlight = new Map();
+  const roleSyncMemCache = new Map();
+  let notifPollInFlight = null;
+  let lastNotifPollMemAt = 0;
+
+  function readRoleCacheEntry(target) {
+    const now = Date.now();
+    const stripOwner = (entry) => {
+      if (!entry || !entry.data) return entry;
+      const d = entry.data;
+      const cleanArr = (arr) => Array.isArray(arr) ? arr.filter((x) => String(x || '').trim().toLowerCase() !== 'owner') : [];
+      return Object.assign({}, entry, {
+        data: Object.assign({}, d, {
+          badges: cleanArr(d.badges),
+          roles: cleanArr(d.roles),
+        }),
+      });
+    };
+    const mem = roleSyncMemCache.get(target);
+    if (mem && (now - mem.ts) < ROLE_CACHE_TTL_MS) return stripOwner(mem);
+    const lsMap = safeParseJson(ROLE_CACHE_LS_KEY, {});
+    const lsEntry = lsMap && typeof lsMap === 'object' ? lsMap[target] : null;
+    if (lsEntry && Number.isFinite(lsEntry.ts) && (now - lsEntry.ts) < ROLE_CACHE_TTL_MS) {
+      const cleaned = stripOwner(lsEntry);
+      roleSyncMemCache.set(target, cleaned);
+      return cleaned;
+    }
+    return null;
+  }
+
+  function writeRoleCacheEntry(target, data) {
+    const entry = { ts: Date.now(), data };
+    roleSyncMemCache.set(target, entry);
+    try {
+      const lsMap = safeParseJson(ROLE_CACHE_LS_KEY, {});
+      const next = (lsMap && typeof lsMap === 'object') ? lsMap : {};
+      next[target] = entry;
+      // Cap cache size cleanly
+      const keys = Object.keys(next);
+      if (keys.length > 20) {
+        keys.sort((a, b) => (next[a]?.ts || 0) - (next[b]?.ts || 0)).slice(0, keys.length - 20).forEach((k) => delete next[k]);
+      }
+      safeSaveJson(ROLE_CACHE_LS_KEY, next);
+    } catch (_) {}
+  }
+
+  function seedRoleCacheFromSessionIfAvailable(target) {
+    try {
+      const s = currentSession();
+      if (!s) return null;
+      const sem = String(s.email || '').trim().toLowerCase();
+      const suid = String(s.user_id || s.id || '').trim().toLowerCase();
+      if (target !== sem && target !== suid) return null;
+      const hasServerRoles = Array.isArray(s.roles) || Array.isArray(s.badges) || typeof s.is_early_access === 'boolean';
+      if (!hasServerRoles) return null;
+      const badges = normalizeRoleBadges(s);
+      const isProtectedAdmin = (target === ADMIN_EMAIL || isAdminDiscordId(target) || sem === ADMIN_EMAIL);
+      if (isProtectedAdmin && !badges.includes('admin')) badges.unshift('admin');
+      if (s.is_early_access === true && !badges.includes('early_access')) badges.push('early_access');
+      const payload = { ok: true, badges, roles: badges.slice(), is_early_access: Boolean(s.is_early_access), from_session: true };
+      writeRoleCacheEntry(target, payload);
+      syncLocalRoleKeys(target, sem, badges);
+      applyVipStateToNativeAndUi(badges, target);
+      return payload;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function syncUserRolesFromCloud(explicitUser, opts) {
+    const options = (opts && typeof opts === 'object') ? opts : {};
+    const force = options.force === true;
     const em = currentEmail();
     const uid = currentUserId();
     const uname = currentUser().toLowerCase();
     const target = String(explicitUser || em || uid || uname || '').trim().toLowerCase();
     if (!target) return { ok: false, offline: false, badges: [] };
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-    try {
-      const r = await fetch(`${CF_API_BASE}/api/roles?user=${encodeURIComponent(target)}`, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: ctrl ? ctrl.signal : undefined,
-      });
-      if (!r.ok) return { ok: false, status: r.status, badges: [] };
-      const d = await r.json().catch(() => null);
-      if (!d || typeof d !== 'object') return { ok: false, status: r.status, badges: [] };
-      const badges = normalizeRoleBadges(d);
-      const isOwner = Boolean(d.is_owner) || (target === ADMIN_EMAIL || isAdminDiscordId(target) || em === ADMIN_EMAIL);
-      if (isOwner && !badges.includes('admin')) badges.unshift('admin');
-      if (d.is_early_access === true && !badges.includes('early_access')) badges.push('early_access');
-      syncLocalRoleKeys(target, target.includes('@') ? target : em, badges);
-      if (uid && uid !== target) syncLocalRoleKeys(uid, '', badges);
-      if (uname && uname !== target) syncLocalRoleKeys(uname, '', badges);
-      applyVipStateToNativeAndUi(badges, target);
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-      return { ok: true, badges, roles: d.roles || badges, is_owner: isOwner, is_early_access: Boolean(d.is_early_access), raw: d };
-    } catch (_) {
-      return { ok: false, offline: true, badges: [] };
-    } finally {
-      if (timer) clearTimeout(timer);
+
+    if (!force) {
+      const cached = readRoleCacheEntry(target);
+      if (cached && cached.data) return Object.assign({}, cached.data, { cached: true });
+      // Avoid redundant /api/roles call when /api/me already hydrated roles & badges for this user
+      if (!explicitUser) {
+        const seeded = seedRoleCacheFromSessionIfAvailable(target);
+        if (seeded) return Object.assign({}, seeded, { cached: true });
+      }
     }
+
+    if (roleSyncInFlight.has(target)) {
+      return roleSyncInFlight.get(target);
+    }
+
+    const reqPromise = (async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+      try {
+        const r = await fetch(`${CF_API_BASE}/api/roles?user=${encodeURIComponent(target)}`, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (!r.ok) return { ok: false, status: r.status, badges: [] };
+        const d = await r.json().catch(() => null);
+        if (!d || typeof d !== 'object') return { ok: false, status: r.status, badges: [] };
+        const badges = normalizeRoleBadges(d);
+        const isProtectedAdmin = (target === ADMIN_EMAIL || isAdminDiscordId(target) || em === ADMIN_EMAIL);
+        if (isProtectedAdmin && !badges.includes('admin')) badges.unshift('admin');
+        if (d.is_early_access === true && !badges.includes('early_access')) badges.push('early_access');
+        syncLocalRoleKeys(target, target.includes('@') ? target : em, badges);
+        if (uid && uid !== target) syncLocalRoleKeys(uid, '', badges);
+        if (uname && uname !== target) syncLocalRoleKeys(uname, '', badges);
+        const result = { ok: true, badges, roles: badges.slice(), is_early_access: Boolean(d.is_early_access), raw: d };
+        writeRoleCacheEntry(target, result);
+        applyVipStateToNativeAndUi(badges, target);
+        // Pure DOM re-render ONLY — NEVER call ClipifyGlobalChat.refresh() here (breaks infinite feedback loop!)
+        try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.rerender) window.ClipifyGlobalChat.rerender(); } catch (_) {}
+        return result;
+      } catch (_) {
+        return { ok: false, offline: true, badges: [] };
+      } finally {
+        if (timer) clearTimeout(timer);
+        roleSyncInFlight.delete(target);
+      }
+    })();
+
+    roleSyncInFlight.set(target, reqPromise);
+    return reqPromise;
   }
   window.ClipifySyncUserRoles = syncUserRolesFromCloud;
 
@@ -810,7 +910,7 @@
     if (!target) return { ok: false, error: 'Enter a Gmail address or Discord ID first.' };
     const isOwner = (target === ADMIN_EMAIL || isAdminDiscordId(target));
     if (isOwner && ((act === 'revoke' && normRole === 'admin') || act === 'revoke_all')) {
-      return { ok: false, error: 'Built-in OWNER Admin badge cannot be revoked.' };
+      return { ok: false, error: 'Built-in Admin badge cannot be revoked.' };
     }
     if (!ADMIN_VALID_ROLES.includes(normRole) && act !== 'revoke_all') {
       return { ok: false, error: 'Invalid badge role.' };
@@ -1404,17 +1504,23 @@
       }
       const btn = el.querySelector('#v7AdminLookupBtn');
       setBusy(btn, true, 'Lookup', '…');
-      // Prefer authenticated /api/admin/roles?user=... (includes full details), fallback to public /api/roles?user=...
+      // Prefer authenticated /api/admin/roles?user=... (includes full details), fallback to cacheable public /api/roles?user=... (NO Authorization header!)
       let r = await workerAdminFetch(`/api/admin/roles?user=${encodeURIComponent(clean)}`, { method: 'GET' });
       if (!r.ok && (r.status === 404 || r.status === 401)) {
-        r = await workerAdminFetch(`/api/roles?user=${encodeURIComponent(clean)}`, { method: 'GET' });
+        try {
+          const pubR = await fetch(`${CF_API_BASE}/api/roles?user=${encodeURIComponent(clean)}`, { method: 'GET' });
+          const pubD = await pubR.json().catch(() => null);
+          r = { ok: pubR.ok, status: pubR.status, data: pubD, offline: false };
+        } catch (_) {
+          r = { ok: false, status: 0, data: null, offline: true };
+        }
       }
       setBusy(btn, false, 'Lookup');
       if (r.ok && r.data) {
         const d = r.data;
         const badges = normalizeRoleBadges(d);
-        const isOwner = Boolean(d.is_owner) || (clean === ADMIN_EMAIL || isAdminDiscordId(clean));
-        if (isOwner && !badges.includes('admin')) badges.unshift('admin');
+        const isProtectedAdmin = (clean === ADMIN_EMAIL || isAdminDiscordId(clean));
+        if (isProtectedAdmin && !badges.includes('admin')) badges.unshift('admin');
         if (d.is_early_access === true && !badges.includes('early_access')) badges.push('early_access');
         const details = Array.isArray(d.details) ? d.details : [];
         const vipDet = details.find((x) => x && String(x.role || '').toLowerCase() === 'vip' && x.expires_at);
@@ -1426,7 +1532,7 @@
           matched_keys: Array.isArray(d.matched_keys) ? d.matched_keys : [clean],
           is_early_access: Boolean(d.is_early_access),
           vip_expires_at: vipDet ? vipDet.expires_at : (d.vip_expires_at || null),
-          protected: isOwner,
+          protected: isProtectedAdmin,
         });
         setSyncPill(rolesPill, 'live', 'Worker Live');
         showToast(badges.length ? `${clean}: ${badges.map(roleDisplay).join(', ')}` : `${clean}: Normal (no badges)`, 'ok');
@@ -1482,7 +1588,7 @@
         renderRolesList(getLocalPrivilegedUsers());
         renderLookupCard(localRes);
       }
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.rerender) window.ClipifyGlobalChat.rerender(); } catch (_) {}
     };
 
     const doRevokeBadge = async (userKey, role) => {
@@ -1490,7 +1596,7 @@
       if (!clean) return;
       const isOwner = (clean === ADMIN_EMAIL || isAdminDiscordId(clean));
       if (isOwner && role === 'admin') {
-        showToast('Built-in OWNER Admin badge cannot be revoked.', 'err');
+        showToast('Built-in Admin badge cannot be revoked.', 'err');
         return;
       }
       const q = `?user_key=${encodeURIComponent(clean)}&role=${encodeURIComponent(role)}`;
@@ -1531,7 +1637,7 @@
           renderLookupCard(localRes);
         }
       }
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.rerender) window.ClipifyGlobalChat.rerender(); } catch (_) {}
     };
 
     const doRevokeAll = async (userKey) => {
@@ -1575,7 +1681,7 @@
           renderLookupCard(localRes);
         }
       }
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.rerender) window.ClipifyGlobalChat.rerender(); } catch (_) {}
     };
 
     function bindBadgeActions(rootNode) {
@@ -2258,7 +2364,7 @@
     attachSafeBackdropClose(el, () => el.remove());
     el.querySelector('#v7InboxClose')?.addEventListener('click', () => el.remove());
     el.querySelector('#v7InboxRefresh')?.addEventListener('click', async () => {
-      await pollBroadcastNotifications(false);
+      await pollBroadcastNotifications(false, { force: true });
       openNotificationInbox();
     });
   }
@@ -2280,44 +2386,66 @@
     updateBellDot();
   }
 
-  async function pollBroadcastNotifications(showBannerIfNew) {
-    const plat = isMobileRuntime() ? 'android' : 'desktop';
-    const ver = getAppVersionCode();
-    const sinceRaw = String(localStorage.getItem(USER_NOTIF_LAST_AT_KEY) || '');
-    const sinceMs = toEpochMsOrNull(sinceRaw);
-    const qs = `?platform=${encodeURIComponent(plat)}&version_code=${encodeURIComponent(ver)}${sinceMs != null ? `&since=${encodeURIComponent(sinceMs)}` : ''}`;
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-    try {
-      const r = await fetch(`${CF_API_BASE}/api/notifications${qs}`, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: ctrl ? ctrl.signal : undefined,
-      });
-      if (!r.ok) return { ok: false, status: r.status };
-      const d = await r.json().catch(() => null);
-      const rows = Array.isArray(d) ? d : ((d && d.notifications) || []);
-      if (!rows.length) return { ok: true, count: 0 };
-      const active = rows.filter((n) => n && n.active !== false && n.status !== 'paused' && (!n.expires_at || new Date(n.expires_at).getTime() > Date.now()));
-      if (!active.length) return { ok: true, count: 0 };
-
-      const prevInbox = getInboxList();
-      const prevIds = new Set(prevInbox.map((x) => String(x.id)));
-      const lastId = String(localStorage.getItem(USER_NOTIF_LAST_ID_KEY) || '');
-      const merged = [...active.map((n) => Object.assign({}, n, { read: String(n.id) === lastId || prevIds.has(String(n.id)) && (prevInbox.find((p) => String(p.id) === String(n.id))?.read) })), ...prevInbox.filter((p) => !active.some((a) => String(a.id) === String(p.id)))].slice(0, 40);
-      safeSaveJson(USER_NOTIFS_INBOX_KEY, merged);
-      updateBellDot();
-
-      if (showBannerIfNew) {
-        const newest = active.find((n) => String(n.id) !== lastId && !prevIds.has(String(n.id)));
-        if (newest) showBroadcastBanner(newest);
+  async function pollBroadcastNotifications(showBannerIfNew, opts) {
+    const options = (opts && typeof opts === 'object') ? opts : {};
+    const force = options.force === true;
+    const now = Date.now();
+    if (!force) {
+      let lastTs = lastNotifPollMemAt;
+      try {
+        const stored = Number(localStorage.getItem(NOTIF_POLL_LS_KEY) || 0);
+        if (Number.isFinite(stored) && stored > lastTs) lastTs = stored;
+      } catch (_) {}
+      if (lastTs > 0 && (now - lastTs) < NOTIF_POLL_TTL_MS) {
+        return { ok: true, cached: true, count: getInboxList().length };
       }
-      return { ok: true, count: active.length };
-    } catch (_) {
-      return { ok: false, offline: true };
-    } finally {
-      if (timer) clearTimeout(timer);
     }
+    if (notifPollInFlight) return notifPollInFlight;
+
+    notifPollInFlight = (async () => {
+      const plat = isMobileRuntime() ? 'android' : 'desktop';
+      const ver = getAppVersionCode();
+      const sinceRaw = String(localStorage.getItem(USER_NOTIF_LAST_AT_KEY) || '');
+      const sinceMs = toEpochMsOrNull(sinceRaw);
+      const qs = `?platform=${encodeURIComponent(plat)}&version_code=${encodeURIComponent(ver)}${sinceMs != null ? `&since=${encodeURIComponent(sinceMs)}` : ''}`;
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+      try {
+        const r = await fetch(`${CF_API_BASE}/api/notifications${qs}`, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (!r.ok) return { ok: false, status: r.status };
+        lastNotifPollMemAt = Date.now();
+        try { localStorage.setItem(NOTIF_POLL_LS_KEY, String(lastNotifPollMemAt)); } catch (_) {}
+        const d = await r.json().catch(() => null);
+        const rows = Array.isArray(d) ? d : ((d && d.notifications) || []);
+        if (!rows.length) return { ok: true, count: 0 };
+        const active = rows.filter((n) => n && n.active !== false && n.status !== 'paused' && (!n.expires_at || new Date(n.expires_at).getTime() > Date.now()));
+        if (!active.length) return { ok: true, count: 0 };
+
+        const prevInbox = getInboxList();
+        const prevIds = new Set(prevInbox.map((x) => String(x.id)));
+        const lastId = String(localStorage.getItem(USER_NOTIF_LAST_ID_KEY) || '');
+        const merged = [...active.map((n) => Object.assign({}, n, { read: String(n.id) === lastId || prevIds.has(String(n.id)) && (prevInbox.find((p) => String(p.id) === String(n.id))?.read) })), ...prevInbox.filter((p) => !active.some((a) => String(a.id) === String(p.id)))].slice(0, 40);
+        safeSaveJson(USER_NOTIFS_INBOX_KEY, merged);
+        updateBellDot();
+
+        if (showBannerIfNew) {
+          const newest = active.find((n) => String(n.id) !== lastId && !prevIds.has(String(n.id)));
+          if (newest) showBroadcastBanner(newest);
+        }
+        return { ok: true, count: active.length };
+      } catch (_) {
+        return { ok: false, offline: true };
+      } finally {
+        if (timer) clearTimeout(timer);
+        notifPollInFlight = null;
+      }
+    })();
+
+    return notifPollInFlight;
   }
 
   window.ClipifyNotifications = {
@@ -2566,26 +2694,32 @@
     ensureNotificationBellMounted();
     setTimeout(ensureNotificationBellMounted, 1200);
 
-    // Sync user roles (global badges + native VIP flag) & broadcast notifications on boot
+    // Track last synced user key so repeated same-email sessionChanged/authChanged polls never re-hit D1
+    let lastSyncedRoleKey = currentEmail() || currentUserId() || '';
     syncUserRolesFromCloud().catch(() => {});
     setTimeout(() => pollBroadcastNotifications(true).catch(() => {}), 1800);
     setInterval(() => {
       if (!document.hidden) pollBroadcastNotifications(true).catch(() => {});
-    }, 5 * 60 * 1000);
+    }, NOTIF_POLL_TTL_MS);
 
     // Only re-lock Admin Dashboard on ACTUAL email/account change, logout, or full reload.
     // NEVER lock on visibilitychange (switching apps briefly), window.blur, window.resize, or same-email polls!
     window.addEventListener('storage', () => syncAdminVisibility('session'));
     window.addEventListener('clipify:sessionChanged', () => {
-      const prev = lastAdminOwnerEmail;
       syncAdminVisibility('session');
-      if (prev !== lastAdminOwnerEmail || !isCurrentUserAdmin()) {
+      const curKey = currentEmail() || currentUserId() || '';
+      if (curKey && curKey !== lastSyncedRoleKey) {
+        lastSyncedRoleKey = curKey;
         syncUserRolesFromCloud().catch(() => {});
       }
     });
     window.addEventListener('clipify:authChanged', () => {
       syncAdminVisibility('session');
-      syncUserRolesFromCloud().catch(() => {});
+      const curKey = currentEmail() || currentUserId() || '';
+      if (curKey && curKey !== lastSyncedRoleKey) {
+        lastSyncedRoleKey = curKey;
+        syncUserRolesFromCloud().catch(() => {});
+      }
     });
     window.addEventListener('hashchange', () => {
       if (window.location.hash === '#admin' && !isCurrentUserAdmin()) {

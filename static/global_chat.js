@@ -282,7 +282,7 @@
     const add = (t) => {
       const label = String(t || '').trim();
       const k = label.toLowerCase();
-      if (label && !seen.has(k)) { seen.add(k); out.push(label); }
+      if (label && k !== 'owner' && !seen.has(k)) { seen.add(k); out.push(label); }
     };
     (Array.isArray(m.tags) ? m.tags : []).forEach(add);
     (Array.isArray(m.badges) ? m.badges : []).forEach(add);
@@ -296,11 +296,8 @@
   }
 
   async function fetchCloudProfiles() {
-    try {
-      if (typeof window.ClipifySyncUserRoles === 'function') {
-        await window.ClipifySyncUserRoles();
-      }
-    } catch (_) {}
+    // Roles & badges already ship inside /api/me and /api/messages from D1.
+    // Never trigger /api/roles storms from Global Chat render/message loops.
     return;
   }
 
@@ -468,27 +465,45 @@
     }
   }
 
-  // ---- Cloudflare Worker Global Chat REST ----
-  async function cloudFetchMessages() {
-    const url = `${API_BASE}/api/messages`;
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tid = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
-      try {
-        const r = await fetch(url, {
-          cache: 'no-store',
-          signal: ctrl ? ctrl.signal : undefined,
-        });
-        if (!r.ok) {
-          console.error('[GlobalChat] GET failed', { url, status: r.status, attempt });
-          if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt < 2) {
-            await new Promise((res) => setTimeout(res, 600));
-            continue;
+  // ---- Cloudflare Worker Global Chat REST (in-flight dedupe + min 10s throttle + incremental since_id) ----
+  const MIN_MESSAGES_POLL_MS = 10000;
+  let messagesFetchInFlight = null;
+  let lastMessagesFetchAt = 0;
+
+  async function cloudFetchMessages(opts) {
+    const force = Boolean(opts && opts.force === true);
+    if (messagesFetchInFlight) return messagesFetchInFlight;
+    const now = Date.now();
+    if (!force && lastMessagesFetchAt > 0 && (now - lastMessagesFetchAt) < MIN_MESSAGES_POLL_MS) {
+      return { ok: true, throttled: true, messages: state.messages };
+    }
+    const maxLocalId = state.messages.reduce((mx, m) => {
+      const n = Number(m && m.id);
+      return Number.isFinite(n) && n > mx ? n : mx;
+    }, 0);
+    const useSince = maxLocalId > 0 && !force && state.messages.length > 0;
+    const url = `${API_BASE}/api/messages${useSince ? `?since_id=${encodeURIComponent(maxLocalId)}` : ''}`;
+    messagesFetchInFlight = (async () => {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const tid = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+        try {
+          // Public cacheable GET — NEVER attach Authorization header (preserves Cloudflare Workers Cache)
+          const r = await fetch(url, {
+            method: 'GET',
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          if (!r.ok) {
+            console.error('[GlobalChat] GET failed', { url, status: r.status, attempt });
+            if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt < 2) {
+              await new Promise((res) => setTimeout(res, 600));
+              continue;
+            }
+            return { ok: false, status: r.status, error: `HTTP ${r.status}` };
           }
-          return { ok: false, status: r.status, error: `HTTP ${r.status}` };
-        }
-        const rows = await r.json();
-        if (!Array.isArray(rows)) return { ok: false, status: 500, error: 'Invalid cloud response.' };
+          lastMessagesFetchAt = Date.now();
+          const rows = await r.json();
+          if (!Array.isArray(rows)) return { ok: false, status: 500, error: 'Invalid cloud response.' };
         const normalized = rows.map((row) => {
           const rawContent = String(row.content || '');
           const isBot = isBotRecord(row, rawContent);
@@ -544,6 +559,12 @@
       }
     }
     return { ok: false, status: 0, error: 'Network error' };
+    })();
+    try {
+      return await messagesFetchInFlight;
+    } finally {
+      messagesFetchInFlight = null;
+    }
   }
 
   // Native CORS-free relay helper for Android (OkHttp via MainActivity.postCloudMessageAsync)
@@ -762,10 +783,6 @@
       state.messages = state.messages.concat([row]).sort((a, b) => Number(a.id) - Number(b.id)).slice(-MAX_MESSAGES);
       try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(state.messages)); } catch (_) {}
       renderMessages();
-      const unameLow = String(row.username || '').trim().toLowerCase();
-      if (!row.is_ai && unameLow && !state.cloudProfiles.has(unameLow)) {
-        fetchCloudProfiles(true);
-      }
     }
   }
 
@@ -1705,22 +1722,29 @@
     updateSendButtonState();
   }
 
-  async function fetchMessages() {
+  async function fetchMessages(opts) {
+    const force = Boolean(opts && opts.force === true);
     if (state.fetching) return;
-    if (document.hidden && !state.open) return;
+    if (!force && (document.hidden || !state.open)) return;
     state.fetching = true;
     try {
-      const res = await cloudFetchMessages();
+      const res = await cloudFetchMessages({ force });
+      if (res && res.throttled) return;
       state.loadedOnce = true;
       if (res.ok) {
         state.offline = false;
         state.cloudMissing = false;
         state.failCount = 0;
-        state.messages = res.messages;
-        try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(res.messages.slice(-MAX_MESSAGES))); } catch (_) {}
+        // Merge incrementally if Worker returned only new messages (?since_id=...), or replace cleanly on full array
+        const byId = new Map();
+        state.messages.forEach((m) => { if (m && m.id != null) byId.set(String(m.id), m); });
+        res.messages.forEach((m) => { if (m && m.id != null) byId.set(String(m.id), m); });
+        state.messages = res.messages.length >= 20
+          ? res.messages.slice(-MAX_MESSAGES)
+          : Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id)).slice(-MAX_MESSAGES);
+        try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(state.messages.slice(-MAX_MESSAGES))); } catch (_) {}
         updateHeaderStatus();
         renderMessages();
-        fetchCloudProfiles(false);
         if (state.open && !state.rtSocket) connectRealtime();
         return;
       }
@@ -1969,7 +1993,6 @@
     updateHeaderStatus();
     if (state.activeTab === 'global') {
       renderMessages();
-      fetchCloudProfiles(true);
       fetchMessages();
       connectRealtime();
     } else {
@@ -1977,8 +2000,8 @@
     }
     clearInterval(state.pollTimer);
     state.pollTimer = setInterval(() => {
-      if (state.activeTab === 'global' && !state.rtConnected) fetchMessages();
-    }, 4000);
+      if (!document.hidden && state.open && state.activeTab === 'global' && !state.rtConnected) fetchMessages();
+    }, MIN_MESSAGES_POLL_MS);
     if (getCooldownRemainingSec() > 0 && !state.cdTimer) startCooldown(getCooldownRemainingSec());
   }
 
@@ -2539,11 +2562,20 @@
       e.target.value = '';
     });
 
-    window.addEventListener('clipify:sessionChanged', () => { renderFooterAuth(); fetchCloudProfiles(true); });
-    window.addEventListener('clipify:authChanged', () => { renderFooterAuth(); fetchCloudProfiles(true); });
-    window.addEventListener('online', () => { if (state.open) { fetchCloudProfiles(true); fetchMessages(); } });
+    window.addEventListener('clipify:sessionChanged', () => { renderFooterAuth(); state.lastRenderSig = ''; if (state.open) renderMessages(); });
+    window.addEventListener('clipify:authChanged', () => { renderFooterAuth(); state.lastRenderSig = ''; if (state.open) renderMessages(); });
+    window.addEventListener('clipify:rolesSynced', () => { state.lastRenderSig = ''; if (state.open) renderMessages(); });
+    window.addEventListener('online', () => { if (state.open && !document.hidden) fetchMessages(); });
     window.addEventListener('offline', () => { state.offline = true; updateHeaderStatus(); });
-    window.ClipifyGlobalChat = { open: openChat, close: closeChat, refresh: () => { fetchCloudProfiles(true); fetchMessages(); }, showTour: maybeShowChatTour, getTags: (u) => getUserTags(u, false), shareScore };
+    window.ClipifyGlobalChat = {
+      open: openChat,
+      close: closeChat,
+      rerender: () => { state.lastRenderSig = ''; if (state.open) renderMessages(); },
+      refresh: (opts) => { fetchMessages({ force: Boolean(opts && opts.force) }); },
+      showTour: maybeShowChatTour,
+      getTags: (u) => getUserTags(u, false),
+      shareScore,
+    };
     fetchCloudRolesManifest();
     setTimeout(maybeShowChatTour, 1300);
   }

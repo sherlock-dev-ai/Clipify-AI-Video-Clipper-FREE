@@ -21,6 +21,14 @@
   const SESSION_KEY = 'clipify_supabase_session_v1';
   const JWT_KEY = 'clipify_cf_jwt_v1';
   const PROMO_STORAGE_KEY = 'clipify_redeemed_promos_v1';
+  const ACCT_CACHE_KEY = 'clipify_acct_cache_v1';
+  const PENDING_REWARDS_KEY = 'clipify_pending_rewards_v1';
+  const TOKEN_CACHE_TTL_MS = 60 * 1000;
+  const MAX_QUEUED_REWARD_TOKENS = 1.0;
+  let tokenFetchInFlight = null;
+  let lastTokenFetchAt = 0;
+  let lastTokenFetchUserId = '';
+  let rewardFlushInFlight = null;
   const PROMO_CODES = {
     'CLIPIFYPR-101100': 3,
     'CLIPCODE-2027': 10,
@@ -156,8 +164,8 @@
         else await fetchTokenBalance();
         // Immediately refresh roles/VIP badge & native app icon gating
         try {
-          if (typeof window.ClipifySyncUserRoles === 'function') await window.ClipifySyncUserRoles();
-          if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh();
+          if (typeof window.ClipifySyncUserRoles === 'function') await window.ClipifySyncUserRoles(undefined, { force: true });
+          if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.rerender) window.ClipifyGlobalChat.rerender();
         } catch (_) {}
         markPromoRedeemed(userKey, code);
         return {
@@ -234,12 +242,177 @@
     }
   }
 
+  function getCurrentUserCacheKey() {
+    if (!activeSession) loadSessionFromStorage();
+    const uid = activeSession && (activeSession.user_id || activeSession.id || activeSession.email || activeSession.username);
+    return String(uid || '').trim().toLowerCase();
+  }
+
+  function readUserAcctCache(userKey) {
+    const k = String(userKey || getCurrentUserCacheKey() || '').trim().toLowerCase();
+    if (!k) return null;
+    try {
+      const map = JSON.parse(localStorage.getItem(ACCT_CACHE_KEY) || '{}');
+      return (map && typeof map === 'object' && map[k]) ? map[k] : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeUserAcctCache(patch) {
+    const k = getCurrentUserCacheKey();
+    if (!k) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(ACCT_CACHE_KEY) || '{}');
+      const next = (map && typeof map === 'object') ? map : {};
+      const prev = (next[k] && typeof next[k] === 'object') ? next[k] : {};
+      const merged = Object.assign({}, prev, patch || {}, { updated_at: Date.now() });
+      if (merged.tokens === undefined || !Number.isFinite(Number(merged.tokens))) {
+        if (prev.tokens !== undefined) merged.tokens = prev.tokens;
+      }
+      if (!merged.avatar && prev.avatar) merged.avatar = prev.avatar;
+      if (!merged.username && prev.username) merged.username = prev.username;
+      next[k] = merged;
+      localStorage.setItem(ACCT_CACHE_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
+  function readPendingRewards(userKey) {
+    const k = String(userKey || getCurrentUserCacheKey() || '').trim().toLowerCase();
+    if (!k) return [];
+    try {
+      const map = JSON.parse(localStorage.getItem(PENDING_REWARDS_KEY) || '{}');
+      const arr = map && typeof map === 'object' ? map[k] : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writePendingRewards(userKey, list) {
+    const k = String(userKey || getCurrentUserCacheKey() || '').trim().toLowerCase();
+    if (!k) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(PENDING_REWARDS_KEY) || '{}');
+      const next = (map && typeof map === 'object') ? map : {};
+      if (!list || !list.length) delete next[k];
+      else next[k] = list;
+      localStorage.setItem(PENDING_REWARDS_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
+  function queuePendingAdReward(amount) {
+    const k = getCurrentUserCacheKey();
+    if (!k) return { queued: false, totalQueued: 0 };
+    const cleanAmt = Math.round((Number(amount) || AD_REWARD_AMOUNT) * 100) / 100;
+    const list = readPendingRewards(k);
+    const currentTotal = Math.round(list.reduce((s, it) => s + (Number(it.amount) || 0), 0) * 100) / 100;
+    if (currentTotal + cleanAmt > MAX_QUEUED_REWARD_TOKENS + 1e-6) {
+      return { queued: false, capped: true, totalQueued: currentTotal };
+    }
+    list.push({ id: `rw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, amount: cleanAmt, ts: Date.now() });
+    writePendingRewards(k, list);
+    return { queued: true, totalQueued: Math.round((currentTotal + cleanAmt) * 100) / 100 };
+  }
+
+  async function flushPendingAdRewards() {
+    const jwt = getJwt();
+    const k = getCurrentUserCacheKey();
+    if (!jwt || !k || rewardFlushInFlight) return { ok: true, flushed: 0 };
+    const list = readPendingRewards(k);
+    if (!list.length) return { ok: true, flushed: 0 };
+
+    rewardFlushInFlight = (async () => {
+      const remaining = [];
+      let flushed = 0;
+      let latestTokens = null;
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        try {
+          const r = await fetch(`${API_BASE}/api/tokens/reward`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${jwt}`,
+            },
+            body: JSON.stringify({ amount: Math.round((Number(entry.amount) || AD_REWARD_AMOUNT) * 100) / 100 }),
+          });
+          if (r.ok) {
+            const d = await r.json().catch(() => ({}));
+            if (d.ok !== false) {
+              flushed += 1;
+              if (d.tokens !== undefined) latestTokens = Number(d.tokens);
+              continue;
+            }
+          }
+          // Keep entry queued on 503/quota_limited/5xx or failure; stop flushing rest for now
+          if (r.status === 503 || r.status === 429 || r.status >= 500) {
+            remaining.push(...list.slice(i));
+            break;
+          }
+          // Drop malformed 400-class entries permanently so queue doesn't jam
+        } catch (_) {
+          remaining.push(...list.slice(i));
+          break;
+        }
+      }
+      writePendingRewards(k, remaining);
+      if (latestTokens !== null) {
+        updateTokenBalanceLocal(latestTokens);
+        lastTokenFetchAt = Date.now();
+        lastTokenFetchUserId = k;
+      }
+      return { ok: remaining.length === 0, flushed, remaining: remaining.length, tokens: latestTokens };
+    })();
+
+    try {
+      return await rewardFlushInFlight;
+    } finally {
+      rewardFlushInFlight = null;
+    }
+  }
+
+  function showSyncPausedNote(msg) {
+    const text = msg || 'Sync paused — retrying after reset';
+    const refEl = document.getElementById('catRefreshMsg');
+    if (refEl) {
+      refEl.style.color = '#fcd34d';
+      refEl.textContent = text;
+    }
+    const cgSub = document.getElementById('cgTokenSub');
+    if (cgSub && activeSession) {
+      const name = activeSession.nickname || activeSession.username || 'Account';
+      cgSub.textContent = `${name} · Balance: ${fmtTokens(activeSession.tokens)} token${Number(activeSession.tokens) === 1 ? '' : 's'} (cached)`;
+    }
+  }
+
   function saveSession(sess) {
+    if (sess && typeof sess === 'object') {
+      const k = String(sess.user_id || sess.id || sess.email || sess.username || '').trim().toLowerCase();
+      const cached = k ? readUserAcctCache(k) : null;
+      if (cached) {
+        if (sess.tokens === undefined || sess.tokens === null || Number.isNaN(Number(sess.tokens))) {
+          if (cached.tokens !== undefined) sess.tokens = Number(cached.tokens);
+        }
+        if (!sess.avatar_url && !sess.pfp_url && cached.avatar) {
+          sess.avatar_url = cached.avatar;
+          sess.pfp_url = cached.avatar;
+        }
+        if (!sess.username && cached.username) sess.username = cached.username;
+      }
+    }
     activeSession = sess;
     try {
       if (sess) localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
       else localStorage.removeItem(SESSION_KEY);
     } catch (_) {}
+    if (sess) {
+      writeUserAcctCache({
+        tokens: sess.tokens !== undefined ? Number(sess.tokens) : undefined,
+        username: sess.nickname || sess.username || '',
+        avatar: sess.avatar_url || sess.pfp_url || '',
+      });
+    }
     updateBadges();
     window.dispatchEvent(new CustomEvent('clipify:sessionChanged', { detail: { session: sess } }));
   }
@@ -284,28 +457,68 @@
     }
   }
 
-  // ---- Cloudflare D1 Token API ----
-  async function fetchTokenBalance() {
+  // ---- Cloudflare D1 Token API (60s TTL cache + in-flight dedupe + 503 quota resilience) ----
+  async function fetchTokenBalance(opts) {
+    const force = Boolean(opts && opts.force === true);
     const jwt = getJwt();
     if (!jwt) return { ok: false, status: 401, error: 'Sign in required.' };
+    const uKey = getCurrentUserCacheKey();
+    const now = Date.now();
+    if (!force && uKey && lastTokenFetchUserId === uKey && lastTokenFetchAt > 0 && (now - lastTokenFetchAt) < TOKEN_CACHE_TTL_MS) {
+      const cached = readUserAcctCache(uKey);
+      const cachedTok = cached && cached.tokens !== undefined ? Number(cached.tokens) : Number(activeSession?.tokens ?? 0);
+      return { ok: true, cached: true, tokens: cachedTok };
+    }
+    if (tokenFetchInFlight) return tokenFetchInFlight;
+
+    tokenFetchInFlight = (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/api/tokens`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${jwt}` },
+          cache: 'no-store',
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401 || r.status === 403) {
+          return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
+        }
+        if (r.status === 503 || d.error === 'quota_limited') {
+          const cached = readUserAcctCache(uKey);
+          const keepTok = cached && cached.tokens !== undefined ? Number(cached.tokens) : Number(activeSession?.tokens ?? 0);
+          showSyncPausedNote('Sync paused — retrying after reset');
+          return { ok: false, status: 503, quotaLimited: true, cachedTokens: keepTok, error: 'Sync paused — retrying after reset' };
+        }
+        if (!r.ok) {
+          const cached = readUserAcctCache(uKey);
+          const keepTok = cached && cached.tokens !== undefined ? Number(cached.tokens) : Number(activeSession?.tokens ?? 0);
+          showSyncPausedNote('Sync paused — retrying after reset');
+          return { ok: false, status: r.status, cachedTokens: keepTok, error: d.error || 'Sync paused — retrying after reset' };
+        }
+        const tokens = Number(d.tokens ?? 0);
+        lastTokenFetchAt = Date.now();
+        lastTokenFetchUserId = uKey;
+        updateTokenBalanceLocal(tokens);
+        // Auto-flush any ad rewards queued during an earlier D1 quota cap
+        let finalTokens = tokens;
+        if (readPendingRewards(uKey).length > 0) {
+          const flushed = await flushPendingAdRewards().catch(() => null);
+          if (flushed && flushed.tokens !== null && flushed.tokens !== undefined) {
+            finalTokens = Number(flushed.tokens);
+          }
+        }
+        return { ok: true, tokens: finalTokens };
+      } catch (_) {
+        const cached = readUserAcctCache(uKey);
+        const keepTok = cached && cached.tokens !== undefined ? Number(cached.tokens) : Number(activeSession?.tokens ?? 0);
+        showSyncPausedNote('Sync paused — retrying after reset');
+        return { ok: false, status: 0, cachedTokens: keepTok, error: 'Sync paused — retrying after reset' };
+      }
+    })();
+
     try {
-      const r = await fetch(`${API_BASE}/api/tokens`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${jwt}` },
-        cache: 'no-store',
-      });
-      const d = await r.json().catch(() => ({}));
-      if (r.status === 401 || r.status === 403) {
-        return { ok: false, status: r.status, error: 'Session expired. Please sign in again.' };
-      }
-      if (!r.ok) {
-        return { ok: false, status: r.status, error: d.error || `Could not fetch balance (HTTP ${r.status}).` };
-      }
-      const tokens = Number(d.tokens ?? 0);
-      updateTokenBalanceLocal(tokens);
-      return { ok: true, tokens };
-    } catch (_) {
-      return { ok: false, status: 0, error: 'Network error while checking token balance.' };
+      return await tokenFetchInFlight;
+    } finally {
+      tokenFetchInFlight = null;
     }
   }
 
@@ -313,6 +526,7 @@
     const jwt = getJwt();
     if (!jwt) return { ok: false, status: 401, error: 'Sign in required.' };
     const cleanAmt = Math.round((Number(amount) || AD_REWARD_AMOUNT) * 100) / 100;
+    const isAdReward = cleanAmt <= AD_REWARD_AMOUNT + 0.001;
     try {
       const r = await fetch(`${API_BASE}/api/tokens/reward`, {
         method: 'POST',
@@ -323,15 +537,39 @@
         body: JSON.stringify({ amount: cleanAmt }),
       });
       const d = await r.json().catch(() => ({}));
+      if (r.status === 503 || d.error === 'quota_limited') {
+        if (isAdReward) {
+          const q = queuePendingAdReward(cleanAmt);
+          const note = q.capped
+            ? 'Reward queue full (1.0 token) — will sync after reset.'
+            : 'Reward saved — will sync shortly';
+          return { ok: false, queued: q.queued, capped: !!q.capped, status: 503, quotaLimited: true, message: note, error: note };
+        }
+        return { ok: false, status: 503, quotaLimited: true, error: 'Sync paused — retrying after reset' };
+      }
       if (!r.ok || d.ok === false) {
         return { ok: false, status: r.status, error: d.error || `Could not claim reward (HTTP ${r.status}).` };
       }
-      if (d.tokens !== undefined) updateTokenBalanceLocal(d.tokens);
-      // Always re-sync from GET /api/tokens as source of truth
-      const synced = await fetchTokenBalance();
-      return { ok: true, tokens: synced.ok ? synced.tokens : Number(d.tokens ?? 0) };
+      if (d.tokens !== undefined) {
+        lastTokenFetchAt = Date.now();
+        lastTokenFetchUserId = getCurrentUserCacheKey();
+        updateTokenBalanceLocal(d.tokens);
+      }
+      // Also flush any previously queued ad rewards once D1 responds 200 ok
+      const flushed = await flushPendingAdRewards();
+      const finalBal = flushed && flushed.tokens != null
+        ? Number(flushed.tokens)
+        : (d.tokens !== undefined ? Number(d.tokens) : Number((await fetchTokenBalance({ force: true })).tokens ?? 0));
+      return { ok: true, tokens: finalBal };
     } catch (_) {
-      return { ok: false, status: 0, error: 'Network error while claiming token reward.' };
+      if (isAdReward) {
+        const q = queuePendingAdReward(cleanAmt);
+        const note = q.capped
+          ? 'Reward queue full (1.0 token) — will sync after reset.'
+          : 'Reward saved — will sync shortly';
+        return { ok: false, queued: q.queued, capped: !!q.capped, status: 0, message: note, error: note };
+      }
+      return { ok: false, status: 0, error: 'Sync paused — retrying after reset' };
     }
   }
 
@@ -411,6 +649,8 @@
       const res = await rewardTokens(AD_REWARD_AMOUNT);
       if (res.ok) {
         setAccountAdStatus(`✓ +${AD_REWARD_AMOUNT} Token added! Balance: ${fmtTokens(res.tokens)}`, '#4ade80');
+      } else if (res.queued || res.capped) {
+        setAccountAdStatus(res.message || 'Reward saved — will sync shortly', '#fcd34d');
       } else {
         setAccountAdStatus(res.error || 'Could not credit token reward.', '#f87171');
       }
@@ -1254,7 +1494,7 @@
     $('catRefreshBtn').addEventListener('click', async () => {
       const msg = $('catRefreshMsg');
       if (msg) { msg.style.color = '#a1a1aa'; msg.textContent = 'Syncing balance…'; }
-      const tokRes = await fetchTokenBalance();
+      const tokRes = await fetchTokenBalance({ force: true });
       if (window.ClipifyAuth && typeof window.ClipifyAuth.getSession === 'function') {
         await window.ClipifyAuth.getSession();
       }

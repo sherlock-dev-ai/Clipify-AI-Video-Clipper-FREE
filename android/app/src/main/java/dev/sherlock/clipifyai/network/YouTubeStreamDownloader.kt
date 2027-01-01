@@ -176,26 +176,98 @@ object YouTubeStreamDownloader {
         )
     }
 
-    private fun fetchCaptions(json: JSONObject, userAgent: String): List<CaptionSegment> {
+    /**
+     * Fetches the latest live HLS video+audio segments from a master m3u8 playlist
+     * and muxes them into a standalone playable MP4 buffer for Live Studio preview & clipping.
+     */
+    fun downloadLiveHlsChunk(hlsManifestUrl: String, outMp4: File, maxSegments: Int = 8): Boolean {
+        val ua = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+        val tmpV = File(outMp4.parentFile, "${outMp4.nameWithoutExtension}_v.ts")
+        val tmpA = File(outMp4.parentFile, "${outMp4.nameWithoutExtension}_a.ts")
+        return try {
+            val master = client.newCall(Request.Builder().url(hlsManifestUrl).header("User-Agent", ua).get().build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.string().orEmpty() else ""
+            }
+            if (master.isBlank()) return false
+            val lines = master.lines()
+            var chosenUrl = ""
+            var bestH = 0
+            var audioGroup = ""
+            for (i in lines.indices) {
+                val line = lines[i].trim()
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    val h = Regex("RESOLUTION=(\\d+)x(\\d+)").find(line)?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                    val nextUrl = lines.drop(i + 1).firstOrNull { it.trim().isNotEmpty() && !it.trim().startsWith("#") }?.trim().orEmpty()
+                    if (nextUrl.isNotEmpty() && h in 1..1080) {
+                        val isAvc = line.contains("avc1", ignoreCase = true)
+                        if ((isAvc && h >= bestH) || chosenUrl.isEmpty()) {
+                            bestH = h
+                            chosenUrl = nextUrl
+                            audioGroup = Regex("AUDIO=\"([^\"]+)\"").find(line)?.groupValues?.get(1).orEmpty()
+                        }
+                    }
+                }
+            }
+            if (chosenUrl.isEmpty()) chosenUrl = hlsManifestUrl
+
+            val mediaLines = lines.map { it.trim() }.filter { it.startsWith("#EXT-X-MEDIA:") && it.contains("TYPE=AUDIO") }
+            val chosenAudioLine =
+                mediaLines.firstOrNull { (audioGroup.isEmpty() || it.contains("GROUP-ID=\"$audioGroup\"")) && (it.contains("DEFAULT=YES") || it.contains("original", ignoreCase = true)) }
+                    ?: mediaLines.firstOrNull { audioGroup.isNotEmpty() && it.contains("GROUP-ID=\"$audioGroup\"") }
+                    ?: mediaLines.firstOrNull()
+            val chosenAudioUrl = chosenAudioLine?.let { Regex("URI=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }.orEmpty()
+
+            val vOk = downloadHlsSegments(chosenUrl, ua, tmpV, maxSegments, 0, 60, "[Live HLS]", { _, _ -> }) > 0
+            if (!vOk) return false
+            var aOk = false
+            if (chosenAudioUrl.isNotEmpty()) {
+                aOk = downloadHlsSegments(chosenAudioUrl, ua, tmpA, maxSegments, 60, 30, "[Live Audio]", { _, _ -> }, stripId3 = true) > 0
+            }
+            val tmpOut = File(outMp4.parentFile, "${outMp4.nameWithoutExtension}_tmp.mp4")
+            val ok = if (aOk) muxVideoAndAudio(tmpV, tmpA, tmpOut) else remuxTsToMp4(tmpV, tmpOut)
+            if (ok && tmpOut.exists() && tmpOut.length() > 1024) {
+                if (outMp4.exists()) outMp4.delete()
+                tmpOut.renameTo(outMp4)
+                return outMp4.exists() && outMp4.length() > 1024
+            }
+            tmpOut.delete()
+            false
+        } catch (e: Exception) {
+            Log.w(TAG, "downloadLiveHlsChunk failed: ${e.message}")
+            false
+        } finally {
+            tmpV.delete()
+            tmpA.delete()
+        }
+    }
+
+    private fun fetchCaptions(json: JSONObject, userAgent: String, preferredLang: String = "auto"): List<CaptionSegment> {
         val result = mutableListOf<CaptionSegment>()
         try {
             val captionsObj = json.optJSONObject("captions") ?: return result
             val renderer = captionsObj.optJSONObject("playerCaptionsTracklistRenderer") ?: return result
             val tracks = renderer.optJSONArray("captionTracks") ?: return result
-            var chosenUrl: String? = null
+            val pref = preferredLang.trim().lowercase()
+            var exactUrl: String? = null
+            var enUrl: String? = null
+            var fallbackUrl: String? = null
             for (i in 0 until tracks.length()) {
                 val t = tracks.optJSONObject(i) ?: continue
-                val lang = t.optString("languageCode", "")
+                val lang = t.optString("languageCode", "").lowercase()
                 val base = t.optString("baseUrl", "")
                 if (base.isNotEmpty()) {
-                    if (lang.startsWith("en")) {
-                        chosenUrl = base
+                    if (pref.isNotEmpty() && pref != "auto" && (lang == pref || lang.startsWith("$pref-"))) {
+                        exactUrl = base
                         break
                     }
-                    if (chosenUrl == null) chosenUrl = base
+                    if (enUrl == null && lang.startsWith("en")) enUrl = base
+                    if (fallbackUrl == null) fallbackUrl = base
                 }
             }
-            if (chosenUrl == null) return result
+            var chosenUrl = exactUrl ?: enUrl ?: fallbackUrl ?: return result
+            if (exactUrl == null && pref.isNotEmpty() && pref != "auto" && !chosenUrl.contains("tlang=")) {
+                chosenUrl = "$chosenUrl&tlang=$pref"
+            }
             val jsonUrl = if (chosenUrl.contains("fmt=")) {
                 chosenUrl.replace(Regex("fmt=[^&]+"), "fmt=json3")
             } else {
@@ -218,8 +290,18 @@ object YouTubeStreamDownloader {
                         val s = segs.optJSONObject(j)?.optString("utf8", "") ?: ""
                         sb.append(s)
                     }
-                    val txt = sb.toString().replace("\n", " ").replace(Regex("\\s+"), " ").trim()
-                    if (txt.isNotEmpty() && !txt.startsWith("[")) {
+                    val txt = sb.toString()
+                        .replace("\n", " ")
+                        .replace(Regex(">>+"), " ")
+                        .replace(Regex("\\[[^\\]]*\\]"), " ")
+                        .replace(Regex("\\([^)]*(?:laughter|screaming|music|applause|cheering|sigh|gasp|snicker|crying|groan|chuckle|beep)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                    if (txt.isNotEmpty() && txt.any { it.isLetterOrDigit() }) {
+                        if (result.isNotEmpty() && result.last().endMs > startMs) {
+                            val prev = result.removeAt(result.lastIndex)
+                            result.add(CaptionSegment(prev.startMs, startMs.coerceAtLeast(prev.startMs + 250L), prev.text))
+                        }
                         result.add(CaptionSegment(startMs, startMs + durMs, txt))
                     }
                 }
@@ -339,7 +421,9 @@ object YouTubeStreamDownloader {
                                     val cr = resp.header("Content-Range")
                                     if (cr != null && cr.contains("/")) {
                                         totalBytes = cr.substringAfter("/").trim().toLongOrNull() ?: totalBytes
-                                    } else if (totalBytes < 0) {
+                                    } else if (resp.code == 200 && totalBytes < 0) {
+                                        // Only trust Content-Length as total size on HTTP 200 (NOT 206 Partial Content,
+                                        // which would stop a Range download after 1 single 2 MB chunk / ~2s of video!).
                                         val cl = resp.body?.contentLength() ?: -1L
                                         if (cl > 0) totalBytes = cl
                                     }
@@ -451,29 +535,67 @@ object YouTubeStreamDownloader {
             val info = MediaCodec.BufferInfo()
 
             vExt.selectTrack(vTrackIdx)
+            // Scan initial frames for earliest PTS (handles Open-GOP / B-frame decode-order reorder)
+            var minVPtsUs = Long.MAX_VALUE
+            for (probe in 0 until 40) {
+                val probeSz = vExt.readSampleData(buf, 0)
+                if (probeSz < 0) break
+                val t = vExt.sampleTime
+                if (t in 0L until minVPtsUs) minVPtsUs = t
+                vExt.advance()
+            }
+            if (minVPtsUs == Long.MAX_VALUE) minVPtsUs = 0L
+            vExt.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+
+            var firstAPtsUs = Long.MAX_VALUE
+            if (outA >= 0) {
+                aExt.selectTrack(aTrackIdx)
+                val probeASz = aExt.readSampleData(buf, 0)
+                if (probeASz >= 0 && aExt.sampleTime >= 0L) {
+                    firstAPtsUs = aExt.sampleTime
+                }
+                aExt.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            }
+            val alignIndependently = firstAPtsUs != Long.MAX_VALUE && kotlin.math.abs(firstAPtsUs - minVPtsUs) > 5_000_000L
+            val vBasePtsUs = if (alignIndependently) minVPtsUs else (if (firstAPtsUs < minVPtsUs) firstAPtsUs else minVPtsUs)
+            val aBasePtsUs = if (alignIndependently) firstAPtsUs else vBasePtsUs
+
             var vSamples = 0
+            val recentVPts = ArrayDeque<Long>(16)
             while (true) {
                 val sz = vExt.readSampleData(buf, 0)
                 if (sz < 0) break
+                val rawPts = vExt.sampleTime
+                // Preserve real B-frame presentation order (never clamp out-of-order B-frame PTS up to P-frame PTS!)
+                var normPts = (rawPts - vBasePtsUs).coerceAtLeast(0L)
+                while (recentVPts.contains(normPts)) {
+                    normPts += 1L
+                }
+                if (recentVPts.size >= 16) recentVPts.removeFirst()
+                recentVPts.addLast(normPts)
                 info.offset = 0
                 info.size = sz
-                info.presentationTimeUs = vExt.sampleTime
+                info.presentationTimeUs = normPts
                 info.flags = if ((vExt.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                 muxer.writeSampleData(outV, buf, info)
                 vExt.advance()
                 vSamples++
             }
-            Log.i(TAG, "muxVideoAndAudio: wrote $vSamples video samples from ${videoFile.name}")
+            Log.i(TAG, "muxVideoAndAudio: wrote $vSamples video samples (B-frame PTS preserved) from ${videoFile.name}")
 
             if (outA >= 0) {
-                aExt.selectTrack(aTrackIdx)
                 var aSamples = 0
+                var lastAPtsUs = -1L
                 while (true) {
                     val sz = aExt.readSampleData(buf, 0)
                     if (sz < 0) break
+                    val rawPts = aExt.sampleTime
+                    var normPts = (rawPts - aBasePtsUs).coerceAtLeast(0L)
+                    if (normPts <= lastAPtsUs) normPts = lastAPtsUs + 1L
+                    lastAPtsUs = normPts
                     info.offset = 0
                     info.size = sz
-                    info.presentationTimeUs = aExt.sampleTime
+                    info.presentationTimeUs = normPts
                     info.flags = if ((aExt.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                     muxer.writeSampleData(outA, buf, info)
                     aExt.advance()
@@ -786,15 +908,27 @@ object YouTubeStreamDownloader {
 
             onProgress(90, "[Muxer] Combining ${chosenH}p HD video & AAC audio...")
             val muxed = if (hasAudio) muxVideoAndAudio(tmpTs, tmpAudTs, destFile) else false
-            if (muxed) {
-                return Triple(true, chosenW, chosenH)
+            if (muxed && destFile.exists() && destFile.length() > 1024) {
+                val outDurMs = try {
+                    val ret = android.media.MediaMetadataRetriever()
+                    try {
+                        ret.setDataSource(destFile.absolutePath)
+                        ret.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally {
+                        try { ret.release() } catch (_: Exception) {}
+                    }
+                } catch (_: Exception) { 0L }
+                if (destFile.length() < 600_000L || outDurMs >= 3000L || outDurMs == 0L) {
+                    return Triple(true, chosenW, chosenH)
+                }
+                Log.w(TAG, "VISIONOS HLS muxed output looks truncated (${outDurMs}ms, ${destFile.length()} B) — trying remux")
             }
             val remuxed = remuxTsToMp4(tmpTs, destFile)
             if (remuxed) {
                 return Triple(true, chosenW, chosenH)
             }
-            tmpTs.copyTo(destFile, overwrite = true)
-            Triple(destFile.exists() && destFile.length() > 1024, chosenW, chosenH)
+            Log.w(TAG, "VISIONOS HLS remux failed; falling back to adaptive MP4 clients")
+            Triple(false, 0, 0)
         } catch (e: Exception) {
             Log.w(TAG, "VISIONOS HLS failed: ${e.message}")
             Triple(false, 0, 0)
@@ -809,6 +943,7 @@ object YouTubeStreamDownloader {
         destFile: File,
         maxHeight: Int = 4320,
         maxSegments: Int = Int.MAX_VALUE,
+        preferredLang: String = "auto",
         onProgress: (Int, String) -> Unit
     ): DownloadResult {
         val videoId = extractVideoId(url)
@@ -828,7 +963,7 @@ object YouTubeStreamDownloader {
         val vd = json.optJSONObject("videoDetails")
         val videoTitle = vd?.optString("title", "YouTube_$videoId")?.takeIf { it.isNotEmpty() } ?: "YouTube_$videoId"
         val streamingData = json.optJSONObject("streamingData")
-        val captions = fetchCaptions(json, userAgent)
+        val captions = fetchCaptions(json, userAgent, preferredLang)
 
         // 0. Primary: VISIONOS HLS (1080p60 / 720p60 avc1+AAC MPEG-TS segments with ZERO 40 MB Range cap)
         if (maxHeight >= 720) {
@@ -1009,5 +1144,66 @@ object YouTubeStreamDownloader {
         }
         val errDetail = if (lastHttpError.isNotEmpty()) " ($lastHttpError)" else ""
         return DownloadResult(ok = false, error = "Downloaded file was empty or interrupted$errDetail.")
+    }
+
+    data class DirectStreamInfo(
+        val ok: Boolean,
+        val title: String = "",
+        val durationSec: Long = 0L,
+        val streamUrl: String? = null,
+        val captions: List<CaptionSegment> = emptyList(),
+        val userAgent: String = "",
+        val width: Int = 0,
+        val height: Int = 0,
+        val error: String = ""
+    )
+
+    /**
+     * Resolves a direct progressive MP4 YouTube stream URL + metadata + captions
+     * WITHOUT downloading the video file (used by Instant Clipping BETA Stream-Clip).
+     */
+    fun resolveDirectStreamInfo(url: String, preferredLang: String = "auto"): DirectStreamInfo {
+        val videoId = extractVideoId(url)
+            ?: return DirectStreamInfo(ok = false, error = "Invalid YouTube URL.")
+        val (json, reasonOrUa) = fetchPlayerJson(videoId)
+        if (json == null) {
+            return DirectStreamInfo(ok = false, error = reasonOrUa.ifEmpty { "Could not resolve YouTube stream." })
+        }
+        val vd = json.optJSONObject("videoDetails")
+        val title = vd?.optString("title", "YouTube Video") ?: "YouTube Video"
+        val durationSec = vd?.optString("lengthSeconds", "0")?.toLongOrNull() ?: 0L
+        val captions = fetchCaptions(json, reasonOrUa, preferredLang)
+        val sd = json.optJSONObject("streamingData")
+        val formats = sd?.optJSONArray("formats")
+        var bestUrl: String? = null
+        var bestH = -1
+        var bestW = 0
+        if (formats != null) {
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                val fUrl = f.optString("url", "")
+                val mime = f.optString("mimeType", "")
+                val h = f.optInt("height", 0)
+                val w = f.optInt("width", 0)
+                if (fUrl.isNotEmpty() && mime.contains("video/mp4") && h >= bestH) {
+                    bestH = h
+                    bestW = w
+                    bestUrl = fUrl
+                }
+            }
+        }
+        if (bestUrl.isNullOrBlank()) {
+            return DirectStreamInfo(ok = false, title = title, durationSec = durationSec, captions = captions, error = "No direct progressive MP4 URL available for range seeking.")
+        }
+        return DirectStreamInfo(
+            ok = true,
+            title = title,
+            durationSec = durationSec,
+            streamUrl = bestUrl,
+            captions = captions,
+            userAgent = reasonOrUa,
+            width = bestW,
+            height = bestH
+        )
     }
 }

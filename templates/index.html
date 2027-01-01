@@ -387,6 +387,14 @@
                   <option>9</option>
                   <option>10</option>
                 </select></label></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
+              <label class="toggle-row" style="margin:0;cursor:pointer;">
+                <input type="checkbox" id="createCaptionsToggle" checked>
+                <span class="switch"></span>
+                <b>Burn-In Captions</b>
+              </label>
+              <span id="createCaptionsStatus" style="font-size:0.74rem;color:#a1a1aa;">Turn off for clean footage with zero captions</span>
+            </div>
             <p class="field-error" id="modelError" role="alert" hidden></p>
 
             <!-- AI Engine & Cloud Model Management Section -->
@@ -996,7 +1004,8 @@
               <label>Composition Layout
                 <select id="betaLayout">
                   <option value="gaming_split" selected>Gaming Split (Gameplay Top + Webcam Bottom)</option>
-                  <option value="normal">Normal 9:16 Vertical (Center Focus)</option>
+                  <option value="blur_fill">Blur-Fill 9:16 (No Over-Zoom / Fit Full Video)</option>
+                  <option value="normal">Normal 9:16 Vertical (Auto Fit if No Cam)</option>
                   <option value="two_person">2-Person Conversation Split</option>
                 </select>
               </label>
@@ -2291,8 +2300,9 @@
             <div class="instant-control-group">
               <label class="instant-control-label">Framing Layout</label>
               <div class="instant-btn-group" id="instantLayoutGroup">
-                <button type="button" class="instant-choice-btn active" data-val="center_crop">9:16 Center Crop</button>
+                <button type="button" class="instant-choice-btn active" data-val="auto">Auto Fit (No Over-Zoom)</button>
                 <button type="button" class="instant-choice-btn" data-val="blur_fill">Blur-Fill 9:16</button>
+                <button type="button" class="instant-choice-btn" data-val="center_crop">9:16 Center Crop</button>
                 <button type="button" class="instant-choice-btn" data-val="split">⚡ Split Screen (Top / Bot)</button>
                 <button type="button" class="instant-choice-btn" data-val="gaming_split">Gaming / Facecam Split</button>
               </div>
@@ -4749,7 +4759,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='projects_hub.css', v='1.0.0') }}">
   <script src="{{ url_for('static', filename='projects_hub.js', v='1.0.2') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='ai_video_creation.css', v='2.0.0') }}">
-  <script src="{{ url_for('static', filename='ai_video_creation.js', v='2.0.0') }}"></script>
+  <script src="{{ url_for('static', filename='ai_video_creation.js', v='2.0.1') }}"></script>
   <script src="{{ url_for('static', filename='vip.js', v='7.0.3') }}"></script>
   <script>
     if (window.location.search.includes('open_support=1') || window.location.hash.includes('support')) {
@@ -4757,8 +4767,8 @@
     }
   </script>
 </body>
-<script src="{{ url_for('static', filename='v7_features.js', v='7.0.4') }}"></script>
+<script src="{{ url_for('static', filename='v7_features.js', v='7.0.5') }}"></script>
 <script src="{{ url_for('static', filename='ai_engine_bar.js', v='7.0.3') }}"></script>
-<script src="{{ url_for('static', filename='global_chat.js', v='7.3.4') }}"></script>
+<script src="{{ url_for('static', filename='global_chat.js', v='7.3.5') }}"></script>
 
 </html>

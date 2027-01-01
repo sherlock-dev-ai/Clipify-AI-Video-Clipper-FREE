@@ -5039,9 +5039,9 @@ def _instant_worker(
                 ass_filter_frag = f"ass='{ass_esc}':fontsdir='{fonts_dir}'"
 
             is_complex = False
-            if layout == "blur_fill":
+            if layout in ("blur_fill", "auto"):
                 is_complex = True
-                log("Applying Cinematic Blur Background 9:16 layout...")
+                log("Applying Blur-Fill 9:16 layout (prevents over-zoom when no streamer cam)...")
                 base_chain = (
                     "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
                     "crop=1080:1920,boxblur=20:5[bg];"
@@ -5138,6 +5138,29 @@ def _instant_worker(
                 last_render_err = err
                 log(f"ERROR: Clip {c_idx + 1} render failed: {err}")
                 continue
+
+            # Guard against truncated ~2-second outputs from partial stream fetches / seek errors
+            out_dur_check = _media_duration_seconds(str(out_path))
+            min_expected = min(4.0, c_dur * 0.45) if c_dur >= 5.0 else 0.8
+            if out_dur_check > 0 and out_dur_check < min_expected:
+                log(f"WARNING: Clip {c_idx + 1} output truncated ({out_dur_check:.1f}s vs expected {c_dur:.1f}s); retrying from main source...")
+                retry_cmd = [
+                    ffmpeg, "-y",
+                    "-ss", f"{start_sec:.2f}",
+                    "-i", str(input_path),
+                    "-t", f"{c_dur:.2f}",
+                    "-filter_complex" if is_complex else "-vf", filter_str,
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k",
+                    "-movflags", "+faststart",
+                    str(out_path)
+                ]
+                proc = _run_hidden(retry_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                out_dur_retry = _media_duration_seconds(str(out_path))
+                if proc.returncode != 0 or not out_path.exists() or (out_dur_retry > 0 and out_dur_retry < min_expected):
+                    last_render_err = f"Clip truncated ({out_dur_retry:.1f}s vs {c_dur:.1f}s)."
+                    log(f"ERROR: Clip {c_idx + 1} still truncated after retry ({out_dur_retry:.1f}s).")
+                    continue
 
             outputs.append(out_name)
             size_kb = out_path.stat().st_size // 1024
@@ -6384,8 +6407,27 @@ def generate_publish_metadata():
     if not title_out:
         title_out = "Top Moment Highlight"
 
-    words = [re.sub(r"[^A-Za-z0-9]", "", w) for w in title_out.split() if len(re.sub(r"[^A-Za-z0-9]", "", w)) >= 4]
-    topic_tags = [f"#{w[:20]}" for w in words[:3]]
+    stop_words = {
+        "the", "and", "that", "have", "for", "not", "with", "you", "this", "but", "his", "from",
+        "they", "say", "her", "she", "will", "one", "all", "would", "there", "their", "what",
+        "about", "which", "when", "make", "can", "like", "time", "just", "know", "take", "into",
+        "your", "some", "could", "them", "see", "other", "than", "then", "now", "only", "come",
+        "its", "over", "also", "back", "after", "use", "two", "how", "our", "first", "well",
+        "way", "even", "new", "want", "because", "any", "these", "most", "very", "yeah", "okay",
+        "right", "gonna", "wanna", "really", "actually", "literally", "thing", "things", "stuff",
+        "guys", "video", "clip", "watch", "wait", "moment", "going", "doing", "said", "been", "were",
+    }
+
+    words = [re.sub(r"[^A-Za-z0-9]", "", w) for w in f"{title_out} {transcript_snippet}".split()]
+    kw_counts: dict[str, int] = {}
+    for w in words:
+        wl = w.lower()
+        if len(wl) < 4 or wl in stop_words or wl.isdigit():
+            continue
+        kw_counts[wl] = kw_counts.get(wl, 0) + 1
+    top_keywords = [k for k, _ in sorted(kw_counts.items(), key=lambda kv: kv[1], reverse=True)[:4]]
+
+    topic_tags = [f"#{k.capitalize()[:20]}" for k in top_keywords[:3]]
     default_tags = ["#Shorts", "#ClipifyAI"] if platform != "instagram" else ["#Reels", "#ClipifyAI"]
     merged_tags = []
     for t in existing_tags + default_tags + topic_tags + ["#Trending", "#Highlights"]:
@@ -6394,7 +6436,45 @@ def generate_publish_metadata():
             merged_tags.append(norm)
     merged_tags = merged_tags[:7]
 
-    desc_body = transcript_snippet[:240].strip() if transcript_snippet else f"{title_out} — clipped and formatted for {platform.title()}."
+    # Never dump raw transcript verbatim as the description!
+    desc_body = ""
+    raw_saved_desc = str(meta.get("description") or "").strip() if (metadata_path and metadata_path.exists() and 'meta' in locals() and isinstance(meta, dict)) else ""
+    looks_like_quoted_transcript = bool(
+        raw_saved_desc.startswith('"')
+        or (transcript_snippet and len(transcript_snippet) >= 40 and transcript_snippet[:40].lower() in raw_saved_desc.lower())
+    )
+    if raw_saved_desc and not looks_like_quoted_transcript and not raw_saved_desc.lower().startswith("auto-clipped viral highlight"):
+        desc_body = re.sub(r"(?:\s+#[A-Za-z0-9_]+)+\s*$", "", raw_saved_desc).strip()
+
+    if not desc_body:
+        try:
+            ollama_url = _ollama_base_url()
+            m_name = (_get_fastest_ollama_model()[0] if '_get_fastest_ollama_model' in globals() else "") or "qwen3:4b"
+            prompt_txt = (
+                f"Write a catchy 1-2 sentence {platform.title()} description hook for a short clip titled '{title_out}'. "
+                f"Context summary ONLY (DO NOT quote or copy the transcript verbatim): {transcript_snippet[:400]}. "
+                f"Return JSON ONLY: {{\"description\":\"...\"}}"
+            )
+            o_req = urllib.request.Request(
+                f"{ollama_url}/api/generate",
+                data=json.dumps({"model": m_name, "prompt": prompt_txt, "stream": False, "think": False, "format": "json"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(o_req, timeout=8) as o_resp:
+                ai_raw = json.loads(o_resp.read().decode("utf-8", errors="replace")).get("response", "")
+                m_j = re.search(r"\{[\s\S]*\}", ai_raw)
+                if m_j:
+                    cand_d = str(json.loads(m_j.group(0)).get("description") or "").strip()
+                    if cand_d and (len(transcript_snippet) < 40 or transcript_snippet[:40].lower() not in cand_d.lower()):
+                        desc_body = cand_d[:260]
+        except Exception:
+            pass
+
+    if not desc_body:
+        topic_phrase = ", ".join(k.capitalize() for k in top_keywords[:3]) if top_keywords else title_out
+        cta = "Follow for more highlights!" if platform != "youtube" else "Subscribe for more daily Shorts!"
+        desc_body = f"Don't miss this {title_out} moment featuring {topic_phrase} — wait for the payoff! {cta}"
+
     description_out = f"{desc_body}\n\n{' '.join(merged_tags)}"
     return jsonify({
         "ok": True,
@@ -10668,7 +10748,7 @@ def api_admin_assign_role():
         admin_email=admin_em,
         target_email=str(payload.get("email") or ""),
         admin_user_id=admin_uid,
-    )
+        action=str(payload.get("action") or "set"),
     return jsonify(res), code
 
 

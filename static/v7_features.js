@@ -501,27 +501,37 @@
             <label for="v7AdminUsername">Username or Gmail</label>
             <input type="text" id="v7AdminUsername" placeholder="Enter Gmail (name@gmail.com) or username">
           </div>
-          <div class="v7-field">
+          <div style="margin-bottom:10px;">
+            <div style="font-size:0.72rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Grant / Revoke Badges</div>
+            <div id="v7AdminBadgeButtons" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <button type="button" data-quick-add="admin" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;font-size:0.74rem;font-weight:700;cursor:pointer;">+ Admin</button>
+              <button type="button" data-quick-add="vip" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#fde68a;font-size:0.74rem;font-weight:700;cursor:pointer;">+ VIP</button>
+              <button type="button" data-quick-add="bug_hunter" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#86efac;font-size:0.74rem;font-weight:700;cursor:pointer;">+ Bug Hunter</button>
+              <button type="button" data-quick-add="early_access" style="height:34px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#a5b4fc;font-size:0.74rem;font-weight:700;cursor:pointer;">+ Early Access</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:6px;">
+              <button type="button" id="v7AdminLookupBtn" style="flex:1;height:36px;padding:0 12px;border-radius:8px;border:1px solid #3f3f46;background:#09090b;color:#fafafa;font-weight:700;font-size:0.76rem;cursor:pointer;">Lookup Badges</button>
+              <button type="button" id="v7AdminRevokeAllBtn" style="flex:1;height:36px;padding:0 12px;border-radius:8px;border:1px solid #7f1d1d;background:#1f0a0a;color:#fca5a5;font-weight:700;font-size:0.76rem;cursor:pointer;">Revoke All Badges</button>
+            </div>
+          </div>
+          <div id="v7AdminLookupCard" style="display:none;margin-bottom:8px;padding:8px 10px;border:1px solid #27272a;border-radius:9px;background:#09090b;"></div>
+          <div class="v7-field" style="display:none;">
             <label for="v7AdminRole">Role</label>
             <select id="v7AdminRole">
-              <option value="admin">Admin (Full Panel + All Perks + Badge)</option>
-              <option value="vip">VIP (Unlimited + Themes + Bubbles + Badge)</option>
-              <option value="bug_hunter">Bug Hunter (10x / hr + Badge)</option>
-              <option value="early_access">Early Access (10x / hr + Early Badge)</option>
-              <option value="normal">Normal (1/hr AI Video &amp; Stories)</option>
+              <option value="admin">Admin</option>
+              <option value="vip">VIP</option>
+              <option value="bug_hunter">Bug Hunter</option>
+              <option value="early_access">Early Access</option>
+              <option value="normal">Normal</option>
             </select>
           </div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" id="v7AdminLookupBtn" style="height:40px;padding:0 14px;border-radius:9px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;font-weight:700;cursor:pointer;">Lookup</button>
-            <button type="button" id="v7AdminAssignBtn" style="flex:1;height:40px;border-radius:9px;border:none;background:#fafafa;color:#09090b;font-weight:800;cursor:pointer;">Assign Role</button>
-          </div>
-          <div id="v7AdminMsg" style="font-size:0.8rem;min-height:18px;margin-top:6px;color:#a1a1aa;"></div>
+          <div id="v7AdminMsg" style="font-size:0.78rem;min-height:18px;margin-top:4px;color:#a1a1aa;"></div>
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid #27272a;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span style="font-size:0.74rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;">Assigned Roles</span>
+              <span style="font-size:0.74rem;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.06em;">Assigned Users &amp; Badges</span>
               <button type="button" id="v7AdminRefreshRolesBtn" style="background:none;border:none;color:#a5b4fc;font-size:0.72rem;cursor:pointer;">Refresh</button>
             </div>
-            <div id="v7AdminRolesList" style="max-height:160px;overflow-y:auto;font-size:0.78rem;color:#d4d4d8;">None.</div>
+            <div id="v7AdminRolesList" style="max-height:190px;overflow-y:auto;font-size:0.78rem;color:#d4d4d8;">Loading…</div>
           </div>
         </div>
       </div>
@@ -537,6 +547,63 @@
       normal: 'Normal',
     }[String(r || 'normal').toLowerCase()] || r);
 
+    const mutateBadge = async (target, role, action) => {
+      const clean = String(target || '').trim();
+      if (!clean) {
+        msg.style.color = '#f87171';
+        msg.textContent = 'Enter a username or Gmail address first.';
+        return;
+      }
+      const isEmail = clean.includes('@');
+      const r = await fetch('/api/admin/assign-role', {
+        method: 'POST',
+        headers: adminHeaders(),
+        body: JSON.stringify({ username: clean, email: isEmail ? clean.toLowerCase() : '', role, action }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Badge update failed.'; return; }
+      try {
+        const key = String(d.username || clean).trim().toLowerCase();
+        if (!d.role || d.role === 'normal') localStorage.removeItem('clipify_user_role_' + key);
+        else localStorage.setItem('clipify_user_role_' + key, d.role);
+        if (Array.isArray(d.badges)) {
+          if (!d.badges.length) localStorage.removeItem('clipify_user_badges_' + key);
+          else localStorage.setItem('clipify_user_badges_' + key, JSON.stringify(d.badges));
+        }
+      } catch (_) {}
+      msg.style.color = '#4ade80';
+      const actionTxt = action === 'revoke_all' ? 'Revoked all badges' : (action === 'revoke' ? `Revoked ${roleDisplay(role)}` : `Added ${roleDisplay(role)}`);
+      msg.textContent = `✓ ${actionTxt} for ${d.username || clean} (${d.cloud_synced ? 'cloud synced' : 'saved locally'})`;
+      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
+      loadPrivilegedList();
+      if (el._renderLookup) el._renderLookup(clean);
+    };
+
+    const renderUserBadgesHtml = (u) => {
+      const badges = Array.isArray(u.badges) && u.badges.length ? u.badges : (u.role && u.role !== 'normal' ? [u.role] : []);
+      if (!badges.length) return '<span style="color:#71717a;font-size:0.7rem;">Normal (no badges)</span>';
+      return badges.map((b) => {
+        const canRevoke = !u.protected;
+        return `<span style="display:inline-flex;align-items:center;gap:4px;background:#18181b;border:1px solid #3f3f46;color:#fafafa;border-radius:999px;padding:2px 8px;font-size:0.68rem;font-weight:700;margin:2px 4px 2px 0;">
+          ${esc(roleDisplay(b))}
+          ${canRevoke ? `<button type="button" data-revoke-badge="${esc(b)}" data-revoke-user="${esc(u.username)}" title="Revoke ${esc(roleDisplay(b))}" style="background:none;border:none;color:#fca5a5;font-size:0.75rem;line-height:1;padding:0;cursor:pointer;">×</button>` : ''}
+        </span>`;
+      }).join('');
+    };
+
+    const bindRevokeHandlers = (rootNode) => {
+      rootNode.querySelectorAll('[data-revoke-badge]').forEach((b) => {
+        b.addEventListener('click', () => {
+          mutateBadge(b.getAttribute('data-revoke-user'), b.getAttribute('data-revoke-badge'), 'revoke');
+        });
+      });
+      rootNode.querySelectorAll('[data-revoke-all-user]').forEach((b) => {
+        b.addEventListener('click', () => {
+          mutateBadge(b.getAttribute('data-revoke-all-user'), 'normal', 'revoke_all');
+        });
+      });
+    };
+
     const loadPrivilegedList = async () => {
       const box = el.querySelector('#v7AdminRolesList');
       if (!box) return;
@@ -549,25 +616,17 @@
       box.innerHTML = d.users.map((u) => {
         const label = u.email && u.email !== u.username ? `${u.username} (${u.email})` : u.username;
         return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #18181b;">
-          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;"><b>${esc(label)}</b> · ${esc(roleDisplay(u.role))}</span>
-          <button type="button" data-revoke-user="${esc(u.username)}" style="background:#18181b;color:#fca5a5;border:1px solid #3f3f46;border-radius:6px;padding:2px 8px;font-size:0.7rem;cursor:pointer;flex-shrink:0;">Revoke</button>
+        <div style="display:flex;flex-direction:column;gap:4px;padding:7px 0;border-bottom:1px solid #18181b;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <b style="min-width:0;overflow:hidden;text-overflow:ellipsis;color:#fafafa;">${esc(label)}</b>
+            ${u.protected
+              ? '<span style="font-size:0.65rem;color:#71717a;font-weight:700;">OWNER</span>'
+              : `<button type="button" data-revoke-all-user="${esc(u.username)}" style="background:#18181b;color:#fca5a5;border:1px solid #3f3f46;border-radius:6px;padding:2px 8px;font-size:0.68rem;cursor:pointer;flex-shrink:0;">Revoke All</button>`}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;">${renderUserBadgesHtml(u)}</div>
         </div>`;
       }).join('');
-      box.querySelectorAll('[data-revoke-user]').forEach((b) => {
-        b.addEventListener('click', async () => {
-          const tu = b.getAttribute('data-revoke-user');
-          const rr = await fetch('/api/admin/assign-role', {
-            method: 'POST',
-            headers: adminHeaders(),
-            body: JSON.stringify({ username: tu, role: 'normal' }),
-          });
-          if (rr.ok) {
-            try { localStorage.removeItem('clipify_user_role_' + String(tu).toLowerCase()); } catch (_) {}
-            loadPrivilegedList();
-          }
-        });
-      });
+      bindRevokeHandlers(box);
     };
     el._loadRoles = loadPrivilegedList;
 
@@ -600,37 +659,31 @@
     el.querySelector('#v7AdminRefreshRolesBtn')?.addEventListener('click', loadPrivilegedList);
 
     const msg = el.querySelector('#v7AdminMsg');
-    el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', async () => {
-      const target = (el.querySelector('#v7AdminUsername')?.value || '').trim();
-      if (!target) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username or Gmail first.'; return; }
-      const r = await fetch(`/api/admin/user-role?username=${encodeURIComponent(target)}`, { headers: adminHeaders() });
-      const d = await r.json();
+    const lookupCard = el.querySelector('#v7AdminLookupCard');
+    const renderLookup = async (target) => {
+      const clean = String(target || el.querySelector('#v7AdminUsername')?.value || '').trim();
+      if (!clean) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username or Gmail first.'; return; }
+      const r = await fetch(`/api/admin/user-role?username=${encodeURIComponent(clean)}`, { headers: adminHeaders() });
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Lookup failed.'; return; }
-      el.querySelector('#v7AdminRole').value = ['admin', 'vip', 'bug_hunter', 'early_access', 'normal'].includes(d.role) ? d.role : 'normal';
+      if (lookupCard) {
+        lookupCard.style.display = 'block';
+        lookupCard.innerHTML = `<div style="font-size:0.74rem;color:#a1a1aa;margin-bottom:4px;">Active badges for <b style="color:#fafafa;">${esc(d.username || clean)}</b>:</div><div style="display:flex;flex-wrap:wrap;align-items:center;">${renderUserBadgesHtml(d)}</div>`;
+        bindRevokeHandlers(lookupCard);
+      }
       msg.style.color = '#a5b4fc';
-      msg.textContent = `${d.username}: role=${roleDisplay(d.role)}, coins=${Number(d.coins || 0).toFixed(2)}`;
+      msg.textContent = `${d.username || clean}: ${Array.isArray(d.badges) && d.badges.length ? d.badges.map(roleDisplay).join(', ') : roleDisplay(d.role)}`;
+    };
+    el._renderLookup = renderLookup;
+
+    el.querySelector('#v7AdminLookupBtn')?.addEventListener('click', () => renderLookup());
+    el.querySelector('#v7AdminRevokeAllBtn')?.addEventListener('click', () => {
+      mutateBadge(el.querySelector('#v7AdminUsername')?.value || '', 'normal', 'revoke_all');
     });
-    el.querySelector('#v7AdminAssignBtn')?.addEventListener('click', async () => {
-      const target = (el.querySelector('#v7AdminUsername')?.value || '').trim();
-      const role = el.querySelector('#v7AdminRole')?.value || 'normal';
-      if (!target) { msg.style.color = '#f87171'; msg.textContent = 'Enter a username or Gmail address.'; return; }
-      const isEmail = target.includes('@');
-      const r = await fetch('/api/admin/assign-role', {
-        method: 'POST',
-        headers: adminHeaders(),
-        body: JSON.stringify({ username: target, email: isEmail ? target.toLowerCase() : '', role }),
+    el.querySelectorAll('[data-quick-add]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mutateBadge(el.querySelector('#v7AdminUsername')?.value || '', btn.getAttribute('data-quick-add'), 'add');
       });
-      const d = await r.json();
-      if (!r.ok) { msg.style.color = '#f87171'; msg.textContent = d.error || 'Role assignment failed.'; return; }
-      try {
-        const key = String(d.username || target).trim().toLowerCase();
-        if (role === 'normal') localStorage.removeItem('clipify_user_role_' + key);
-        else localStorage.setItem('clipify_user_role_' + key, role);
-      } catch (_) {}
-      msg.style.color = '#4ade80';
-      msg.textContent = `✓ Assigned ${d.username} → ${roleDisplay(d.role)} (${d.cloud_synced ? 'cloud synced' : 'saved locally'})`;
-      try { if (window.ClipifyGlobalChat && window.ClipifyGlobalChat.refresh) window.ClipifyGlobalChat.refresh(); } catch (_) {}
-      loadPrivilegedList();
     });
     return el;
   }

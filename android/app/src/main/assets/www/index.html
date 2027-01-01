@@ -575,6 +575,14 @@
                   <option>9</option>
                   <option>10</option>
                 </select></label></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
+              <label class="toggle-row" style="margin:0;cursor:pointer;">
+                <input type="checkbox" id="createCaptionsToggle" checked>
+                <span class="switch"></span>
+                <b>Burn-In Captions</b>
+              </label>
+              <span id="createCaptionsStatus" style="font-size:0.74rem;color:#a1a1aa;">Turn off for clean footage with zero captions</span>
+            </div>
             <p class="field-error" id="modelError" role="alert" hidden></p>
 
             <!-- AI Engine & Cloud Model Management Section -->
@@ -1188,7 +1196,8 @@
               <label>Composition Layout
                 <select id="betaLayout">
                   <option value="gaming_split" selected>Gaming Split (Gameplay Top + Webcam Bottom)</option>
-                  <option value="normal">Normal 9:16 Vertical (Center Focus)</option>
+                  <option value="blur_fill">Blur-Fill 9:16 (No Over-Zoom / Fit Full Video)</option>
+                  <option value="normal">Normal 9:16 Vertical (Auto Fit if No Cam)</option>
                   <option value="two_person">2-Person Conversation Split</option>
                 </select>
               </label>
@@ -2505,8 +2514,9 @@
             <div class="instant-control-group">
               <label class="instant-control-label">Framing Layout</label>
               <div class="instant-btn-group" id="instantLayoutGroup">
-                <button type="button" class="instant-choice-btn active" data-val="center_crop">9:16 Center Crop</button>
+                <button type="button" class="instant-choice-btn active" data-val="auto">Auto Fit (No Over-Zoom)</button>
                 <button type="button" class="instant-choice-btn" data-val="blur_fill">Blur-Fill 9:16</button>
+                <button type="button" class="instant-choice-btn" data-val="center_crop">9:16 Center Crop</button>
                 <button type="button" class="instant-choice-btn" data-val="split">⚡ Split Screen (Top / Bot)</button>
                 <button type="button" class="instant-choice-btn" data-val="gaming_split">Gaming / Facecam Split</button>
               </div>
@@ -3069,6 +3079,42 @@
               <select id="vipPointerSelect" style="width:100%;height:38px;background:#09090b;color:#fafafa;border:1px solid #27272a;border-radius:8px;padding:0 10px;font-size:0.84rem;"></select>
             </div>
           </div>
+        </div>
+
+        <div class="panel" id="vipChatBubblePanel" style="background:#0d0d10;border:1px solid #27272a;border-radius:14px;padding:22px;margin-bottom:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <span style="font-size:0.7rem;font-weight:800;letter-spacing:0.12em;color:#a1a1aa;text-transform:uppercase;">GLOBAL CHAT CUSTOMIZATION</span>
+              <h3 style="margin:4px 0 2px;font-size:1.15rem;color:#fafafa;">Chat Bubble Background</h3>
+              <p style="margin:0;font-size:0.8rem;color:#a1a1aa;">Give your Global Chat messages a custom gradient, solid color, or uploaded background image.</p>
+            </div>
+            <span id="vipBubbleLockBadge" style="font-size:0.7rem;font-weight:800;padding:3px 9px;border-radius:999px;background:#121215;border:1px solid #27272a;color:#71717a;">VIP ONLY</span>
+          </div>
+          <div style="background:#09090b;border:1px solid #27272a;border-radius:12px;padding:14px;margin-bottom:12px;display:flex;justify-content:flex-end;">
+            <div id="vipBubblePreview" style="padding:10px 14px;border-radius:14px 14px 4px 14px;background:#1e1e23;border:1px solid rgba(255,255,255,0.13);color:#fafafa;max-width:290px;font-size:0.82rem;line-height:1.4;">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;font-size:0.72rem;font-weight:700;">
+                <span>You</span>
+                <span style="font-size:0.56rem;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,0.22);border:1px solid rgba(251,191,36,0.45);color:#fef3c7;">VIP</span>
+              </div>
+              <div>Hey everyone! Loving this custom Global Chat bubble!</div>
+            </div>
+          </div>
+          <div id="vipBubblePresets" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.78rem;color:#d4d4d8;">
+              <span>Start</span>
+              <input type="color" id="vipBubbleColor1" value="#1e1b4b" style="width:42px;min-width:42px;height:32px;min-height:32px;padding:2px!important;border:1px solid #3f3f46;border-radius:7px;background:#09090b;cursor:pointer;box-sizing:border-box;">
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.78rem;color:#d4d4d8;">
+              <span>End</span>
+              <input type="color" id="vipBubbleColor2" value="#0f172a" style="width:42px;min-width:42px;height:32px;min-height:32px;padding:2px!important;border:1px solid #3f3f46;border-radius:7px;background:#09090b;cursor:pointer;box-sizing:border-box;">
+            </label>
+            <button type="button" id="vipBubbleApplyGradBtn" style="height:34px;padding:0 12px;background:#18181b;color:#fafafa;border:1px solid #3f3f46;border-radius:8px;font-size:0.76rem;font-weight:700;cursor:pointer;">Apply Gradient</button>
+            <input type="file" id="vipBubbleBgFile" accept="image/png,image/jpeg,image/webp" hidden>
+            <button type="button" id="vipBubbleUploadBtn" style="height:34px;padding:0 12px;background:#18181b;color:#fafafa;border:1px solid #3f3f46;border-radius:8px;font-size:0.76rem;font-weight:700;cursor:pointer;">Upload Image</button>
+            <button type="button" id="vipBubbleResetBtn" style="height:34px;padding:0 12px;background:transparent;color:#a1a1aa;border:1px solid #27272a;border-radius:8px;font-size:0.76rem;font-weight:700;cursor:pointer;">Reset</button>
+          </div>
+          <div id="vipBubbleStatus" style="font-size:0.75rem;color:#a1a1aa;margin-top:8px;min-height:16px;"></div>
         </div>
 
         <div class="panel" style="background:linear-gradient(90deg,#121215 0%,#09090b 100%);border:1px solid #3f3f46;border-radius:14px;padding:20px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
@@ -3939,87 +3985,281 @@
       </div>
     </section>
 
-    <div id="publishModal" class="modal-overlay"
-      style="display:none;position:fixed;inset:0;background:rgba(5,8,13,0.85);backdrop-filter:blur(10px);z-index:9999;align-items:center;justify-content:center;padding:20px;">
-      <div class="modal-card panel"
-        style="background:var(--panel-strong,#12171e);border:1px solid var(--line-strong,rgba(190,176,159,0.32));border-radius:20px;max-width:640px;width:100%;box-shadow:0 30px 90px rgba(0,0,0,0.6);padding:28px;position:relative;">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;">
-          <div>
-            <span class="eyebrow"
-              style="color:var(--warm,#d6b388);font-size:0.75rem;letter-spacing:0.08em;font-weight:700;">DISTRIBUTION &
-              SOCIAL MCP</span>
-            <h2 style="margin:4px 0 0;font-size:1.5rem;color:var(--text,#f3eadf);">Share & Publish Short</h2>
+    <style id="clipifyPublishModalCss">
+      #publishModal.modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.88) !important;
+        z-index: 2147483642 !important;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        overflow-y: auto;
+      }
+      #publishModal .clipify-pub-card {
+        background: #0b0b0e !important;
+        border: 1px solid #26262a !important;
+        border-radius: 16px !important;
+        max-width: 560px;
+        width: 100%;
+        max-height: 92vh;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 20px !important;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.92) !important;
+        position: relative;
+        box-sizing: border-box;
+        color: #fafafa;
+      }
+      #publishModal .clipify-pub-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      #publishModal .clipify-pub-kicker {
+        font-size: 0.68rem;
+        letter-spacing: 0.1em;
+        font-weight: 800;
+        color: #a1a1aa;
+        text-transform: uppercase;
+      }
+      #publishModal .clipify-pub-title {
+        margin: 3px 0 0;
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: #fafafa;
+        line-height: 1.2;
+      }
+      #publishModal .clipify-pub-close {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        border-radius: 9px;
+        background: #141418;
+        border: 1px solid #27272a;
+        color: #e4e4e7;
+        font-size: 1rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #publishModal .clipify-pub-close:hover {
+        border-color: #fafafa;
+        color: #ffffff;
+      }
+      #publishModal .publish-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 14px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #1f1f23;
+      }
+      #publishModal .pub-tab {
+        background: #141418 !important;
+        border: 1px solid #26262a !important;
+        color: #a1a1aa !important;
+        padding: 7px 12px !important;
+        border-radius: 8px !important;
+        font-size: 0.8rem !important;
+        font-weight: 700 !important;
+        cursor: pointer;
+        white-space: nowrap;
+        flex: 0 1 auto;
+        box-shadow: none !important;
+      }
+      #publishModal .pub-tab.active {
+        background: #fafafa !important;
+        border-color: #fafafa !important;
+        color: #09090b !important;
+      }
+      #publishModal .clipify-pub-form {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      #publishModal .clipify-pub-meta-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      #publishModal .clipify-pub-auto-btn {
+        background: #18181b;
+        border: 1px solid #303036;
+        color: #fafafa;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      #publishModal .clipify-pub-auto-btn:hover:not(:disabled) {
+        border-color: #fafafa;
+      }
+      #publishModal .clipify-pub-label {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #a1a1aa;
+      }
+      #publishModal .clipify-pub-input,
+      #publishModal .clipify-pub-textarea,
+      #publishModal .clipify-pub-select {
+        width: 100%;
+        box-sizing: border-box;
+        background: #121216 !important;
+        border: 1px solid #27272a !important;
+        color: #fafafa !important;
+        padding: 10px 12px !important;
+        border-radius: 10px !important;
+        font-size: 0.9rem !important;
+        font-weight: 500;
+        outline: none;
+        box-shadow: none !important;
+      }
+      #publishModal .clipify-pub-input:focus,
+      #publishModal .clipify-pub-textarea:focus,
+      #publishModal .clipify-pub-select:focus {
+        border-color: #fafafa !important;
+      }
+      #publishModal .clipify-pub-textarea {
+        resize: vertical;
+        min-height: 76px;
+        line-height: 1.45;
+      }
+      #publishModal .clipify-pub-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      #publishModal .clipify-pub-acct {
+        box-sizing: border-box;
+        min-height: 40px;
+        padding: 7px 10px;
+        background: #121216;
+        border: 1px solid #27272a;
+        border-radius: 10px;
+        font-size: 0.8rem;
+        color: #a1a1aa;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        text-transform: none;
+        letter-spacing: normal;
+        font-weight: 500;
+      }
+      #publishModal .clipify-pub-actions {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        padding-top: 12px;
+        border-top: 1px solid #1f1f23;
+        flex-wrap: wrap;
+      }
+      #publishModal .clipify-pub-cancel {
+        height: 40px;
+        padding: 0 16px;
+        border-radius: 10px;
+        background: #18181b !important;
+        border: 1px solid #2e2e34 !important;
+        color: #e4e4e7 !important;
+        font-size: 0.86rem;
+        font-weight: 700;
+        cursor: pointer;
+        box-shadow: none !important;
+      }
+      #publishModal .clipify-pub-submit {
+        height: 40px;
+        padding: 0 20px;
+        border-radius: 10px;
+        background: #fafafa !important;
+        border: 1px solid #fafafa !important;
+        color: #09090b !important;
+        font-size: 0.86rem;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: none !important;
+      }
+      @media (max-width: 520px) {
+        #publishModal.modal-overlay { padding: 12px; }
+        #publishModal .clipify-pub-card { padding: 16px !important; }
+        #publishModal .clipify-pub-grid { grid-template-columns: 1fr; }
+        #publishModal .clipify-pub-actions { justify-content: stretch; }
+        #publishModal .clipify-pub-cancel,
+        #publishModal .clipify-pub-submit { flex: 1 1 auto; }
+      }
+    </style>
+
+    <div id="publishModal" class="modal-overlay" hidden>
+      <div class="clipify-pub-card" role="dialog" aria-modal="true" aria-label="Share and Publish Short">
+        <div class="clipify-pub-head">
+          <div style="min-width:0;">
+            <span class="clipify-pub-kicker">DISTRIBUTION &amp; SOCIAL MCP</span>
+            <h2 class="clipify-pub-title">Share &amp; Publish Short</h2>
           </div>
-          <button id="closePublishModal" type="button"
-            style="background:none;border:none;color:var(--muted,#c9b9a4);font-size:1.4rem;cursor:pointer;padding:4px 8px;">✕</button>
+          <button id="closePublishModal" type="button" class="clipify-pub-close" aria-label="Close">✕</button>
         </div>
-        <div class="publish-tabs"
-          style="display:flex;gap:8px;margin-bottom:18px;border-bottom:1px solid var(--line,rgba(190,176,159,0.2));padding-bottom:12px;">
-          <button class="pub-tab active" data-platform="youtube" type="button"
-            style="background:rgba(215,187,148,0.22);border:1px solid rgba(215,187,148,0.4);color:var(--text,#f3eadf);padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;">YouTube
-            Shorts</button>
-          <button class="pub-tab" data-platform="tiktok" type="button"
-            style="background:transparent;border:1px solid transparent;color:var(--muted,#c9b9a4);padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;">TikTok</button>
-          <button class="pub-tab" data-platform="instagram" type="button"
-            style="background:transparent;border:1px solid transparent;color:var(--muted,#c9b9a4);padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;">Instagram
-            Reels</button>
-          <button class="pub-tab" data-platform="package" type="button"
-            style="background:transparent;border:1px solid transparent;color:var(--muted,#c9b9a4);padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;">Social
-            Package</button>
+        <div class="publish-tabs">
+          <button class="pub-tab active" data-platform="youtube" type="button">YouTube Shorts</button>
+          <button class="pub-tab" data-platform="tiktok" type="button">TikTok</button>
+          <button class="pub-tab" data-platform="instagram" type="button">Instagram Reels</button>
+          <button class="pub-tab" data-platform="package" type="button">Social Package</button>
         </div>
-        <form id="publishForm" style="display:flex;flex-direction:column;gap:14px;">
+        <form id="publishForm" class="clipify-pub-form">
           <input type="hidden" id="publishJobId">
           <input type="hidden" id="publishFilename">
           <input type="hidden" id="publishPlatform" value="youtube">
 
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span style="font-size:0.82rem;color:var(--muted,#c9b9a4);">Clip Metadata</span>
-            <button type="button" id="btnAutoGenerateMeta"
-              style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.16);color:#fafafa;padding:5px 11px;border-radius:8px;font-size:0.78rem;cursor:pointer;">
-              Auto-Fill Metadata
-            </button>
+          <div class="clipify-pub-meta-row">
+            <span style="font-size:0.8rem;font-weight:700;color:#d4d4d8;">Clip Metadata</span>
+            <button type="button" id="btnAutoGenerateMeta" class="clipify-pub-auto-btn">Auto-Fill Metadata</button>
           </div>
 
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:0.88rem;color:var(--muted,#c9b9a4);">Title
-            <input type="text" id="publishTitle" maxlength="100" placeholder="Catchy title for your Short" required
-              style="background:rgba(255,255,255,0.04);border:1px solid var(--line,rgba(190,176,159,0.2));color:var(--text,#f3eadf);padding:10px 14px;border-radius:8px;font-size:0.95rem;">
+          <label class="clipify-pub-label">Title
+            <input type="text" id="publishTitle" class="clipify-pub-input" maxlength="100" placeholder="Catchy title for your Short" required>
           </label>
 
-          <label
-            style="display:flex;flex-direction:column;gap:6px;font-size:0.88rem;color:var(--muted,#c9b9a4);">Description
-            & Hashtags
-            <textarea id="publishDescription" rows="3" placeholder="Description and tags (#Shorts, #viral, etc.)"
-              style="background:rgba(255,255,255,0.04);border:1px solid var(--line,rgba(190,176,159,0.2));color:var(--text,#f3eadf);padding:10px 14px;border-radius:8px;font-size:0.95rem;resize:vertical;"></textarea>
+          <label class="clipify-pub-label">Description &amp; Hashtags
+            <textarea id="publishDescription" class="clipify-pub-textarea" rows="3" placeholder="Description and tags (#Shorts, #viral, etc.)"></textarea>
           </label>
 
-          <div style="display:flex;gap:14px;">
-            <label id="privacyContainer"
-              style="flex:1;display:flex;flex-direction:column;gap:6px;font-size:0.88rem;color:var(--muted,#c9b9a4);">Privacy
-              <select id="publishPrivacy"
-                style="background:#0e141a;border:1px solid var(--line,rgba(190,176,159,0.2));color:var(--text,#f3eadf);padding:9px 12px;border-radius:8px;font-size:0.95rem;">
+          <div class="clipify-pub-grid">
+            <label id="privacyContainer" class="clipify-pub-label">Privacy
+              <select id="publishPrivacy" class="clipify-pub-select">
                 <option value="public">Public</option>
                 <option value="unlisted" selected>Unlisted (Recommended)</option>
                 <option value="private">Private</option>
               </select>
             </label>
-            <div
-              style="flex:1;display:flex;flex-direction:column;gap:6px;font-size:0.88rem;color:var(--muted,#c9b9a4);">
+            <div class="clipify-pub-label">
               Account Connection
-              <div id="publishAccountStatus"
-                style="padding:9px 12px;background:rgba(255,255,255,0.04);border-radius:8px;font-size:0.83rem;color:var(--muted,#c9b9a4);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div id="publishAccountStatus" class="clipify-pub-acct">
                 <span>Checking connection...</span>
               </div>
             </div>
           </div>
 
-          <div id="publishStatusMsg" style="display:none;padding:12px;border-radius:8px;font-size:0.88rem;"></div>
+          <div id="publishStatusMsg" style="display:none;padding:10px 12px;border-radius:10px;font-size:0.82rem;line-height:1.4;"></div>
 
-          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
-            <button type="button" class="ghost" id="cancelPublish"
-              style="padding:10px 18px;border-radius:8px;cursor:pointer;">Cancel</button>
-            <button type="submit" class="primary" id="submitPublish"
-              style="padding:10px 22px;border-radius:8px;font-weight:600;cursor:pointer;background:linear-gradient(135deg,var(--warm,#d6b388),var(--warm-2,#b79263));color:#05080d;border:none;"><span>🚀
-                Publish Now</span></button>
+          <div class="clipify-pub-actions">
+            <button type="button" class="clipify-pub-cancel" id="cancelPublish">Cancel</button>
+            <button type="submit" class="clipify-pub-submit" id="submitPublish"><span>Publish Now</span></button>
           </div>
         </form>
       </div>

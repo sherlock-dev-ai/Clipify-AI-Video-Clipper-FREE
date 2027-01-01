@@ -2271,9 +2271,15 @@ async function start() {
   const swapVal = ($('#createSwapSplitToggle')?.checked || window._clipifySwapSplit) ? '1' : '0';
   form.append('swap_split', swapVal);
   form.append('whole_gameplay', $('#wholeGameplayToggle')?.checked ? '1' : '0');
-  if ($('#betaCaptionsToggle') && !$('#betaCaptionsToggle').checked) {
+  if (($('#betaCaptionsToggle') && !$('#betaCaptionsToggle').checked) || ($('#createCaptionsToggle') && !$('#createCaptionsToggle').checked)) {
     form.append('disable_captions', '1');
     form.append('captions_enabled', '0');
+  }
+  const activeCreateLayout = $('#betaLayout')?.value || '';
+  if (activeCreateLayout === 'blur_fill') {
+    form.append('layout', 'blur_fill');
+    form.set('split_screen', '0');
+    form.set('gaming_split', '0');
   }
 
   form.append(
@@ -4966,21 +4972,48 @@ function initBetaTestingSection() {
   syncBetaLayoutVisibility();
 
   const betaCapToggle = $('#betaCaptionsToggle');
+  const createCapToggle = $('#createCaptionsToggle');
+  const createCapStatus = $('#createCaptionsStatus');
   const betaCapBadge = $('#betaCaptionsBadge');
   const betaCapSettings = $('#betaCaptionsSettingsContainer');
+  function syncCaptionTogglesUI(isEn) {
+    if (betaCapToggle && betaCapToggle.checked !== isEn) betaCapToggle.checked = isEn;
+    if (createCapToggle && createCapToggle.checked !== isEn) createCapToggle.checked = isEn;
+    if (createCapStatus) {
+      createCapStatus.textContent = isEn
+        ? 'Captions ON — turn off for clean footage'
+        : 'Captions OFF — exporting clean footage with no captions';
+      createCapStatus.style.color = isEn ? '#a1a1aa' : '#ffffff';
+    }
+    if (betaCapBadge) {
+      betaCapBadge.textContent = isEn ? 'ENABLED' : 'DISABLED';
+      betaCapBadge.style.color = isEn ? '#ffffff' : '#71717a';
+      betaCapBadge.style.background = isEn ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.03)';
+      betaCapBadge.style.borderColor = isEn ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)';
+    }
+    if (betaCapSettings) {
+      betaCapSettings.style.opacity = isEn ? '1' : '0.35';
+      betaCapSettings.style.pointerEvents = isEn ? 'auto' : 'none';
+    }
+    if (fontSelect) {
+      if (!isEn && fontSelect.value !== 'none') {
+        fontSelect.dataset.prevFont = fontSelect.value;
+        fontSelect.value = 'none';
+      } else if (isEn && fontSelect.value === 'none') {
+        fontSelect.value = fontSelect.dataset.prevFont || 'Montserrat Extra Bold';
+      }
+    }
+  }
   if (betaCapToggle) {
-    betaCapToggle.addEventListener('change', () => {
-      const isEn = betaCapToggle.checked;
-      if (betaCapBadge) {
-        betaCapBadge.textContent = isEn ? 'ENABLED' : 'DISABLED';
-        betaCapBadge.style.color = isEn ? '#ffffff' : '#71717a';
-        betaCapBadge.style.background = isEn ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.03)';
-        betaCapBadge.style.borderColor = isEn ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)';
-      }
-      if (betaCapSettings) {
-        betaCapSettings.style.opacity = isEn ? '1' : '0.35';
-        betaCapSettings.style.pointerEvents = isEn ? 'auto' : 'none';
-      }
+    betaCapToggle.addEventListener('change', () => syncCaptionTogglesUI(betaCapToggle.checked));
+  }
+  if (createCapToggle) {
+    createCapToggle.addEventListener('change', () => syncCaptionTogglesUI(createCapToggle.checked));
+  }
+  if (fontSelect) {
+    fontSelect.addEventListener('change', () => {
+      if (fontSelect.value === 'none') syncCaptionTogglesUI(false);
+      else syncCaptionTogglesUI(true);
     });
   }
 
@@ -6157,7 +6190,7 @@ function initInstantClippingSection() {
     loadedYtUrl: '',
     clipIteration: 0,
     duration: 30,
-    layout: 'center_crop',
+    layout: 'auto',
     captions: 'yes',
     numClips: 1,
     startMode: 'auto',

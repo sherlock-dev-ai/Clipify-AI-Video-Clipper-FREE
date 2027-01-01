@@ -503,8 +503,10 @@
         const minDur = Math.max(5, Math.min(180, Number(reqBody.min_duration || 20) || 20));
         const dur = Math.max(minDur, Math.min(180, Number(reqBody.max_duration || reqBody.duration || 60) || 60));
         const isSplit = reqBody.layout === 'split' || reqBody.split_screen === '1' || reqBody.gaming_split === '1';
-        const layoutMode = isSplit ? 'split' : 'center';
-        const captionsOn = reqBody.captions !== 'no' && reqBody.disable_captions !== '1' && reqBody.captions_enabled !== '0';
+        const isBlurFill = reqBody.layout === 'blur_fill';
+        const isForceCrop = reqBody.layout === 'center_crop';
+        const layoutMode = isSplit ? 'split' : (isBlurFill ? 'blur_fill' : (isForceCrop ? 'force_crop' : 'center'));
+        const captionsOn = reqBody.captions !== 'no' && reqBody.disable_captions !== '1' && reqBody.captions_enabled !== '0' && reqBody.font !== 'none';
         const count = Math.max(1, Math.min(10, Number(reqBody.clips || reqBody.clips_count || reqBody.num_clips || 1)));
 
         window._activeMobileRenderJob = {
@@ -620,7 +622,7 @@
           window.AndroidBridge.startRenderWithOptions(JSON.stringify({
             uriStr: srcUri,
             durationSec: dur,
-            layout: reqBody.layout || 'center',
+            layout: (reqBody.layout === 'center_crop' ? 'force_crop' : (reqBody.layout || 'center')),
             captionsEnabled: reqBody.captions !== 'no',
             clipsCount: count,
             maxHeight: parseInt(window._mobileSelectedImportQuality || '4320', 10) || 4320,
@@ -979,14 +981,74 @@
             status: 400, headers: { 'Content-Type': 'application/json' }
           });
         }
+        if (endpoint.includes('/api/ai-video/prompt/enhance')) {
+          let bodyObj = {};
+          try { bodyObj = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+          const base = String(bodyObj.prompt || '').trim();
+          const ar = String(bodyObj.aspect_ratio || '9:16');
+          if (base.length < 3) {
+            return new Response(JSON.stringify({ ok: false, error: 'Enter at least 3 characters first.' }), {
+              status: 422, headers: { 'Content-Type': 'application/json' }
+            });
+          }
+          return new Response(JSON.stringify({
+            ok: true,
+            enhanced_prompt: `${base.replace(/\.+$/, '')}. Dynamic slow dolly push-in, 35mm lens, shallow depth of field; high-contrast directional lighting, subtle film grain; fluid 24fps natural motion; ${ar} framing.`,
+            negative_prompt: 'blurry, distorted limbs, frame flicker, temporal warping, watermark, compressed artifacts',
+            source: 'mobile_offline'
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
         if (endpoint.includes('/api/ai-video/jobs')) {
           const reqMethod = (options.method || 'GET').toUpperCase();
           if (reqMethod === 'GET') {
             return new Response(JSON.stringify({ ok: true, jobs: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
           }
+          let bodyObj = {};
+          try { bodyObj = typeof options.body === 'string' ? JSON.parse(options.body) : (options.body || {}); } catch (_) {}
+          const hdrs = options.headers || {};
+          const byok = String(hdrs['X-Clipify-BYOK'] || hdrs['x-clipify-byok'] || bodyObj.api_key || '').trim();
+          if (bodyObj.mode === 'cloud' && byok) {
+            const baseUrl = String((bodyObj.gateway_enabled && bodyObj.gateway_url) || 'https://api.rokoapi.com/v1').replace(/\/+$/, '');
+            try {
+              const upResp = await originalFetch(`${baseUrl}/videos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${byok}` },
+                body: JSON.stringify({
+                  model: bodyObj.model_id || 'agnes-video-2.5-flash',
+                  prompt: bodyObj.prompt || '',
+                  negative_prompt: bodyObj.negative_prompt || '',
+                  aspect_ratio: bodyObj.aspect_ratio || '9:16',
+                  duration: Number(bodyObj.duration_sec || 5)
+                })
+              });
+              const upJson = await upResp.json().catch(() => ({}));
+              if (!upResp.ok) {
+                return new Response(JSON.stringify({ ok: false, error: upJson.error || `Cloud API HTTP ${upResp.status}` }), {
+                  status: 400, headers: { 'Content-Type': 'application/json' }
+                });
+              }
+              const jid = String(upJson.id || upJson.video_id || ('cloud_' + Date.now()));
+              const vurl = String(upJson.video_url || upJson.url || '');
+              return new Response(JSON.stringify({
+                ok: true,
+                job: {
+                  id: jid,
+                  status: vurl ? 'done' : 'queued',
+                  progress: vurl ? 1 : 0.25,
+                  video_url: vurl,
+                  error: vurl ? '' : 'Cloud job queued remotely — check provider dashboard.',
+                  logs: [{ ts: new Date().toLocaleTimeString(), tag: '[CLOUD]', msg: vurl ? 'Video ready!' : `Accepted (${jid}).` }]
+                }
+              }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+            } catch (cloudErr) {
+              return new Response(JSON.stringify({ ok: false, error: `Cloud BYOK request failed: ${cloudErr.message}` }), {
+                status: 400, headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          }
           return new Response(JSON.stringify({
             ok: false,
-            error: 'Wan diffusion cannot run directly on Android hardware. Enter your paired Windows PC backend URL + token (LAN or Tailscale) and tap Test, or switch to Cloud (BYOK).'
+            error: 'Wan diffusion cannot run directly on Android hardware. Enter your paired Windows PC backend URL + token (LAN or Tailscale) and tap Test, or switch to Cloud (BYOK) with a valid API key.'
           }), { status: 400, headers: { 'Content-Type': 'application/json' } });
         }
       }
@@ -1716,15 +1778,53 @@
         }
         const ROLE_MAP_KEY = 'clipify_mobile_admin_roles_v1';
         const VALID_ROLES = ['normal', 'early_access', 'bug_hunter', 'vip', 'admin'];
+        const SPECIAL_ROLES = ['admin', 'vip', 'bug_hunter', 'early_access'];
+        const PRIORITY = { admin: 4, vip: 3, bug_hunter: 2, early_access: 1, normal: 0 };
         const loadRoles = () => { try { return JSON.parse(localStorage.getItem(ROLE_MAP_KEY) || '{}') || {}; } catch (_) { return {}; } };
         const saveRoles = (m) => { try { localStorage.setItem(ROLE_MAP_KEY, JSON.stringify(m)); } catch (_) {} };
+        const normBadges = (rec) => {
+          const set = new Set();
+          if (rec && Array.isArray(rec.badges)) rec.badges.forEach(b => { const v = String(b || '').toLowerCase(); if (SPECIAL_ROLES.includes(v)) set.add(v); });
+          if (rec && rec.role && SPECIAL_ROLES.includes(String(rec.role).toLowerCase())) set.add(String(rec.role).toLowerCase());
+          return Array.from(set).sort((a, b) => (PRIORITY[b] || 0) - (PRIORITY[a] || 0));
+        };
+        const syncRoleKeys = (key, email, badges) => {
+          const topRole = badges.length ? badges[0] : 'normal';
+          try {
+            if (!badges.length) {
+              localStorage.removeItem('clipify_user_role_' + key);
+              localStorage.removeItem('clipify_user_badges_' + key);
+              if (email) { localStorage.removeItem('clipify_user_role_' + email); localStorage.removeItem('clipify_user_badges_' + email); }
+            } else {
+              localStorage.setItem('clipify_user_role_' + key, topRole);
+              localStorage.setItem('clipify_user_badges_' + key, JSON.stringify(badges));
+              if (email) { localStorage.setItem('clipify_user_role_' + email, topRole); localStorage.setItem('clipify_user_badges_' + email, JSON.stringify(badges)); }
+            }
+          } catch (_) {}
+          return topRole;
+        };
         if (endpoint.includes('/api/admin/unlock')) {
           return new Response(JSON.stringify({ ok: true, unlocked: true, username: effEmail || (isAdminDiscordId(effUid) ? effUid : reqUser) || 'admin', email: effEmail, user_id: effUid, valid_roles: VALID_ROLES }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (endpoint.includes('/api/admin/roles')) {
           const m = loadRoles();
-          const users = Object.values(m).filter(r => r && VALID_ROLES.includes(String(r.role || '').toLowerCase()) && String(r.role || '').toLowerCase() !== 'normal');
-          return new Response(JSON.stringify({ ok: true, users }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          const list = [];
+          const seen = new Set();
+          Object.values(m).forEach(r => {
+            if (!r) return;
+            const badges = normBadges(r);
+            if (!badges.length) return;
+            const k = String(r.username || r.email || '').toLowerCase();
+            if (!k || seen.has(k)) return;
+            seen.add(k);
+            list.push(Object.assign({}, r, { role: badges[0], badges }));
+          });
+          // Always show built-in protected admin owners so the list is clear
+          [{ username: 'gauthamnairindia@gmail.com', email: 'gauthamnairindia@gmail.com', role: 'admin', badges: ['admin'], protected: true },
+           { username: 'discord_686526504875982888', email: '', role: 'admin', badges: ['admin'], protected: true }].forEach(owner => {
+            if (!seen.has(owner.username)) list.unshift(owner);
+          });
+          return new Response(JSON.stringify({ ok: true, users: list }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (endpoint.includes('/api/admin/user-role')) {
           let target = '';
@@ -1734,27 +1834,46 @@
           } catch (_) {}
           const m = loadRoles();
           const row = m[target] || Object.values(m).find(x => x && String(x.email || '').toLowerCase() === target);
-          const role = row ? row.role : (String(localStorage.getItem('clipify_user_role_' + target) || '').toLowerCase() || 'normal');
-          return new Response(JSON.stringify({ ok: true, username: (row && row.username) || target, email: (row && row.email) || (target.includes('@') ? target : ''), role, coins: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          let badges = normBadges(row);
+          if (!badges.length) {
+            if (target === 'gauthamnairindia@gmail.com' || isAdminDiscordId(target)) badges = ['admin'];
+            else {
+              const localR = String(localStorage.getItem('clipify_user_role_' + target) || '').toLowerCase();
+              if (SPECIAL_ROLES.includes(localR)) badges = [localR];
+            }
+          }
+          const topRole = badges.length ? badges[0] : 'normal';
+          return new Response(JSON.stringify({ ok: true, username: (row && row.username) || target, email: (row && row.email) || (target.includes('@') ? target : ''), role: topRole, badges, coins: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (endpoint.includes('/api/admin/assign-role')) {
           const target = String(bodyObj.username || bodyObj.target || bodyObj.email || '').trim().toLowerCase();
           const tEmail = String(bodyObj.email || (target.includes('@') ? target : '')).trim().toLowerCase();
           const role = String(bodyObj.role || 'normal').trim().toLowerCase();
+          const action = String(bodyObj.action || 'set').trim().toLowerCase();
           if (!target) return new Response(JSON.stringify({ ok: false, error: 'Enter a username or Gmail.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
-          if (!VALID_ROLES.includes(role)) return new Response(JSON.stringify({ ok: false, error: 'Invalid role.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+          if (!VALID_ROLES.includes(role) && action !== 'revoke_all') return new Response(JSON.stringify({ ok: false, error: 'Invalid role.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
           const m = loadRoles();
-          if (role === 'normal') {
+          const existing = m[target] || (tEmail ? m[tEmail] : null) || {};
+          let badges = normBadges(existing);
+          if (action === 'revoke_all' || (action === 'set' && role === 'normal')) {
+            badges = [];
+          } else if (action === 'revoke') {
+            badges = badges.filter(b => b !== role);
+          } else if (action === 'add') {
+            if (SPECIAL_ROLES.includes(role) && !badges.includes(role)) badges.push(role);
+          } else {
+            badges = SPECIAL_ROLES.includes(role) ? [role] : [];
+          }
+          badges.sort((a, b) => (PRIORITY[b] || 0) - (PRIORITY[a] || 0));
+          const topRole = syncRoleKeys(target, tEmail, badges);
+          if (!badges.length) {
             delete m[target];
             if (tEmail) delete m[tEmail];
-            try { localStorage.removeItem('clipify_user_role_' + target); if (tEmail) localStorage.removeItem('clipify_user_role_' + tEmail); } catch (_) {}
           } else {
-            const rec = { username: target, email: tEmail, role, coins: 0, updated_at: Date.now(), updated_by: effEmail || (isAdminDiscordId(effUid) ? effUid : reqUser) || 'admin' };
-            m[target] = rec;
-            try { localStorage.setItem('clipify_user_role_' + target, role); if (tEmail) localStorage.setItem('clipify_user_role_' + tEmail, role); } catch (_) {}
+            m[target] = { username: target, email: tEmail, role: topRole, badges, coins: 0, updated_at: Date.now(), updated_by: effEmail || (isAdminDiscordId(effUid) ? effUid : reqUser) || 'admin' };
           }
           saveRoles(m);
-          return new Response(JSON.stringify({ ok: true, username: target, email: tEmail, role, cloud_synced: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ ok: true, username: target, email: tEmail, role: topRole, badges, cloud_synced: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         return new Response(JSON.stringify({ ok: false, error: 'Unknown admin endpoint.' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
       }
@@ -2887,12 +3006,15 @@
         }
       } catch (_) {}
 
-      const lastSig = (() => { try { return localStorage.getItem('clipify_installed_apk_sig') || ''; } catch (_) { return ''; } })();
       const isNewerTag = Boolean(latestTag && cmpVer(latestTag, curVer) > 0);
       const isNewerCode = Boolean(localCode > 0 && remoteCode > 0 && remoteCode > localCode);
-      const isNewerApkSig = Boolean(installSrc !== 'playstore' && apkSig && lastSig && apkSig !== lastSig && (!remoteCode || localCode <= 0 || remoteCode >= localCode));
+      // Authoritative version check: NEVER falsely flag an update from stale apkSig when localCode >= remoteCode!
+      const isNewerApkSig = Boolean(installSrc !== 'playstore' && (!remoteCode || localCode <= 0) && apkSig && lastSig && apkSig !== lastSig);
       const hasNew = isNewerTag || isNewerCode || isNewerApkSig;
       const badgeLabel = isNewerCode && !isNewerTag ? `${latestTag} (b${remoteCode})` : latestTag;
+      if (!hasNew && apkSig) {
+        try { localStorage.setItem('clipify_installed_apk_sig', apkSig); } catch (_) {}
+      }
 
       const stateObj = {
         ok: true,
@@ -2921,7 +3043,7 @@
           mobileUpdBtn.textContent = `↑ ${badgeLabel}`;
         } else {
           mobileUpdBtn.classList.remove('clipify-update-highlight');
-          mobileUpdBtn.textContent = `✓ Latest · v${curVer}`;
+          mobileUpdBtn.textContent = '↓ Update';
         }
       }
       return stateObj;
@@ -4286,8 +4408,18 @@
         const isAdmin = uid === '686526504875982888' || uid === 'discord_686526504875982888' || email === 'gauthamnairindia@gmail.com' || uname === 'gauthamnairindia@gmail.com';
         const globalVip = !!(typeof window.ClipifyIsVipActive === 'function' && window.ClipifyIsVipActive());
         const effectiveVip = !!(acct.vip_active || isAdmin || globalVip || isRoleVipOrAdmin(uname) || isRoleVipOrAdmin(email) || isRoleVipOrAdmin(uid));
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.setVipAccessFlag === 'function') {
+            window.AndroidBridge.setVipAccessFlag(effectiveVip);
+          }
+        } catch (_) {}
         return { uname, email, user_id: uid, is_admin: isAdmin, vip_active: effectiveVip, cloud_model: acct.cloud_model || VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: !!(effectiveVip && acct.cloud_models_enabled) };
       } catch (_) {
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.setVipAccessFlag === 'function') {
+            window.AndroidBridge.setVipAccessFlag(false);
+          }
+        } catch (_) {}
         return { uname: '', email: '', is_admin: false, vip_active: false, cloud_model: VIP_CLOUD_MODELS_LIST[0].id, cloud_models_enabled: false };
       }
     }
@@ -4775,8 +4907,8 @@
             `).join('')}
           </div>
           <div class="vip-upload-row">
-            <input type="file" id="vipCustomIconFile" accept="image/*" style="display:none;" />
-            <input type="text" id="vipCustomIconLabel" value="Clipify AI" maxlength="16" placeholder="Shortcut name" />
+            <input type="file" id="vipCustomIconFile" accept="image/*" style="display:none;" ${isVip ? '' : 'disabled'} />
+            <input type="text" id="vipCustomIconLabel" value="Clipify AI" maxlength="16" placeholder="Shortcut name" ${isVip ? '' : 'disabled'} />
             <button type="button" id="vipUploadCustomIconBtn" style="${isVip ? '' : 'opacity:0.6;'}">${isVip ? 'Upload Custom Icon' : '🔒 Upload Custom Icon'}</button>
           </div>
           <small style="display:block;color:#a1a1aa;font-size:0.72rem;margin-top:6px;">${isVip ? 'Presets switch the real Clipify launcher icon. Custom images pin a launcher shortcut.' : 'Default Classic icon active · Activate VIP to unlock custom launcher icons.'}</small>
@@ -4796,9 +4928,9 @@
             `).join('')}
           </div>
           <div class="vip-color-pick-row" style="flex-wrap:wrap;gap:10px;margin-top:10px;">
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Accent <input type="color" id="vipAccentColorInput" value="${savedTheme.accent || '#ffffff'}" style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;" /></label>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Surface <input type="color" id="vipSurfaceColorInput" value="${savedTheme.surface || '#0c0c10'}" style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;" /></label>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Background <input type="color" id="vipBgColorInput" value="${savedTheme.bg || '#000000'}" style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;" /></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Accent <input type="color" id="vipAccentColorInput" value="${savedTheme.accent || '#ffffff'}" ${isVip ? '' : 'disabled'} style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;${isVip ? '' : 'opacity:0.45;'}" /></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Surface <input type="color" id="vipSurfaceColorInput" value="${savedTheme.surface || '#0c0c10'}" ${isVip ? '' : 'disabled'} style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;${isVip ? '' : 'opacity:0.45;'}" /></label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem;color:#d4d4d8;">Background <input type="color" id="vipBgColorInput" value="${savedTheme.bg || '#000000'}" ${isVip ? '' : 'disabled'} style="width:40px;min-width:40px;height:30px;padding:2px!important;border-radius:6px;box-sizing:border-box;${isVip ? '' : 'opacity:0.45;'}" /></label>
           </div>
           <small id="vipPersonalizeMsg" style="display:block;color:#a1a1aa;font-size:0.72rem;margin-top:6px;">${isVip ? 'Customize app, navigation bar & chat drawer colors freely. Reset restores exact Default Obsidian.' : 'Activate VIP to unlock custom App & Chat themes.'}</small>
         </div>
@@ -4919,6 +5051,10 @@
         if (window.AndroidBridge?.showToast) window.AndroidBridge.showToast('Theme reset to Default');
       });
     }
+    window.addEventListener('clipify:sessionChanged', () => {
+      loadSavedMobileTheme();
+      replaceMobileVipPersonalization();
+    });
 
     // 4. Smart Boot Splash:
     //    - First launch after install & model missing (not deferred): show download bar + cellular popup ("Later" persists forever!)

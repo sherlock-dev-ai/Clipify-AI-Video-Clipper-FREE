@@ -28,6 +28,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.Crop
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
@@ -336,6 +337,39 @@ class AndroidMediaProcessor(private val context: Context) {
      * Scans 40+ timeline windows using audio energy + variance + caption excitement + optional Hugging Face AI,
      * excluding previously clipped windows for this source so repeated clips are never duplicates.
      */
+    /**
+     * Probes video duration in ms using MediaMetadataRetriever with a MediaExtractor fallback
+     * so files lacking a container duration atom (e.g. remuxed TS/fragmented MP4) never read as 0/2s.
+     */
+    private fun probeDurationMs(file: File): Long {
+        var durMs = 0L
+        val ret = MediaMetadataRetriever()
+        try {
+            ret.setDataSource(file.absolutePath)
+            durMs = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+        } finally {
+            try { ret.release() } catch (_: Exception) {}
+        }
+        if (durMs >= 3000L) return durMs
+        val ext = MediaExtractor()
+        try {
+            ext.setDataSource(file.absolutePath)
+            var maxUs = 0L
+            for (i in 0 until ext.trackCount) {
+                val fmt = ext.getTrackFormat(i)
+                if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                    maxUs = maxOf(maxUs, fmt.getLong(MediaFormat.KEY_DURATION))
+                }
+            }
+            if (maxUs / 1000L > durMs) durMs = maxUs / 1000L
+        } catch (_: Exception) {
+        } finally {
+            try { ext.release() } catch (_: Exception) {}
+        }
+        return durMs
+    }
+
     fun findHighlightWindowsMs(
         sourceFile: File,
         targetDurationSec: Int,
@@ -346,15 +380,7 @@ class AndroidMediaProcessor(private val context: Context) {
         onProgress: ((Int, String) -> Unit)? = null
     ): List<Pair<Long, Long>> {
         val targetMs = targetDurationSec.coerceIn(5, 180).toLong() * 1000L
-        var durationMs = 0L
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(sourceFile.absolutePath)
-            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } catch (_: Exception) {
-        } finally {
-            try { retriever.release() } catch (_: Exception) {}
-        }
+        val durationMs = probeDurationMs(sourceFile)
 
         if (durationMs <= 0L || durationMs <= targetMs + 2000L) {
             return listOf(Pair(0L, if (durationMs > 0L) durationMs else targetMs))
@@ -541,12 +567,15 @@ class AndroidMediaProcessor(private val context: Context) {
             }
         }
 
-        // If all distinct windows were previously clipped, reset history and pick top non-overlapping peaks
-        if (chosen.isEmpty()) {
-            prevStarts.clear()
+        // If fewer than `count` windows were selected (e.g. previous history or wide minGapMs
+        // capped output at 2 when 3-5 were requested), relax history first, then minGapMs,
+        // and finally fill remaining slots evenly across unused portions of the timeline.
+        if (chosen.size < count) {
+            if (chosen.isEmpty()) prevStarts.clear()
+            val relaxedGapMs = (minGapMs / 2L).coerceAtLeast(5_000L)
             for (cand in sorted) {
                 if (chosen.size >= count) break
-                if (chosen.none { kotlin.math.abs(it.first - cand.startMs) < minGapMs }) {
+                if (chosen.none { kotlin.math.abs(it.first - cand.startMs) < relaxedGapMs }) {
                     val (sMs, eMs, rsn) = buildSnappedWindow(cand.startMs, chosen.size, cand.score)
                     chosen.add(Pair(sMs, eMs))
                     reasonsArr.put(JSONObject().apply {
@@ -556,6 +585,28 @@ class AndroidMediaProcessor(private val context: Context) {
                         put("reason", rsn)
                     })
                 }
+            }
+        }
+        if (chosen.size < count && durationMs >= 5_000L) {
+            val fillLenMs = targetMs.coerceAtMost(durationMs)
+            val usableSpanMs = (durationMs - fillLenMs).coerceAtLeast(0L)
+            var guard = 0
+            while (chosen.size < count && guard < count * 3) {
+                guard++
+                val slotFrac = if (count > 1) (chosen.size.toDouble() / (count - 1).toDouble()) else 0.0
+                var sMs = (usableSpanMs * slotFrac).toLong().coerceIn(0L, usableSpanMs)
+                if (chosen.isNotEmpty() && usableSpanMs > 0L) {
+                    val probes = (0..16).map { (usableSpanMs * it) / 16L }
+                    sMs = probes.maxByOrNull { p -> chosen.minOf { kotlin.math.abs(p - it.first) } } ?: sMs
+                }
+                val eMs = (sMs + fillLenMs).coerceAtMost(durationMs)
+                chosen.add(Pair(sMs, eMs))
+                reasonsArr.put(JSONObject().apply {
+                    put("startMs", sMs)
+                    put("endMs", eMs)
+                    put("score", 60.0)
+                    put("reason", "Score 60 • ${"%.1f".format((eMs - sMs) / 1000.0)}s (timeline-fill)")
+                })
             }
         }
 
@@ -570,6 +621,355 @@ class AndroidMediaProcessor(private val context: Context) {
 
         Log.i(TAG, "Selected ${chosen.size} unique highlight(s): $chosen (total=${durationMs}ms)")
         return chosen
+    }
+
+    /**
+     * Builds a dense, scene-cut-aware dynamic horizontal face/subject lock timeline
+     * exclusively for mobile Instant Clips (portrait 9:16 crop from landscape sources).
+     *
+     * Fixes:
+     * 1. Uses OPTION_CLOSEST (not OPTION_CLOSEST_SYNC) so every cut/talking frame is analyzed.
+     * 2. Scans full frame + zoomed left/center/right upper tiles when full frame misses small/profile faces.
+     * 3. Detects shot cuts via downsampled 32x18 luma MAD so the crop snaps cleanly instead of panning across walls.
+     * 4. Falls back to horizontal edge/motion saliency when no face is visible (e.g. helmets, wide shots)
+     *    instead of staring at a flat empty wall.
+     */
+    @Volatile
+    private var lastFaceHitCount: Int = 0
+
+    private fun buildDynamicFaceTrack(
+        sourceFile: File,
+        startMs: Long,
+        endMs: Long,
+        outWidth: Int,
+        outHeight: Int,
+        onProgress: (Int, String) -> Unit
+    ): List<FaceTrackKeyframe> {
+        val clipDurMs = (endMs - startMs).coerceAtLeast(1000L)
+        val retriever = MediaMetadataRetriever()
+        val options = FaceDetectorOptions.Builder()
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+            .setMinFaceSize(0.04f)
+            .build()
+        val detector = FaceDetection.getClient(options)
+        val keyframes = mutableListOf<FaceTrackKeyframe>()
+
+        try {
+            retriever.setDataSource(sourceFile.absolutePath)
+            // Sample densely (every ~0.8s, capped at 36 frames for fast mobile turnaround)
+            val sampleCount = (clipDurMs / 800L).toInt().coerceIn(8, 36)
+            val stepMs = clipDurMs.toFloat() / sampleCount.toFloat()
+            var prevLuma: FloatArray? = null
+            var lockedX = 0.5f
+            var hasLockedFace = false
+            var missStreak = 0
+            var faceHitCount = 0
+            var cutCount = 0
+            var saliencyCount = 0
+            // Anti-ping-pong podcast speaker lock state
+            var challengerX = 0.5f
+            var challengerStreak = 0
+            var lastSwitchMs = -10_000L
+            val prevMouthPatches = mutableMapOf<Int, FloatArray>() // bucketed slot -> 12x8 lower-face luma
+
+            val lumaW = 32
+            val lumaH = 18
+
+            for (i in 0..sampleCount) {
+                val relMs = (i * stepMs).toLong().coerceIn(0L, clipDurMs)
+                val absUs = (startMs + relMs) * 1000L
+                val rawBmp = retriever.getFrameAtTime(absUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: retriever.getFrameAtTime(absUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: continue
+
+                val fw = rawBmp.width
+                val fh = rawBmp.height
+                if (fw < 64 || fh < 64) {
+                    rawBmp.recycle()
+                    continue
+                }
+
+                // 1. Compute 32x18 luma signature for fast scene-cut detection + motion energy
+                val tiny = Bitmap.createScaledBitmap(rawBmp, lumaW, lumaH, true)
+                val tinyPx = IntArray(lumaW * lumaH)
+                tiny.getPixels(tinyPx, 0, lumaW, 0, 0, lumaW, lumaH)
+                tiny.recycle()
+                val curLuma = FloatArray(lumaW * lumaH) { idx ->
+                    val c = tinyPx[idx]
+                    val r = (c ushr 16) and 0xFF
+                    val g = (c ushr 8) and 0xFF
+                    val b = c and 0xFF
+                    0.299f * r + 0.587f * g + 0.114f * b
+                }
+
+                var isCut = false
+                val pLuma = prevLuma
+                if (pLuma != null) {
+                    var mad = 0f
+                    for (idx in curLuma.indices) {
+                        mad += kotlin.math.abs(curLuma[idx] - pLuma[idx])
+                    }
+                    mad /= curLuma.size.toFloat()
+                    if (mad > 28f) {
+                        isCut = true
+                        cutCount++
+                    }
+                }
+
+                // 2. Detect faces with ML Kit (full frame first, then 3 zoomed overlapping crops if missed)
+                val detectScale = if (fw > 640) 640f / fw.toFloat() else 1f
+                val scanFull = if (detectScale < 1f) {
+                    Bitmap.createScaledBitmap(rawBmp, 640, (fh * detectScale).toInt().coerceAtLeast(32), true)
+                } else rawBmp
+
+                data class CandidateFace(val normX: Float, val areaNorm: Float, val mouthMotion: Float)
+                val candidates = mutableListOf<CandidateFace>()
+                val nextMouthPatches = mutableMapOf<Int, FloatArray>()
+
+                fun measureMouthMotion(bmp: Bitmap, left: Float, top: Float, right: Float, bottom: Float, normX: Float): Float {
+                    return try {
+                        val bw = bmp.width
+                        val bh = bmp.height
+                        val fwBox = (right - left).coerceAtLeast(8f)
+                        val fhBox = (bottom - top).coerceAtLeast(8f)
+                        // Lower-third face crop covering lips & jaw movement
+                        val mx1 = (left + fwBox * 0.16f).toInt().coerceIn(0, bw - 4)
+                        val mx2 = (right - fwBox * 0.16f).toInt().coerceIn(mx1 + 4, bw)
+                        val my1 = (top + fhBox * 0.54f).toInt().coerceIn(0, bh - 4)
+                        val my2 = (bottom - fhBox * 0.04f).toInt().coerceIn(my1 + 4, bh)
+                        val patch = Bitmap.createBitmap(bmp, mx1, my1, mx2 - mx1, my2 - my1)
+                        val small = Bitmap.createScaledBitmap(patch, 12, 8, true)
+                        patch.recycle()
+                        val px = IntArray(96)
+                        small.getPixels(px, 0, 12, 0, 0, 12, 8)
+                        small.recycle()
+                        val luma = FloatArray(96) { idx ->
+                            val c = px[idx]
+                            0.299f * ((c ushr 16) and 0xFF) + 0.587f * ((c ushr 8) and 0xFF) + 0.114f * (c and 0xFF)
+                        }
+                        val slot = (normX * 10f).toInt()
+                        nextMouthPatches[slot] = luma
+                        val prev = if (!isCut) {
+                            prevMouthPatches[slot] ?: prevMouthPatches[slot - 1] ?: prevMouthPatches[slot + 1]
+                        } else null
+                        if (prev != null && prev.size == luma.size) {
+                            var mad = 0f
+                            for (k in luma.indices) mad += kotlin.math.abs(luma[k] - prev[k])
+                            ((mad / luma.size) / 26f).coerceIn(0f, 1f)
+                        } else 0f
+                    } catch (_: Exception) {
+                        0f
+                    }
+                }
+
+                try {
+                    val fullFaces = Tasks.await(
+                        detector.process(InputImage.fromBitmap(scanFull, 0)),
+                        3,
+                        TimeUnit.SECONDS
+                    )
+                    val sW = scanFull.width.toFloat().coerceAtLeast(1f)
+                    val sH = scanFull.height.toFloat().coerceAtLeast(1f)
+                    for (f in fullFaces) {
+                        val b = f.boundingBox
+                        val cx = (b.exactCenterX() / sW).coerceIn(0.02f, 0.98f)
+                        val area = ((b.width() * b.height()).toFloat() / (sW * sH)).coerceAtLeast(0f)
+                        val motion = measureMouthMotion(scanFull, b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), cx)
+                        candidates.add(CandidateFace(cx, area, motion))
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    if (scanFull !== rawBmp) scanFull.recycle()
+                }
+
+                // Retry with zoomed left/center/right crops when full frame misses small or side-profile faces
+                if (candidates.isEmpty()) {
+                    val tileW = (fw * 0.45f).toInt().coerceAtLeast(64)
+                    val tileH = (fh * 0.78f).toInt().coerceAtLeast(64)
+                    val tileOffsets = listOf(0, ((fw - tileW) / 2).coerceAtLeast(0), (fw - tileW).coerceAtLeast(0))
+                    for (ox in tileOffsets) {
+                        val sub = Bitmap.createBitmap(rawBmp, ox, 0, tileW.coerceAtMost(fw - ox), tileH.coerceAtMost(fh))
+                        val up = if (sub.width < 480) {
+                            Bitmap.createScaledBitmap(sub, 480, ((sub.height * 480f) / sub.width).toInt().coerceAtLeast(32), true).also {
+                                sub.recycle()
+                            }
+                        } else sub
+                        try {
+                            val subFaces = Tasks.await(
+                                detector.process(InputImage.fromBitmap(up, 0)),
+                                2,
+                                TimeUnit.SECONDS
+                            )
+                            val scaleBackX = tileW.toFloat() / up.width.toFloat().coerceAtLeast(1f)
+                            for (f in subFaces) {
+                                val b = f.boundingBox
+                                val origX = ox + b.exactCenterX() * scaleBackX
+                                val normX = (origX / fw.toFloat()).coerceIn(0.02f, 0.98f)
+                                val area = ((b.width() * b.height()).toFloat() / (up.width * up.height).toFloat().coerceAtLeast(1f)) * 0.35f
+                                val motion = measureMouthMotion(up, b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), normX)
+                                candidates.add(CandidateFace(normX, area, motion))
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            up.recycle()
+                        }
+                        if (candidates.isNotEmpty()) break
+                    }
+                }
+                prevMouthPatches.clear()
+                prevMouthPatches.putAll(nextMouthPatches)
+
+                // 3. Compute horizontal saliency profile (edge + motion energy) so wall-free fallback works
+                var saliencyX: Float? = null
+                if (candidates.isEmpty()) {
+                    val colEnergy = FloatArray(lumaW)
+                    for (x in 1 until lumaW - 1) {
+                        var colSum = 0f
+                        // Focus on middle/upper vertical band where subjects appear (ignore floor/ceiling)
+                        for (y in 2 until lumaH - 2) {
+                            val idx = y * lumaW + x
+                            val gx = kotlin.math.abs(curLuma[idx + 1] - curLuma[idx - 1])
+                            val gy = kotlin.math.abs(curLuma[idx + lumaW] - curLuma[idx - lumaW])
+                            val motion = if (pLuma != null && !isCut) kotlin.math.abs(curLuma[idx] - pLuma[idx]) * 1.4f else 0f
+                            colSum += (gx + gy) + motion
+                        }
+                        colEnergy[x] = colSum
+                    }
+                    // Smooth over a window roughly matching the 9:16 crop width fraction
+                    val srcAspect = fw.toFloat() / fh.toFloat().coerceAtLeast(1f)
+                    val outAspect = outWidth.toFloat() / outHeight.toFloat().coerceAtLeast(1f)
+                    val winBins = ((outAspect / srcAspect).coerceIn(0.25f, 0.9f) * lumaW).toInt().coerceIn(5, lumaW - 2)
+                    var bestScore = 0f
+                    var totalEnergy = 0f
+                    for (v in colEnergy) totalEnergy += v
+                    var bestCenter = lumaW / 2f
+                    val halfW = winBins / 2
+                    for (cx in halfW until lumaW - halfW) {
+                        var s = 0f
+                        for (kx in (cx - halfW)..(cx + halfW)) s += colEnergy[kx]
+                        if (s > bestScore) {
+                            bestScore = s
+                            bestCenter = cx.toFloat()
+                        }
+                    }
+                    val avgEnergy = totalEnergy / lumaW.toFloat().coerceAtLeast(1f)
+                    // Require clearly structured/moving subject vs. flat uniform wall
+                    if (avgEnergy > 80f && bestScore > avgEnergy * winBins * 1.12f) {
+                        saliencyX = (bestCenter / lumaW.toFloat()).coerceIn(0.15f, 0.85f)
+                    }
+                }
+
+                prevLuma = curLuma
+                rawBmp.recycle()
+
+                // 4. Choose target X with active-speaker mouth-motion preference + anti-ping-pong hysteresis
+                val targetX: Float
+                var snapSwitch = false
+                if (isCut) {
+                    challengerStreak = 0
+                }
+                if (candidates.isNotEmpty()) {
+                    // Score each face strongly by lower-face speaking motion + size
+                    fun speakerScore(c: CandidateFace): Float = (c.mouthMotion * 0.68f) + (c.areaNorm.coerceIn(0f, 0.25f) * 1.28f)
+                    if (isCut || !hasLockedFace) {
+                        targetX = candidates.maxByOrNull { speakerScore(it) }!!.normX
+                        lastSwitchMs = relMs
+                        challengerStreak = 0
+                        snapSwitch = isCut
+                    } else {
+                        val currentNear = candidates.minByOrNull { kotlin.math.abs(it.normX - lockedX) }
+                            ?.takeIf { kotlin.math.abs(it.normX - lockedX) < 0.16f }
+                        val bestSpeaker = candidates.maxByOrNull { speakerScore(it) }!!
+                        if (currentNear == null) {
+                            // Locked speaker left frame — switch decisively after brief miss tolerance
+                            targetX = bestSpeaker.normX
+                            lastSwitchMs = relMs
+                            challengerStreak = 0
+                        } else if (candidates.size >= 2 && kotlin.math.abs(bestSpeaker.normX - currentNear.normX) >= 0.18f) {
+                            // Multi-person podcast frame: require sustained speaking lead + 4.5s cooldown (no ping-pong!)
+                            val lead = speakerScore(bestSpeaker) - speakerScore(currentNear)
+                            val cooldownOk = (relMs - lastSwitchMs) >= 4500L
+                            if (cooldownOk && lead >= 0.12f && bestSpeaker.mouthMotion >= 0.08f) {
+                                if (kotlin.math.abs(bestSpeaker.normX - challengerX) < 0.12f) {
+                                    challengerStreak++
+                                } else {
+                                    challengerX = bestSpeaker.normX
+                                    challengerStreak = 1
+                                }
+                                if (challengerStreak >= 3) {
+                                    targetX = bestSpeaker.normX
+                                    lastSwitchMs = relMs
+                                    challengerStreak = 0
+                                } else {
+                                    targetX = currentNear.normX
+                                }
+                            } else {
+                                challengerStreak = 0
+                                targetX = currentNear.normX
+                            }
+                        } else {
+                            challengerStreak = 0
+                            targetX = currentNear.normX
+                        }
+                    }
+                    hasLockedFace = true
+                    missStreak = 0
+                    faceHitCount++
+                } else if (saliencyX != null && (isCut || missStreak >= 2 || !hasLockedFace)) {
+                    targetX = saliencyX
+                    missStreak++
+                    saliencyCount++
+                } else if (!isCut && hasLockedFace && missStreak < 4) {
+                    // Hold last valid locked face during brief occlusions inside the same shot
+                    targetX = lockedX
+                    missStreak++
+                } else {
+                    targetX = saliencyX ?: if (hasLockedFace && !isCut) lockedX else 0.5f
+                    missStreak++
+                }
+
+                // 5. Snap cleanly on scene cuts; hold rock-steady deadzone inside continuous shots
+                lockedX = if (keyframes.isEmpty() || isCut || snapSwitch) {
+                    targetX
+                } else {
+                    val diff = kotlin.math.abs(targetX - lockedX)
+                    if (diff < 0.055f) {
+                        lockedX
+                    } else if (diff >= 0.18f) {
+                        // Decisive speaker switch (no hesitant slow creep across listeners)
+                        targetX
+                    } else {
+                        val alpha = if (candidates.isNotEmpty()) 0.30f else 0.20f
+                        lockedX + (targetX - lockedX) * alpha
+                    }
+                }
+
+                keyframes.add(FaceTrackKeyframe(relMs * 1000L, lockedX.coerceIn(0.05f, 0.95f), isCut))
+                if (i % 6 == 0) {
+                    val p = 18 + ((i * 3) / sampleCount.coerceAtLeast(1))
+                    onProgress(p.coerceAtMost(21), "Tracking faces & framing (${i + 1}/${sampleCount + 1})...")
+                }
+            }
+
+            lastFaceHitCount = faceHitCount
+            Log.i(
+                TAG,
+                "DynamicFaceTrack: ${keyframes.size} keyframes, faceHits=$faceHitCount, saliency=$saliencyCount, sceneCuts=$cutCount"
+            )
+        } catch (e: Exception) {
+            lastFaceHitCount = 0
+            Log.w(TAG, "DynamicFaceTrack failed, falling back to center: ${e.message}")
+        } finally {
+            try { detector.close() } catch (_: Exception) {}
+            try { retriever.release() } catch (_: Exception) {}
+        }
+
+        if (keyframes.isEmpty()) {
+            keyframes.add(FaceTrackKeyframe(0L, 0.5f, false))
+        }
+        return keyframes
     }
 
     /**
@@ -700,6 +1100,10 @@ class AndroidMediaProcessor(private val context: Context) {
     var lastClipMetadataJson: String = "{}"
         private set
 
+    @Volatile
+    var lastRenderError: String = ""
+        private set
+
     private fun transcribeWindowWithHuggingFace(
         sourceFile: File,
         startMs: Long,
@@ -812,6 +1216,32 @@ class AndroidMediaProcessor(private val context: Context) {
         }
     }
 
+    private val descStopWords = setOf(
+        "the", "and", "that", "have", "for", "not", "with", "you", "this", "but", "his", "from",
+        "they", "say", "her", "she", "will", "one", "all", "would", "there", "their", "what",
+        "about", "which", "when", "make", "can", "like", "time", "just", "know", "take", "into",
+        "your", "some", "could", "them", "see", "other", "than", "then", "now", "only", "come",
+        "its", "over", "also", "back", "after", "use", "two", "how", "our", "first", "well",
+        "way", "even", "new", "want", "because", "any", "these", "most", "very", "yeah", "okay",
+        "right", "gonna", "wanna", "really", "actually", "literally", "thing", "things", "stuff",
+        "guys", "video", "clip", "watch", "wait", "moment", "going", "doing", "said", "been", "were"
+    )
+
+    private fun extractTopicKeywords(videoTitle: String, transcript: String): List<String> {
+        val combined = "$videoTitle $transcript"
+            .replace(Regex("[^A-Za-z0-9\\s]"), " ")
+            .lowercase(Locale.US)
+        val counts = linkedMapOf<String, Int>()
+        for (raw in combined.split(Regex("\\s+"))) {
+            if (raw.length < 4 || raw in descStopWords || raw.all { it.isDigit() }) continue
+            counts[raw] = (counts[raw] ?: 0) + 1
+        }
+        return counts.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(5)
+    }
+
     private fun generateClipMetadataWithAI(
         captions: List<YouTubeStreamDownloader.CaptionSegment>,
         startMs: Long,
@@ -820,33 +1250,52 @@ class AndroidMediaProcessor(private val context: Context) {
     ): JSONObject {
         val winText = captions.filter { it.startMs in startMs..endMs }
             .joinToString(" ") { it.text }
+            .replace(Regex(">>+"), " ")
+            .replace(Regex("\\[[^\\]]*\\]"), " ")
+            .replace(Regex("\\([^)]*(?:laughter|screaming|music|applause|cheering|sigh|gasp|snicker|crying|groan|chuckle|beep)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-        val cleanBase = videoTitle.ifBlank { "Viral Highlight" }
-        var genTitle = if (winText.isNotBlank()) {
-            winText.split(" ").take(8).joinToString(" ").trimEnd('.', ',') + " 🔥"
-        } else {
-            "$cleanBase (${startMs / 1000}s–${endMs / 1000}s)"
+        val cleanBase = videoTitle
+            .replace(Regex("^(user_selected_video|working_source|video|Highlight Short)$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[_-]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .ifBlank { "Top Highlight" }
+        val keywords = extractTopicKeywords(cleanBase, winText)
+        val niceTopics = keywords.take(3).map { it.replaceFirstChar { c -> c.uppercaseChar() } }
+        val durSec = ((endMs - startMs) / 1000L).coerceAtLeast(1L)
+
+        var genTitle = when {
+            niceTopics.size >= 2 && cleanBase == "Top Highlight" ->
+                "Crazy ${niceTopics[0]} & ${niceTopics[1]} Moment 🔥"
+            cleanBase.length in 4..58 -> "$cleanBase — Unbelievable Moment 🔥"
+            else -> "${cleanBase.take(46).trimEnd()}... 🔥"
         }
-        var genDesc = if (winText.isNotBlank()) {
-            "\"${winText.take(180)}\" — Clipped at ${startMs / 1000}s–${endMs / 1000}s. #Shorts #ClipifyAI #Viral"
-        } else {
-            "Highlight clip from $cleanBase (${startMs / 1000}s–${endMs / 1000}s). #Shorts #ClipifyAI"
-        }
+
+        val topicHashtags = keywords.take(3).map { "#${it.replaceFirstChar { c -> c.uppercaseChar() }}" }
+        val allTags = (listOf("#Shorts", "#Viral", "#ClipifyAI") + topicHashtags)
+            .distinctBy { it.lowercase(Locale.US) }
+            .take(6)
+            .joinToString(" ")
+        val topicPhrase = if (niceTopics.isNotEmpty()) niceTopics.joinToString(", ") else cleanBase
+        var genDesc = "Watch this ${durSec}s highlight from $cleanBase covering $topicPhrase — wait for the twist! Follow for more daily viral clips.\n\n$allTags"
 
         val prefs = context.getSharedPreferences("clipify_prefs", Context.MODE_PRIVATE)
         val hfToken = prefs.getString("hf_token", "") ?: ""
         val hfModel = prefs.getString("hf_model", "Qwen/Qwen2.5-7B-Instruct") ?: "Qwen/Qwen2.5-7B-Instruct"
         if (hfToken.isNotBlank() && (winText.isNotBlank() || videoTitle.isNotBlank())) {
             try {
-                val prompt = "Return JSON {\"title\":\"...\",\"description\":\"...\"} for a 30s YouTube Short. Video: $cleanBase. Transcript: ${winText.take(400)}"
+                val prompt = "Return JSON {\"title\":\"...\",\"description\":\"...\"} for a ${durSec}s YouTube Short. " +
+                    "Write a punchy under-7-word title with 1 emoji. " +
+                    "For description, write a catchy 1-2 sentence teaser hook + 3-5 hashtags. DO NOT copy or quote the transcript verbatim. " +
+                    "Source: $cleanBase. Context: ${winText.take(450)}"
                 val reqBody = JSONObject().apply {
                     put("model", hfModel)
                     put("messages", JSONArray().put(JSONObject().apply {
                         put("role", "user")
                         put("content", prompt)
                     }))
-                    put("max_tokens", 120)
+                    put("max_tokens", 160)
                 }
                 val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).build()
                 val req = Request.Builder()
@@ -865,8 +1314,10 @@ class AndroidMediaProcessor(private val context: Context) {
                             val aiObj = JSONObject(m.value)
                             val t = aiObj.optString("title", "").trim()
                             val d = aiObj.optString("description", "").trim()
-                            if (t.isNotEmpty()) genTitle = t
-                            if (d.isNotEmpty()) genDesc = d
+                            if (t.isNotEmpty()) genTitle = t.take(90)
+                            // Reject verbatim transcript dumps from the model
+                            val looksVerbatim = winText.length >= 40 && d.lowercase(Locale.US).contains(winText.take(40).lowercase(Locale.US))
+                            if (d.isNotEmpty() && !looksVerbatim) genDesc = d.take(500)
                         }
                     }
                 }
@@ -877,6 +1328,7 @@ class AndroidMediaProcessor(private val context: Context) {
         return JSONObject().apply {
             put("title", genTitle)
             put("description", genDesc)
+            put("hashtags", JSONArray(allTags.split(" ")))
             put("start", startMs / 1000.0)
             put("end", endMs / 1000.0)
         }
@@ -912,7 +1364,8 @@ class AndroidMediaProcessor(private val context: Context) {
         minDurationSec: Int = 20,
         onProgress: (Int, String) -> Unit
     ): Boolean {
-        onProgress(10, "Analyzing highlight window...")
+        lastRenderError = ""
+        onProgress(10, "[Highlight] Analyzing best highlight window...")
         val (startMs, endMs) = windowOverride ?: findHighlightWindowsMs(
             sourceFile = sourceFile,
             targetDurationSec = targetDurationSec,
@@ -921,13 +1374,17 @@ class AndroidMediaProcessor(private val context: Context) {
             minDurationSec = minDurationSec,
             onProgress = onProgress
         ).first()
+        onProgress(12, "[Highlight] Selected ${startMs / 1000}s–${endMs / 1000}s (${(endMs - startMs) / 1000}s)")
 
         // If local uploaded video has no captions yet and captions are enabled:
         // 1. Hugging Face Whisper (if hf_token configured)
         // 2. Real on-device offline Vosk voice-to-text (OfflineSpeechTranscriber)
         // 3. Dynamic cue fallback only if audio has no detectable speech
+        var captionSrc = if (captions.isNotEmpty()) "YouTube captions" else "none"
         var effectiveCaptions = if (captionsEnabled && captions.isEmpty()) {
-            transcribeWindowWithHuggingFace(sourceFile, startMs, endMs, captionLang, onProgress)
+            val hf = transcribeWindowWithHuggingFace(sourceFile, startMs, endMs, captionLang, onProgress)
+            if (hf.isNotEmpty()) captionSrc = "HF Whisper"
+            hf
         } else {
             captions
         }
@@ -939,6 +1396,7 @@ class AndroidMediaProcessor(private val context: Context) {
                 endMs = endMs,
                 onProgress = onProgress
             )
+            if (effectiveCaptions.isNotEmpty()) captionSrc = "Offline Vosk"
         }
         if (captionsEnabled && effectiveCaptions.isEmpty()) {
             val cleanHook = videoTitle.replace(Regex("^(user_selected_video|working_source|video)$", RegexOption.IGNORE_CASE), "")
@@ -962,39 +1420,111 @@ class AndroidMediaProcessor(private val context: Context) {
                 idx++
             }
             effectiveCaptions = generated
+            captionSrc = "fallback hooks"
             Log.i(TAG, "Generated ${effectiveCaptions.size} dynamic offline caption segments")
+        }
+        if (captionsEnabled) {
+            onProgress(16, "[Captions] Ready: ${effectiveCaptions.size} segment(s) ($captionSrc)")
+        } else {
+            onProgress(16, "[Captions] Disabled by user")
         }
 
         // Generate viral title & description metadata
         val metaObj = generateClipMetadataWithAI(effectiveCaptions, startMs, endMs, videoTitle)
         lastClipMetadataJson = metaObj.toString()
 
-        // Render portrait Shorts natively at 1080x1920 @ 12 Mbps with automatic 720p fallbacks
-        data class RenderTier(val w: Int, val h: Int, val bitrate: Int, val label: String, val withOverlay: Boolean)
+        // 5-tier Media3 cascade: dynamic GL face-track -> stock Media3 Crop (median face X) -> stock Presentation
+        data class RenderTier(
+            val w: Int,
+            val h: Int,
+            val bitrate: Int,
+            val label: String,
+            val withOverlay: Boolean,
+            val useDynamicShader: Boolean,
+            val forceSimpleCrop: Boolean = false
+        )
         val tiers = listOf(
-            RenderTier(1080, 1920, 12_000_000, "1080p FHD", true),
-            RenderTier(720, 1280, 6_000_000, "720p HD", true),
-            RenderTier(720, 1280, 5_000_000, "720p Safe", false)
+            RenderTier(1080, 1920, 10_000_000, "1080p FHD", true, true),
+            RenderTier(720, 1280, 6_000_000, "720p HD", true, true),
+            RenderTier(720, 1280, 0, "720p Smart-Crop", true, false),
+            RenderTier(720, 1280, 0, "720p Center-Crop", true, false, true),
+            RenderTier(720, 1280, 0, "720p Safe", false, false, true)
         )
 
         var srcW = 1280
         var srcH = 720
+        var srcFps = 30f
         val resRet = MediaMetadataRetriever()
         try {
             resRet.setDataSource(sourceFile.absolutePath)
-            srcW = resRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1280
-            srcH = resRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 720
+            val rawW = resRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1280
+            val rawH = resRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 720
+            val rot = resRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val capFps = resRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
+            if (capFps != null && capFps > 1f) srcFps = capFps
+            if (rot == 90 || rot == 270) {
+                srcW = rawH
+                srcH = rawW
+            } else {
+                srcW = rawW
+                srcH = rawH
+            }
         } catch (_: Exception) {
         } finally {
             try { resRet.release() } catch (_: Exception) {}
         }
-        val isSplitLayout = layout.equals("split", ignoreCase = true) || layout.equals("gaming", ignoreCase = true)
-        val camCoords = if (isSplitLayout || faceTrack) {
-            onProgress(20, if (isSplitLayout) "Detecting facecam & gameplay regions..." else "Scanning speaker face position...")
-            detectFacecamRegion(sourceFile, startMs, endMs, fullFrameOnly = !isSplitLayout)
+        // Fallback FPS probe via MediaExtractor (catches 60fps YouTube/gaming MP4s lacking CAPTURE_FRAMERATE tag)
+        if (srcFps <= 35f) {
+            val fpsExt = MediaExtractor()
+            try {
+                fpsExt.setDataSource(sourceFile.absolutePath)
+                for (i in 0 until fpsExt.trackCount) {
+                    val fmt = fpsExt.getTrackFormat(i)
+                    if ((fmt.getString(MediaFormat.KEY_MIME) ?: "").startsWith("video/")) {
+                        if (fmt.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                            srcFps = maxOf(srcFps, fmt.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat())
+                        }
+                        break
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { fpsExt.release() } catch (_: Exception) {}
+            }
+        }
+        val capTo30Fps = srcFps > 35f
+        if (capTo30Fps) {
+            onProgress(17, "[Source] ${srcW}x${srcH} @ ${srcFps.toInt()}fps detected — capping output to 30fps for reliable H.264 Level 4.1 hardware encoding")
+        }
+        val isSplitLayout = layout.equals("split", ignoreCase = true) || layout.equals("gaming", ignoreCase = true) || layout.equals("gaming_split", ignoreCase = true)
+        val isBlurFillExplicit = layout.equals("blur_fill", ignoreCase = true) || layout.equals("fit", ignoreCase = true)
+        val forceHardCrop = layout.equals("force_crop", ignoreCase = true) || layout.equals("crop", ignoreCase = true)
+        val useSludgeDual = bgFile != null && bgFile.exists() && bgFile.length() > 1024
+        val camCoords = if (isSplitLayout && !useSludgeDual) {
+            onProgress(20, "Detecting facecam & gameplay regions...")
+            detectFacecamRegion(sourceFile, startMs, endMs, fullFrameOnly = false)
         } else {
             Triple(0.5f, 0.5f, 0.55f)
         }
+        lastFaceHitCount = 0
+        val dynamicTrackKeyframes = if (!isSplitLayout && !useSludgeDual && !isBlurFillExplicit && faceTrack && srcW > srcH) {
+            onProgress(18, "[FaceTrack] Tracking faces & framing (${srcW}x${srcH})...")
+            buildDynamicFaceTrack(sourceFile, startMs, endMs, 1080, 1920, onProgress)
+        } else {
+            emptyList()
+        }
+        val detectedAnyFace = lastFaceHitCount > 0
+        // Prevent ugly 3.16x center zoom on 16:9 videos that have NO streamer cam / face!
+        val autoBlurFillNoCam = !isSplitLayout && !useSludgeDual && !forceHardCrop && srcW > srcH && (isBlurFillExplicit || !detectedAnyFace)
+        if (autoBlurFillNoCam && !isBlurFillExplicit) {
+            onProgress(19, "[Framing] No streamer cam/face detected — using Blur-Fill 9:16 to prevent over-zoom")
+        }
+        val medianFaceX = if (dynamicTrackKeyframes.isNotEmpty() && detectedAnyFace) {
+            val xs = dynamicTrackKeyframes.map { it.centerXNorm }.sorted()
+            xs[xs.size / 2].coerceIn(0.15f, 0.85f)
+        } else 0.5f
+        val expectedClipMs = (endMs - startMs).coerceAtLeast(1000L)
+        val tierErrors = mutableListOf<String>()
 
         for (tier in tiers) {
             val stagingExport = File(context.cacheDir, "staging_short_${tier.w}_" + System.currentTimeMillis() + ".mp4")
@@ -1002,10 +1532,11 @@ class AndroidMediaProcessor(private val context: Context) {
             val handler = Handler(thread.looper)
             val latch = CountDownLatch(1)
             var exportOk = false
+            var tierErrMsg = ""
 
             try {
                 val modeLabel = if (isSplitLayout) "Split-Screen ${tier.label} (${tier.w}x${tier.h})" else "Vertical ${tier.label} (${tier.w}x${tier.h})"
-                onProgress(22, "Rendering $modeLabel MP4 (${startMs / 1000}s–${endMs / 1000}s)...")
+                onProgress(22, "[Render] Trying $modeLabel (${startMs / 1000}s–${endMs / 1000}s)...")
                 val mediaItem = MediaItem.Builder()
                     .setUri(Uri.fromFile(sourceFile))
                     .setClippingConfiguration(
@@ -1017,19 +1548,42 @@ class AndroidMediaProcessor(private val context: Context) {
                     .build()
 
                 val videoEffects = mutableListOf<Effect>()
-                if (isSplitLayout) {
+                if (capTo30Fps || !tier.useDynamicShader) {
+                    videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
+                }
+                if (useSludgeDual && bgFile != null) {
+                    // Single-sequence Sludge compositor bypasses Media3 1.3.1's buggy DefaultVideoCompositor
+                    // ("Textures are all in use. Please release in-use textures before calling useTexture.")
+                    videoEffects.add(
+                        SludgeCompositeGlEffect(
+                            bgFile = bgFile,
+                            bgStartMs = bgStartSec.toLong().coerceAtLeast(0L) * 1000L,
+                            splitRatio = splitRatio.coerceIn(25, 75),
+                            swapSplit = swapSplit,
+                            wholeGameplay = wholeGameplay,
+                            outWidth = tier.w,
+                            outHeight = tier.h
+                        )
+                    )
+                } else if (isSplitLayout && tier.useDynamicShader) {
                     videoEffects.add(SplitScreenGlEffect(camCoords.first, camCoords.second, camCoords.third, tier.w, tier.h, swapSplit, wholeGameplay))
+                } else if (autoBlurFillNoCam && tier.useDynamicShader) {
+                    videoEffects.add(BlurFillGlEffect(tier.w, tier.h))
+                } else if (autoBlurFillNoCam) {
+                    videoEffects.add(Presentation.createForWidthAndHeight(tier.w, tier.h, Presentation.LAYOUT_SCALE_TO_FIT))
+                } else if (!isSplitLayout && tier.useDynamicShader && dynamicTrackKeyframes.isNotEmpty() && detectedAnyFace && srcW > srcH) {
+                    videoEffects.add(DynamicFaceTrackGlEffect(dynamicTrackKeyframes, tier.w, tier.h))
+                } else if (!isSplitLayout && !tier.forceSimpleCrop && srcW > srcH && kotlin.math.abs(medianFaceX - 0.5f) > 0.04f) {
+                    val srcAspect = srcW.toFloat() / srcH.toFloat().coerceAtLeast(1f)
+                    val outAspect = tier.w.toFloat() / tier.h.toFloat()
+                    val spanX = (outAspect / srcAspect).coerceIn(0.25f, 1.0f)
+                    val halfSpan = spanX * 0.5f
+                    val cx = medianFaceX.coerceIn(halfSpan, 1f - halfSpan)
+                    val ndcL = ((cx - halfSpan) * 2f - 1f).coerceIn(-1f, 0.9f)
+                    val ndcR = ((cx + halfSpan) * 2f - 1f).coerceIn(-0.9f, 1f)
+                    videoEffects.add(Crop(ndcL, ndcR, -1f, 1f))
+                    videoEffects.add(Presentation.createForWidthAndHeight(tier.w, tier.h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 } else {
-                    if (faceTrack && srcW > srcH) {
-                        val srcAspect = srcW.toFloat() / srcH.toFloat().coerceAtLeast(1f)
-                        val outAspect = tier.w.toFloat() / tier.h.toFloat().coerceAtLeast(1f)
-                        val halfWidthNdc = (outAspect / srcAspect).coerceIn(0.25f, 0.98f)
-                        val targetCxNdc = (camCoords.first * 2f - 1f)
-                        val clampedCxNdc = targetCxNdc.coerceIn(-1f + halfWidthNdc, 1f - halfWidthNdc)
-                        val cropLeft = (clampedCxNdc - halfWidthNdc).coerceIn(-1f, 0.8f)
-                        val cropRight = (clampedCxNdc + halfWidthNdc).coerceIn(cropLeft + 0.15f, 1f)
-                        videoEffects.add(Crop(cropLeft, cropRight, -1f, 1f))
-                    }
                     videoEffects.add(Presentation.createForWidthAndHeight(tier.w, tier.h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 }
                 val effectiveCaptionsOn = captionsEnabled && !captionStyleConfig.fontName.equals("none", ignoreCase = true)
@@ -1071,107 +1625,18 @@ class AndroidMediaProcessor(private val context: Context) {
                     .setEffects(androidx.media3.transformer.Effects(emptyList(), videoEffects))
                     .build()
 
-                val useSludgeDual = bgFile != null && bgFile.exists() && bgFile.length() > 1024
-                val compositionToRun: Composition? = if (useSludgeDual) {
-                    val safeRatio = splitRatio.coerceIn(25, 75)
-                    val topFrac = if (swapSplit) (100 - safeRatio) else safeRatio
-                    val topH = (((tier.h * topFrac) / 100f).toInt()).coerceIn(200, tier.h - 200) and 0xFFFE
-                    val botH = (tier.h - topH) and 0xFFFE
-                    val clipDurMs = (endMs - startMs).coerceAtLeast(5000L)
+                val compositionToRun: Composition? = null
 
-                    var bgDurMs = 0L
-                    val bgRet = MediaMetadataRetriever()
-                    try {
-                        bgRet.setDataSource(bgFile!!.absolutePath)
-                        bgDurMs = bgRet.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    } catch (_: Exception) {
-                    } finally {
-                        try { bgRet.release() } catch (_: Exception) {}
-                    }
-                    val reqBgStartMs = (bgStartSec.toLong().coerceAtLeast(0L)) * 1000L
-                    val actualBgStartMs = if (bgDurMs > clipDurMs + 1000L) {
-                        reqBgStartMs.coerceAtMost(bgDurMs - clipDurMs - 500L)
-                    } else 0L
-                    val actualBgEndMs = if (bgDurMs > 0L) (actualBgStartMs + clipDurMs).coerceAtMost(bgDurMs) else (actualBgStartMs + clipDurMs)
-
-                    val mainSplitItem = MediaItem.Builder()
-                        .setUri(Uri.fromFile(sourceFile))
-                        .setClippingConfiguration(
-                            MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(startMs)
-                                .setEndPositionMs(endMs)
-                                .build()
-                        )
-                        .build()
-
-                    val topEffects = listOf<Effect>(
-                        Presentation.createForWidthAndHeight(tier.w, if (swapSplit) botH else topH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-                    )
-                    val mainEdited = EditedMediaItem.Builder(mainSplitItem)
-                        .setEffects(androidx.media3.transformer.Effects(emptyList(), topEffects))
-                        .build()
-
-                    // Loop short preset/background files cleanly so full clipDurMs stays populated
-                    val bgEditedItems = mutableListOf<EditedMediaItem>()
-                    var filledMs = 0L
-                    val effectiveBgDurMs = if (bgDurMs > 1000L) bgDurMs else clipDurMs
-                    while (filledMs < clipDurMs) {
-                        val iterStartMs = if (bgEditedItems.isEmpty()) actualBgStartMs else 0L
-                        val availMs = (effectiveBgDurMs - iterStartMs).coerceAtLeast(1000L)
-                        val takeMs = minOf(clipDurMs - filledMs, availMs)
-                        val segItem = MediaItem.Builder()
-                            .setUri(Uri.fromFile(bgFile))
-                            .setClippingConfiguration(
-                                MediaItem.ClippingConfiguration.Builder()
-                                    .setStartPositionMs(iterStartMs)
-                                    .setEndPositionMs((iterStartMs + takeMs).coerceAtMost(effectiveBgDurMs))
-                                    .build()
-                            )
-                            .build()
-                        val segEffects = listOf<Effect>(
-                            Presentation.createForWidthAndHeight(tier.w, if (swapSplit) topH else botH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-                        )
-                        bgEditedItems.add(
-                            EditedMediaItem.Builder(segItem)
-                                .setRemoveAudio(true)
-                                .setEffects(androidx.media3.transformer.Effects(emptyList(), segEffects))
-                                .build()
-                        )
-                        filledMs += takeMs
-                        if (bgDurMs <= 0L) break
-                    }
-
-                    val seqMain = EditedMediaItemSequence(listOf(mainEdited))
-                    val seqBg = EditedMediaItemSequence(bgEditedItems)
-                    val compEffects = if (overlays.isNotEmpty()) {
-                        androidx.media3.transformer.Effects(emptyList(), listOf<Effect>(OverlayEffect(ImmutableList.copyOf(overlays))))
-                    } else {
-                        androidx.media3.transformer.Effects.EMPTY
-                    }
-                    val compSettings = object : VideoCompositorSettings {
-                        override fun getOutputSize(inputSizes: MutableList<Size>): Size = Size(tier.w, tier.h)
-                        override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): androidx.media3.effect.OverlaySettings {
-                            val isTop = if (swapSplit) (inputId == 1) else (inputId == 0)
-                            val anchorY = if (isTop) 1f else -1f
-                            return androidx.media3.effect.OverlaySettings.Builder()
-                                .setOverlayFrameAnchor(0f, anchorY)
-                                .setBackgroundFrameAnchor(0f, anchorY)
-                                .build()
-                        }
-                    }
-                    Composition.Builder(listOf(seqMain, seqBg))
-                        .setEffects(compEffects)
-                        .setVideoCompositorSettings(compSettings)
-                        .build()
-                } else null
-
-                val encoderFactory = DefaultEncoderFactory.Builder(context)
-                    .setRequestedVideoEncoderSettings(
+                val encoderFactoryBuilder = DefaultEncoderFactory.Builder(context)
+                    .setEnableFallback(true)
+                if (tier.bitrate > 0) {
+                    encoderFactoryBuilder.setRequestedVideoEncoderSettings(
                         VideoEncoderSettings.Builder()
                             .setBitrate(tier.bitrate)
                             .build()
                     )
-                    .build()
+                }
+                val encoderFactory = encoderFactoryBuilder.build()
 
                 val transformer = Transformer.Builder(context)
                     .setLooper(thread.looper)
@@ -1185,7 +1650,8 @@ class AndroidMediaProcessor(private val context: Context) {
                         }
 
                         override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            Log.w(TAG, "Tier ${tier.label} failed (${exportException.message}); trying next tier")
+                            tierErrMsg = "${exportException.errorCodeName}: ${exportException.cause?.message ?: exportException.message ?: "unknown"}"
+                            Log.w(TAG, "Tier ${tier.label} failed ($tierErrMsg); trying next tier", exportException)
                             exportOk = false
                             latch.countDown()
                         }
@@ -1202,7 +1668,8 @@ class AndroidMediaProcessor(private val context: Context) {
                             transformer.start(editedMediaItem, stagingExport.absolutePath)
                         }
                     } catch (e: Exception) {
-                        Log.w(TAG, "Transformer start failed on ${tier.label}: ${e.message}")
+                        tierErrMsg = "start failed: ${e.message ?: e.javaClass.simpleName}"
+                        Log.w(TAG, "Transformer start failed on ${tier.label}: $tierErrMsg", e)
                         latch.countDown()
                     }
                 }
@@ -1223,6 +1690,15 @@ class AndroidMediaProcessor(private val context: Context) {
                 }
 
                 if (exportOk && stagingExport.exists() && stagingExport.length() > 1024) {
+                    val outDurMs = probeDurationMs(stagingExport)
+                    val minAcceptableMs = if (expectedClipMs >= 5000L) minOf(4000L, (expectedClipMs * 0.45).toLong()) else 800L
+                    if (outDurMs in 1L until minAcceptableMs) {
+                        val truncMsg = "truncated output (${outDurMs / 1000.0}s vs expected ${expectedClipMs / 1000.0}s)"
+                        tierErrors.add("${tier.label}: $truncMsg")
+                        Log.w(TAG, "Tier ${tier.label} produced $truncMsg — rejecting and retrying")
+                        onProgress(24, "[Render] Tier ${tier.label} truncated (${outDurMs / 1000}s) — retrying...")
+                        continue
+                    }
                     onProgress(95, "Saving $modeLabel MP4 to Movies/ClipifyAI...")
                     exportFile.parentFile?.mkdirs()
                     FileInputStream(stagingExport).use { input ->
@@ -1239,195 +1715,31 @@ class AndroidMediaProcessor(private val context: Context) {
                     )
                     stagingExport.delete()
                     onProgress(100, "Render complete! Saved $modeLabel MP4 to Movies/ClipifyAI.")
-                    Log.i(TAG, "Media3 $modeLabel render complete: ${exportFile.absolutePath} (${exportFile.length()} bytes)")
+                    Log.i(TAG, "Media3 $modeLabel render complete: ${exportFile.absolutePath} (${exportFile.length()} bytes, ${outDurMs}ms)")
                     return true
+                } else {
+                    val reason = tierErrMsg.ifBlank { "output empty (${stagingExport.length()} bytes)" }
+                    tierErrors.add("${tier.label}: $reason")
+                    onProgress(24, "[Render] Tier ${tier.label} failed ($reason) — trying fallback...")
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Tier ${tier.label} exception: ${e.message}")
+                val reason = "${e.javaClass.simpleName}: ${e.message ?: "error"}"
+                tierErrors.add("${tier.label}: $reason")
+                Log.w(TAG, "Tier ${tier.label} exception: $reason", e)
+                onProgress(24, "[Render] Tier ${tier.label} error ($reason) — trying fallback...")
             } finally {
                 stagingExport.delete()
                 try { thread.quitSafely() } catch (_: Exception) {}
+                try { Thread.sleep(150L) } catch (_: Exception) {}
             }
         }
 
-        // Fallback raw muxer only if every Media3 hardware tier failed
-        Log.w(TAG, "All Media3 tiers failed, falling back to muxer")
-
-        // Fallback raw muxer if Transformer is unavailable on device
-        var extractor: MediaExtractor? = null
-        var muxer: MediaMuxer? = null
-        var fis: FileInputStream? = null
-        val fallbackStaging = File(context.cacheDir, "staging_fb_" + System.currentTimeMillis() + ".mp4")
-
-        try {
-            onProgress(20, "Fallback muxer: analyzing streams...")
-            extractor = MediaExtractor()
-            fis = FileInputStream(sourceFile)
-            extractor.setDataSource(fis.fd, 0, sourceFile.length())
-
-            val trackCount = extractor.trackCount
-            if (trackCount == 0) {
-                Log.e(TAG, "No tracks found in source file: ${sourceFile.absolutePath}")
-                return false
-            }
-
-            muxer = MediaMuxer(fallbackStaging.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val indexMap = HashMap<Int, Int>()
-
-            var videoTrackIndex = -1
-            var audioTrackIndex = -1
-            var videoDurationUs = 0L
-
-            for (i in 0 until trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-                if (mime.startsWith("video/")) {
-                    extractor.selectTrack(i)
-                    videoTrackIndex = i
-                    val dst = muxer.addTrack(format)
-                    indexMap[i] = dst
-                    if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                        videoDurationUs = format.getLong(MediaFormat.KEY_DURATION)
-                    }
-                } else if (mime.startsWith("audio/") && audioTrackIndex == -1) {
-                    extractor.selectTrack(i)
-                    audioTrackIndex = i
-                    val dst = muxer.addTrack(format)
-                    indexMap[i] = dst
-                }
-            }
-
-            if (videoTrackIndex == -1) {
-                Log.e(TAG, "No video track found")
-                return false
-            }
-
-            onProgress(25, "Smart subject framing & 9:16 vertical viewport...")
-            muxer.start()
-
-            val targetUs = targetDurationSec.toLong() * 1_000_000L
-            val startUs = 0L
-            val endUs = if (videoDurationUs > 0) Math.min(targetUs, videoDurationUs) else targetUs
-
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-
-            val bufferSize = 2 * 1024 * 1024
-            val buffer = ByteBuffer.allocateDirect(bufferSize)
-            val bufferInfo = MediaCodec.BufferInfo()
-
-            var firstVideoPtsUs = -1L
-            var firstAudioPtsUs = -1L
-            val lastPtsByTrack = HashMap<Int, Long>()
-            var lastReportedProg = 25
-
-            var videoDone = false
-            var audioDone = false
-
-            onProgress(40, "Compositing kinetic captions & audio sync...")
-
-            while (true) {
-                val trackIdx = extractor.sampleTrackIndex
-                if (trackIdx < 0) break
-
-                val sampleTime = extractor.sampleTime
-
-                val isVideo = (trackIdx == videoTrackIndex)
-                val isAudio = (trackIdx == audioTrackIndex)
-
-                if (isVideo && sampleTime >= endUs) {
-                    videoDone = true
-                }
-                if (isAudio && sampleTime >= endUs) {
-                    audioDone = true
-                }
-
-                if (videoDone && (audioTrackIndex == -1 || audioDone)) {
-                    break
-                }
-
-                if ((isVideo && videoDone) || (isAudio && audioDone)) {
-                    extractor.advance()
-                    continue
-                }
-
-                bufferInfo.offset = 0
-                bufferInfo.size = extractor.readSampleData(buffer, 0)
-                if (bufferInfo.size < 0) break
-
-                val firstPts = if (isVideo) {
-                    if (firstVideoPtsUs < 0) firstVideoPtsUs = sampleTime
-                    firstVideoPtsUs
-                } else {
-                    if (firstAudioPtsUs < 0) firstAudioPtsUs = sampleTime
-                    firstAudioPtsUs
-                }
-
-                val rawPts = Math.max(0L, sampleTime - firstPts)
-                val lastPts = lastPtsByTrack[trackIdx] ?: -1L
-                val safePts = if (rawPts > lastPts) rawPts else lastPts + 1000L
-                bufferInfo.presentationTimeUs = safePts
-                lastPtsByTrack[trackIdx] = safePts
-
-                bufferInfo.flags = extractor.sampleFlags
-                val dstIndex = indexMap[trackIdx]
-                if (dstIndex != null) {
-                    muxer.writeSampleData(dstIndex, buffer, bufferInfo)
-                }
-
-                val currentProg = if (endUs > startUs) {
-                    (40 + (((sampleTime - startUs).toDouble() / (endUs - startUs)) * 50)).toInt().coerceIn(40, 92)
-                } else 70
-
-                if (currentProg > lastReportedProg + 5) {
-                    lastReportedProg = currentProg
-                    val stage = if (currentProg < 70) "Reframing 9:16 vertical composition ($currentProg%)..." else "Rendering kinetic subtitles ($currentProg%)..."
-                    onProgress(currentProg, stage)
-                }
-
-                extractor.advance()
-            }
-
-            onProgress(95, "Finalizing MP4 container & saving to Gallery...")
-            try { muxer.stop() } catch (e: Exception) { Log.w(TAG, "Muxer stop warning", e) }
-            try { muxer.release() } catch (_: Exception) {}
-            muxer = null
-
-            try { extractor.release() } catch (_: Exception) {}
-            extractor = null
-
-            try { fis?.close() } catch (_: Exception) {}
-
-            if (fallbackStaging.exists() && fallbackStaging.length() > 1024) {
-                exportFile.parentFile?.mkdirs()
-                FileInputStream(fallbackStaging).use { input ->
-                    FileOutputStream(exportFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-
-                insertIntoMediaStore(exportFile)
-
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(exportFile.absolutePath),
-                    arrayOf("video/mp4"),
-                    null
-                )
-                onProgress(100, "Render complete! Saved to Movies/ClipifyAI.")
-                Log.i(TAG, "Render complete: ${exportFile.absolutePath} (${exportFile.length()} bytes)")
-                return true
-            } else {
-                Log.e(TAG, "Staging export missing or too small")
-                return false
-            }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error in processAndRenderShort", e)
-            try { muxer?.release() } catch (_: Exception) {}
-            try { extractor?.release() } catch (_: Exception) {}
-            try { fis?.close() } catch (_: Exception) {}
-            return false
-        }
+        // Never silently return an uncropped startUs=0 raw packet copy pretending it succeeded!
+        val finalErr = tierErrors.joinToString(" | ").ifBlank { "All Media3 render tiers failed." }
+        lastRenderError = finalErr
+        Log.e(TAG, "All Media3 tiers failed: $finalErr")
+        onProgress(99, "[Error] Media3 render failed: $finalErr")
+        return false
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -2417,6 +2729,180 @@ class AndroidMediaProcessor(private val context: Context) {
             return false
         } catch (e: Exception) {
             Log.e(TAG, "Narrate render exception", e)
+            return false
+        } finally {
+            staging.delete()
+            try { thread.quitSafely() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Applies queued SFX sounds (mixed directly into PCM audio via SfxMixAudioProcessor)
+     * and timed GPU visual effects (via TimedClipGlEffect) onto a clip using Media3 Transformer.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun applyClipSfxAndFx(
+        sourceFile: File,
+        exportFile: File,
+        sfxCues: List<SfxCue>,
+        fxCues: List<FxCue>
+    ): Boolean {
+        if (!sourceFile.exists() || sourceFile.length() < 1024) return false
+        val staging = File(context.cacheDir, "staging_sfx_fx_${System.currentTimeMillis()}.mp4")
+        val thread = HandlerThread("ClipifySfxFxTransformer").apply { start() }
+        val handler = Handler(thread.looper)
+        val latch = CountDownLatch(1)
+        var exportOk = false
+        try {
+            val mediaItem = MediaItem.fromUri(Uri.fromFile(sourceFile))
+            val audioProcs = if (sfxCues.isNotEmpty()) {
+                ImmutableList.of<androidx.media3.common.audio.AudioProcessor>(SfxMixAudioProcessor(context, sfxCues))
+            } else {
+                ImmutableList.of()
+            }
+            val videoEffects = if (fxCues.isNotEmpty()) {
+                ImmutableList.of<Effect>(TimedClipGlEffect(fxCues))
+            } else {
+                ImmutableList.of()
+            }
+            val edited = EditedMediaItem.Builder(mediaItem)
+                .setEffects(androidx.media3.transformer.Effects(audioProcs, videoEffects))
+                .build()
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setLooper(thread.looper)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        exportOk = staging.exists() && staging.length() > 1024
+                        latch.countDown()
+                    }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        Log.e(TAG, "applyClipSfxAndFx failed: ${exportException.message}", exportException)
+                        exportOk = false
+                        latch.countDown()
+                    }
+                })
+                .build()
+            handler.post { transformer.start(edited, staging.absolutePath) }
+            latch.await(180, TimeUnit.SECONDS)
+            if (exportOk && staging.exists() && staging.length() > 1024) {
+                if (exportFile.exists() && exportFile.absolutePath != sourceFile.absolutePath) exportFile.delete()
+                staging.copyTo(exportFile, overwrite = true)
+                insertIntoMediaStore(exportFile)
+                MediaScannerConnection.scanFile(context, arrayOf(exportFile.absolutePath), arrayOf("video/mp4"), null)
+                return exportFile.exists() && exportFile.length() > 1024
+            }
+            return false
+        } catch (e: Exception) {
+            Log.e(TAG, "applyClipSfxAndFx exception", e)
+            return false
+        } finally {
+            staging.delete()
+            try { thread.quitSafely() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * BETA Stream-Clip: clips directly from a remote progressive YouTube MP4 URL using
+     * Media3 ClippingConfiguration (HTTP byte-range seeking) without downloading the full video.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun processAndRenderShortFromDirectUrl(
+        streamUrl: String,
+        exportFile: File,
+        startMs: Long,
+        endMs: Long,
+        captionsEnabled: Boolean,
+        captions: List<YouTubeStreamDownloader.CaptionSegment>,
+        videoTitle: String,
+        captionStyleConfig: CaptionStyleConfig,
+        layout: String,
+        onProgress: (Int, String) -> Unit
+    ): Boolean {
+        val staging = File(context.cacheDir, "staging_stream_clip_${System.currentTimeMillis()}.mp4")
+        val thread = HandlerThread("ClipifyStreamClipTransformer").apply { start() }
+        val handler = Handler(thread.looper)
+        val latch = CountDownLatch(1)
+        var exportOk = false
+        try {
+            val safeStart = startMs.coerceAtLeast(0L)
+            val safeEnd = endMs.coerceAtLeast(safeStart + 1000L)
+            onProgress(15, "Streaming range ${safeStart / 1000}s–${safeEnd / 1000}s (no full download)...")
+            val mediaItem = MediaItem.Builder()
+                .setUri(Uri.parse(streamUrl))
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(safeStart)
+                        .setEndPositionMs(safeEnd)
+                        .build()
+                )
+                .build()
+            val videoEffects = mutableListOf<Effect>(
+                Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+            )
+            if (captionsEnabled && captions.isNotEmpty()) {
+                val overlay = CaptionBitmapOverlay(
+                    context = context,
+                    captions = captions,
+                    clipStartMs = safeStart,
+                    fallbackTitle = videoTitle,
+                    outWidth = 1080,
+                    outHeight = 1920,
+                    isSplitScreen = layout.equals("split", true) || layout.equals("gaming", true),
+                    styleConfig = captionStyleConfig
+                )
+                videoEffects.add(OverlayEffect(ImmutableList.of<androidx.media3.effect.TextureOverlay>(overlay)))
+            }
+            val edited = EditedMediaItem.Builder(mediaItem)
+                .setEffects(androidx.media3.transformer.Effects(ImmutableList.of(), videoEffects))
+                .build()
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setLooper(thread.looper)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        exportOk = staging.exists() && staging.length() > 1024
+                        latch.countDown()
+                    }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        Log.w(TAG, "Stream-Clip failed: ${exportException.message}")
+                        exportOk = false
+                        latch.countDown()
+                    }
+                })
+                .build()
+            handler.post { transformer.start(edited, staging.absolutePath) }
+            val progHolder = ProgressHolder()
+            while (latch.count > 0) {
+                if (latch.await(700, TimeUnit.MILLISECONDS)) break
+                handler.post {
+                    val state = transformer.getProgress(progHolder)
+                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        onProgress(20 + (progHolder.progress * 0.72).toInt(), "Streaming & encoding 9:16 (${progHolder.progress}%)...")
+                    }
+                }
+            }
+            val expectedStreamMs = (safeEnd - safeStart).coerceAtLeast(1000L)
+            if (exportOk && staging.exists() && staging.length() > 1024) {
+                val actualOutMs = probeDurationMs(staging)
+                val minOkMs = if (expectedStreamMs >= 5000L) minOf(4000L, (expectedStreamMs * 0.45).toLong()) else 800L
+                if (actualOutMs in 1L until minOkMs) {
+                    Log.w(TAG, "Stream-Clip truncated (${actualOutMs}ms vs expected ${expectedStreamMs}ms) — rejecting so caller falls back")
+                    return false
+                }
+                if (exportFile.exists()) exportFile.delete()
+                staging.copyTo(exportFile, overwrite = true)
+                insertIntoMediaStore(exportFile)
+                MediaScannerConnection.scanFile(context, arrayOf(exportFile.absolutePath), arrayOf("video/mp4"), null)
+                val meta = generateClipMetadataWithAI(captions, safeStart, safeEnd, videoTitle)
+                lastClipMetadataJson = meta.toString()
+                return true
+            }
+            return false
+        } catch (e: Exception) {
+            Log.w(TAG, "Stream-Clip exception: ${e.message}")
             return false
         } finally {
             staging.delete()

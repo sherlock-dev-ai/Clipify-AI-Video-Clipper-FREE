@@ -415,7 +415,10 @@ class MainActivity : AppCompatActivity() {
                     val queuedPurpose = pendingAdShowPurpose
                     if (queuedPurpose != null) {
                         pendingAdShowPurpose = null
-                        if (queuedPurpose == "generate" && loadAdError.code == 3) {
+                        if (queuedPurpose == "generate") {
+                            // Server-gated fallback via GET /api/ad-status for ANY AdMob load failure
+                            // (including code 0 "Unable to obtain a JavascriptEngine.", code 2 network, code 3 no fill).
+                            // Blocked cleanly whenever ad_fallback_enabled is false or offline.
                             checkServerAdFallbackAndFinish(queuedPurpose, detail)
                         } else {
                             notifyAdMobRewardResult(queuedPurpose, false, detail)
@@ -458,7 +461,12 @@ class MainActivity : AppCompatActivity() {
             override fun onAdFailedToShowFullScreenContent(adError: com.google.android.gms.ads.AdError) {
                 rewardedAd = null
                 preloadRewardedAd()
-                notifyAdMobRewardResult(purpose, false, "Could not display ad (code ${adError.code}): ${adError.message}")
+                val errDetail = "Could not display ad (code ${adError.code}): ${adError.message}"
+                if (purpose == "generate") {
+                    checkServerAdFallbackAndFinish(purpose, errDetail)
+                } else {
+                    notifyAdMobRewardResult(purpose, false, errDetail)
+                }
             }
         }
         ad.show(this) { _ ->
@@ -3724,6 +3732,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setVipAccessFlag(isVip: Boolean) {
+            getSharedPreferences("clipify_vip_prefs", MODE_PRIVATE)
+                .edit()
+                .putBoolean("vip_authorized", isVip)
+                .apply()
+            if (!isVip && getAppIcon() != "default") {
+                setAppIconInternal("default")
+            }
+        }
+
+        private fun isVipAuthorizedNative(): Boolean {
+            return getSharedPreferences("clipify_vip_prefs", MODE_PRIVATE)
+                .getBoolean("vip_authorized", false)
+        }
+
+        @JavascriptInterface
         fun getAppIcon(): String {
             val prefs = getSharedPreferences("clipify_vip_prefs", MODE_PRIVATE)
             return prefs.getString("app_icon", "default") ?: "default"
@@ -3731,6 +3755,17 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setAppIcon(iconKey: String): Boolean {
+            val chosen = iconKey.trim().lowercase(Locale.US)
+            if (chosen != "default" && !isVipAuthorizedNative()) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "VIP membership required to change app icon.", Toast.LENGTH_SHORT).show()
+                }
+                return false
+            }
+            return setAppIconInternal(chosen)
+        }
+
+        private fun setAppIconInternal(iconKey: String): Boolean {
             val aliases = mapOf(
                 "default" to "dev.sherlock.clipifyai.MainActivityAliasDefault",
                 "gold" to "dev.sherlock.clipifyai.MainActivityAliasGold",
@@ -3764,6 +3799,12 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun pinCustomAppIconShortcut(dataUrl: String, label: String): Boolean {
+            if (!isVipAuthorizedNative()) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "VIP membership required to customize app icon or name.", Toast.LENGTH_SHORT).show()
+                }
+                return false
+            }
             return try {
                 val b64 = if (dataUrl.contains(",")) dataUrl.substringAfter(",") else dataUrl
                 val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)

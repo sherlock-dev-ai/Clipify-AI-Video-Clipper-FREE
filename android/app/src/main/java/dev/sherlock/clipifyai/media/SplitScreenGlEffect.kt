@@ -22,11 +22,12 @@ class SplitScreenGlEffect(
     private val camZoom: Float = 0.55f,
     private val outWidth: Int = 1080,
     private val outHeight: Int = 1920,
-    private val swapSplit: Boolean = false
+    private val swapSplit: Boolean = false,
+    private val wholeGameplay: Boolean = false
 ) : GlEffect {
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
-        return SplitScreenShaderProgram(useHdr, camCenterX, camCenterY, camZoom.coerceIn(0.25f, 0.75f), outWidth, outHeight, swapSplit)
+        return SplitScreenShaderProgram(useHdr, camCenterX, camCenterY, camZoom.coerceIn(0.25f, 0.75f), outWidth, outHeight, swapSplit, wholeGameplay)
     }
 
     private class SplitScreenShaderProgram(
@@ -36,8 +37,9 @@ class SplitScreenGlEffect(
         private val camZoom: Float,
         private val outWidth: Int,
         private val outHeight: Int,
-        private val swapSplit: Boolean
-    ) : BaseGlShaderProgram(useHdr, 1) {
+        private val swapSplit: Boolean,
+        private val wholeGameplay: Boolean
+    ) : BaseGlShaderProgram(useHdr, 2) {
 
         private var glProgram: GlProgram? = null
         private var srcWidth = 1280
@@ -74,6 +76,7 @@ class SplitScreenGlEffect(
                 program.setFloatUniform("uTexelX", 1.0f / srcWidth.toFloat())
                 program.setFloatUniform("uTexelY", 1.0f / srcHeight.toFloat())
                 program.setFloatUniform("uSwapSplit", if (swapSplit) 1.0f else 0.0f)
+        program.setFloatUniform("uWholeGameplay", if (wholeGameplay) 1.0f else 0.0f)
                 program.bindAttributesAndUniforms()
                 GLES20.glClearColor(0.04f, 0.04f, 0.07f, 1.0f)
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -111,6 +114,7 @@ class SplitScreenGlEffect(
                 uniform float uTexelX;
                 uniform float uTexelY;
                 uniform float uSwapSplit;
+                uniform float uWholeGameplay;
                 varying vec2 vTexCoords;
 
                 vec4 sampleSharpened(vec2 uv, float amount) {
@@ -132,26 +136,37 @@ class SplitScreenGlEffect(
                     bool isGamePanel = (uSwapSplit > 0.5) ? (vTexCoords.y < 0.5) : (vTexCoords.y >= 0.5);
 
                     if (isGamePanel) {
-                        // GAMEPLAY PANEL: Edge-to-edge cover-crop gameplay (avoid duplicating corner webcam)
-                        float sx;
-                        float sy;
-                        if (uSrcAspect >= panelAspect) {
-                            float spanX = panelAspect / uSrcAspect;
-                            float gameCenterX = 0.5;
-                            if (uCamX < 0.28) {
-                                gameCenterX = 0.56;
-                            } else if (uCamX > 0.72) {
-                                gameCenterX = 0.44;
+                        if (uWholeGameplay > 0.5 && uSrcAspect >= panelAspect) {
+                            // Whole 16:9 gameplay fit horizontally without cropping left/right edges
+                            float fitScaleY = panelAspect / uSrcAspect;
+                            float syFit = 0.5 + (localY - 0.5) / fitScaleY;
+                            if (syFit < 0.0 || syFit > 1.0) {
+                                gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                            } else {
+                                gl_FragColor = sampleSharpened(vec2(localX, syFit), 0.45);
                             }
-                            gameCenterX = clamp(gameCenterX, spanX * 0.5, 1.0 - spanX * 0.5);
-                            sx = gameCenterX + (localX - 0.5) * spanX;
-                            sy = localY;
                         } else {
-                            float spanY = uSrcAspect / panelAspect;
-                            sx = localX;
-                            sy = 0.5 + (localY - 0.5) * spanY;
+                            // GAMEPLAY PANEL: Edge-to-edge cover-crop gameplay (avoid duplicating corner webcam)
+                            float sx;
+                            float sy;
+                            if (uSrcAspect >= panelAspect) {
+                                float spanX = panelAspect / uSrcAspect;
+                                float gameCenterX = 0.5;
+                                if (uCamX < 0.28) {
+                                    gameCenterX = 0.56;
+                                } else if (uCamX > 0.72) {
+                                    gameCenterX = 0.44;
+                                }
+                                gameCenterX = clamp(gameCenterX, spanX * 0.5, 1.0 - spanX * 0.5);
+                                sx = gameCenterX + (localX - 0.5) * spanX;
+                                sy = localY;
+                            } else {
+                                float spanY = uSrcAspect / panelAspect;
+                                sx = localX;
+                                sy = 0.5 + (localY - 0.5) * spanY;
+                            }
+                            gl_FragColor = sampleSharpened(vec2(sx, sy), 0.55);
                         }
-                        gl_FragColor = sampleSharpened(vec2(sx, sy), 0.55);
                     } else {
                         // CAMERA PANEL: Edge-to-edge facecam / reaction focus
                         float spanY = min(uCamZoom, 1.0);

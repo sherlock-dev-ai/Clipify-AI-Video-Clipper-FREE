@@ -221,9 +221,19 @@
     try {
       const role = String(localStorage.getItem('clipify_user_role_' + u) || '').toLowerCase();
       role.split(/[,;\s]+/).forEach(addRoleToken);
+      const bRaw = localStorage.getItem('clipify_user_badges_' + u);
+      if (bRaw) {
+        const bArr = JSON.parse(bRaw);
+        if (Array.isArray(bArr)) bArr.forEach(addRoleToken);
+      }
       if (isMe && myEmail) {
         const erole = String(localStorage.getItem('clipify_user_role_' + myEmail) || '').toLowerCase();
         erole.split(/[,;\s]+/).forEach(addRoleToken);
+        const ebRaw = localStorage.getItem('clipify_user_badges_' + myEmail);
+        if (ebRaw) {
+          const ebArr = JSON.parse(ebRaw);
+          if (Array.isArray(ebArr)) ebArr.forEach(addRoleToken);
+        }
       }
     } catch (_) {}
     try {

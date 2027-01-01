@@ -23,6 +23,27 @@
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  function getApiBase() {
+    const raw = (el('aivRemoteGpuInput')?.value || localStorage.getItem('clipify_aiv_pc_url_v1') || '').trim().replace(/\/+$/, '');
+    // Route /api/ai-video/* calls to the paired Windows PC when running on Android (or explicit PC URL set)
+    if (raw && (window.isAndroidApp || /^https?:\/\//i.test(raw))) return raw;
+    return '';
+  }
+
+  function buildAuthHeaders(extra = {}) {
+    const h = Object.assign({}, extra);
+    const tok = (el('aivPcTokenInput')?.value || sessionStorage.getItem('clipify_aiv_pc_token_v1') || '').trim();
+    if (tok && getApiBase()) h.Authorization = `Bearer ${tok}`;
+    return h;
+  }
+
+  function apiFetch(path, opts = {}) {
+    const base = getApiBase();
+    const url = path.startsWith('http') ? path : `${base}${path}`;
+    const headers = buildAuthHeaders(opts.headers || {});
+    return fetch(url, Object.assign({}, opts, { headers }));
+  }
+
   function fmtBytes(b) {
     const n = Number(b || 0);
     if (n >= 1e9) return `${(n / 1e9).toFixed(2)} GB`;
@@ -144,7 +165,7 @@
     if (btn) btn.disabled = true;
     addLog('[STEP]', `Planning ${count} shots with local Ollama...`);
     try {
-      const r = await fetch('/api/ai-video/shots/plan', {
+      const r = await apiFetch('/api/ai-video/shots/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, shot_count: count }),
@@ -172,7 +193,7 @@
     }
     addLog('[STEP]', 'Enhancing prompt...');
     try {
-      const r = await fetch('/api/ai-video/prompt/enhance', {
+      const r = await apiFetch('/api/ai-video/prompt/enhance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, aspect_ratio: (el('aivAspectSelect') && el('aivAspectSelect').value) || '9:16', mode: state.mode }),
@@ -232,7 +253,7 @@
     setStatus('[QUEUE]', 'Validating hardware & submitting...', 10);
     addLog(state.mode === 'cloud' ? '[CLOUD]' : '[LOCAL]', `Submitting ${payload.model_id}...`);
     try {
-      const r = await fetch('/api/ai-video/jobs', { method: 'POST', headers, body: JSON.stringify(payload) });
+      const r = await apiFetch('/api/ai-video/jobs', { method: 'POST', headers, body: JSON.stringify(payload) });
       const d = await r.json();
       if (!r.ok || !d.ok) {
         const msg = d.error || 'Cannot start AI video generation.';
@@ -256,7 +277,7 @@
     if (el('aivCancelBtn')) el('aivCancelBtn').disabled = false;
     const tick = async () => {
       try {
-        const r = await fetch(`/api/ai-video/jobs/${encodeURIComponent(jobId)}`);
+        const r = await apiFetch(`/api/ai-video/jobs/${encodeURIComponent(jobId)}`);
         if (!r.ok) return;
         const { job } = await r.json();
         if (!job) return;
@@ -277,14 +298,17 @@
             visual_prompt: s.error || s.remote_job_id || 'Completed clip',
           })));
         }
-        if (job.status === 'done' && job.video_url) {
+        const resolvedVideoUrl = job.video_url || (job.output_path ? `/api/ai-video/jobs/${encodeURIComponent(job.id)}/video` : '');
+        if (job.status === 'done' && resolvedVideoUrl) {
+          const base = getApiBase();
+          const absUrl = resolvedVideoUrl.startsWith('/api/') ? `${base}${resolvedVideoUrl}` : resolvedVideoUrl;
           const prev = el('aivOutputPreview');
-          if (prev) prev.innerHTML = `<video controls playsinline src="${esc(job.video_url)}"></video>`;
+          if (prev) prev.innerHTML = `<video controls playsinline src="${esc(absUrl)}"></video>`;
           if (el('aivDownloadBtn')) {
             el('aivDownloadBtn').disabled = false;
-            el('aivDownloadBtn').dataset.url = job.video_url.startsWith('/api/')
-              ? `${job.video_url}?download=1`
-              : `/api/ai-video/proxy-download?url=${encodeURIComponent(job.video_url)}`;
+            el('aivDownloadBtn').dataset.url = resolvedVideoUrl.startsWith('/api/')
+              ? `${absUrl}?download=1`
+              : `${base}/api/ai-video/proxy-download?url=${encodeURIComponent(absUrl)}`;
           }
           if (el('aivSendToShortsBtn')) el('aivSendToShortsBtn').disabled = false;
         }
@@ -651,7 +675,7 @@
     el('aivPlanShotsBtn')?.addEventListener('click', planShots);
     el('aivGenerateBtn')?.addEventListener('click', submitJob);
     el('aivCancelBtn')?.addEventListener('click', async () => {
-      if (state.activeJobId) await fetch(`/api/ai-video/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, { method: 'POST' });
+      if (state.activeJobId) await apiFetch(`/api/ai-video/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, { method: 'POST' });
     });
     el('aivDownloadBtn')?.addEventListener('click', () => {
       const u = el('aivDownloadBtn')?.dataset.url;
@@ -659,7 +683,7 @@
     });
     el('aivSendToShortsBtn')?.addEventListener('click', async () => {
       if (!state.activeJobId) return;
-      const r = await fetch(`/api/ai-video/jobs/${encodeURIComponent(state.activeJobId)}/send-to-shorts`, { method: 'POST' });
+      const r = await apiFetch(`/api/ai-video/jobs/${encodeURIComponent(state.activeJobId)}/send-to-shorts`, { method: 'POST' });
       if (r.ok) document.querySelector('[data-nav="stories"]')?.click();
     });
 

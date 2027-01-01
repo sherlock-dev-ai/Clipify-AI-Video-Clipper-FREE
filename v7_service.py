@@ -285,6 +285,17 @@ def unlock_admin_panel(
     return 200, {"ok": True, "unlocked": True, "username": who, "email": clean_email(admin_email), "user_id": str(admin_user_id or "").strip(), "valid_roles": list(VALID_ROLES)}
 
 
+def _parse_role_badges(raw: str) -> list[str]:
+    prio = {"admin": 4, "vip": 3, "bug_hunter": 2, "early_access": 1}
+    seen: list[str] = []
+    for part in str(raw or "").replace(";", ",").split(","):
+        k = part.strip().lower()
+        if k in prio and k not in seen:
+            seen.append(k)
+    seen.sort(key=lambda x: prio.get(x, 0), reverse=True)
+    return seen
+
+
 def list_privileged_roles(
     admin_username: str,
     platform_hdr: str,
@@ -305,11 +316,26 @@ def list_privileged_roles(
         try:
             rows = conn.execute(
                 "SELECT username, email, role, coins, updated_at, updated_by FROM user_roles "
-                "WHERE lower(role) IN ('admin', 'vip', 'bug_hunter', 'early_access') ORDER BY role DESC, username ASC"
+                "WHERE lower(role) != 'normal' AND trim(role) != '' ORDER BY role DESC, username ASC"
             ).fetchall()
-            users = [dict(r) for r in rows]
+            users = []
+            for r in rows:
+                d = dict(r)
+                badges = _parse_role_badges(d.get("role", ""))
+                if not badges:
+                    continue
+                d["badges"] = badges
+                d["role"] = badges[0]
+                users.append(d)
         finally:
             conn.close()
+    seen_u = {str(u.get("username") or "").lower() for u in users}
+    for owner in (
+        {"username": ADMIN_EMAIL, "email": ADMIN_EMAIL, "role": "admin", "badges": ["admin"], "protected": True, "coins": 0},
+        {"username": ADMIN_DISCORD_UID, "email": "", "role": "admin", "badges": ["admin"], "protected": True, "coins": 0},
+    ):
+        if owner["username"].lower() not in seen_u:
+            users.insert(0, owner)
     return 200, {"ok": True, "users": users}
 
 
@@ -355,8 +381,12 @@ def get_user_role(username: str, is_vip_legacy: bool = False, email: str = "", u
                 row = conn.execute("SELECT role FROM user_roles WHERE lower(email) = lower(?) OR lower(username) = lower(?)", (em, em)).fetchone()
             if not row and u:
                 row = conn.execute("SELECT role FROM user_roles WHERE lower(username) = lower(?) OR lower(email) = lower(?)", (u, u)).fetchone()
-            if row and str(row["role"]).lower() in ROLE_LIMITS_PER_HOUR:
-                return str(row["role"]).lower()
+            if row:
+                badges = _parse_role_badges(str(row["role"]))
+                if badges:
+                    return badges[0]
+                if str(row["role"]).lower() in ROLE_LIMITS_PER_HOUR:
+                    return str(row["role"]).lower()
         finally:
             conn.close()
     return "vip" if is_vip_legacy else "normal"
@@ -504,6 +534,7 @@ def assign_role(
     admin_email: str = "",
     target_email: str = "",
     admin_user_id: str = "",
+    action: str = "set",
 ) -> tuple[int, dict[str, Any]]:
     allowed, auth_ok = _admin_authorized_with_pw_or_email(
         admin_username, admin_password, platform_hdr, user_agent, admin_email, admin_user_id
@@ -518,21 +549,36 @@ def assign_role(
     target = clean_email(raw_target) if em and raw_target.lower() == em else clean_username(raw_target)
     if not target and em:
         target = em
-    role = str(new_role or "").strip().lower().replace(" ", "_")
+    role = str(new_role or "normal").strip().lower().replace(" ", "_")
+    act = str(action or "set").strip().lower()
     if not target:
         return 400, {"ok": False, "error": "Enter a valid username or Gmail address."}
+    if act == "revoke_all":
+        role = "normal"
     if role not in VALID_ROLES:
         return 400, {"ok": False, "error": f"Role must be one of: {', '.join(VALID_ROLES)}."}
 
     actor = clean_email(admin_email) or clean_username(admin_username) or ADMIN_EMAIL
-    cloud_synced = False
-    manifest_ok = _sync_roles_manifest_cloud(target, role)
-    cloud_synced = bool(manifest_ok)
-
+    prio = {"admin": 4, "vip": 3, "bug_hunter": 2, "early_access": 1, "normal": 0}
     now_ts = int(time.time())
+    badges: list[str] = []
     with _DB_LOCK:
         conn = _v7_conn()
         try:
+            row = conn.execute("SELECT role FROM user_roles WHERE username=?", (target,)).fetchone()
+            existing_raw = str(row["role"] or "") if row else ""
+            existing = [r.strip() for r in existing_raw.replace(";", ",").split(",") if r.strip() in VALID_ROLES and r.strip() != "normal"]
+            if act == "revoke_all" or (act == "set" and role == "normal"):
+                badges = []
+            elif act == "revoke":
+                badges = [b for b in existing if b != role]
+            elif act == "add":
+                badges = list(dict.fromkeys(existing + ([role] if role != "normal" else [])))
+            else:
+                badges = [role] if role != "normal" else []
+            badges.sort(key=lambda x: prio.get(x, 0), reverse=True)
+            stored_role = ",".join(badges) if badges else "normal"
+            primary_role = badges[0] if badges else "normal"
             conn.execute(
                 """INSERT INTO user_roles (username, email, role, coins, updated_at, updated_by)
                    VALUES (?, ?, ?, 5.0, ?, ?)
@@ -541,23 +587,26 @@ def assign_role(
                      role=excluded.role,
                      updated_at=excluded.updated_at,
                      updated_by=excluded.updated_by""",
-                (target, em, role, now_ts, actor),
+                (target, em, stored_role, now_ts, actor),
             )
             conn.execute(
                 "INSERT INTO admin_audit (admin_username, target_username, new_role, created_at) VALUES (?, ?, ?, ?)",
-                (actor, target, role, now_ts),
+                (actor, target, stored_role, now_ts),
             )
             conn.commit()
         finally:
             conn.close()
 
+    cloud_synced = bool(_sync_roles_manifest_cloud(target, primary_role))
+
     return 200, {
         "ok": True,
         "username": target,
         "email": em,
-        "role": role,
-        "role_label": ROLE_LABELS.get(role, role),
-        "limit_per_hour": ROLE_LIMITS_PER_HOUR[role],
+        "role": primary_role,
+        "badges": badges,
+        "role_label": ROLE_LABELS.get(primary_role, primary_role),
+        "limit_per_hour": ROLE_LIMITS_PER_HOUR[primary_role],
         "cloud_synced": cloud_synced,
     }
 
@@ -584,12 +633,27 @@ def lookup_user_role(
     if not target:
         return 400, {"ok": False, "error": "Username or Gmail required."}
     role = get_user_role(target, email=em)
+    badges: list[str] = []
+    with _DB_LOCK:
+        conn = _v7_conn()
+        try:
+            row = conn.execute(
+                "SELECT role FROM user_roles WHERE lower(username)=lower(?) OR (? != '' AND lower(email)=lower(?))",
+                (target, em, em),
+            ).fetchone()
+            if row:
+                badges = _parse_role_badges(str(row["role"]))
+        finally:
+            conn.close()
+    if role == "admin" and "admin" not in badges:
+        badges.insert(0, "admin")
     coins = get_user_coins(target)
     return 200, {
         "ok": True,
         "username": target,
         "email": em,
         "role": role,
+        "badges": badges,
         "role_label": ROLE_LABELS.get(role, role),
         "coins": coins,
         "limit_per_hour": ROLE_LIMITS_PER_HOUR.get(role),

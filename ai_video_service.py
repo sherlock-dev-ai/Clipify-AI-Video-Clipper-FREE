@@ -1153,7 +1153,33 @@ class CloudAgnesProvider(VideoProvider):
                 if vid_url:
                     log_fn("[READY]", f"Shot {shot_idx + 1} ready ({rid}).")
                     return {"shot": shot_idx + 1, "status": "done", "video_url": vid_url, "remote_job_id": rid}
-                return {"shot": shot_idx + 1, "status": "queued", "remote_job_id": rid, "error": "Accepted asynchronously; poll provider endpoint."}
+                if rid:
+                    # Poll async cloud job status up to ~120s instead of bailing out immediately
+                    poll_url = f"{base_url}/videos/{urllib.parse.quote(rid)}"
+                    log_fn("[QUEUE]", f"Shot {shot_idx + 1} accepted ({rid}); polling status...")
+                    poll_headers = {k: v for k, v in headers.items() if k.lower() != "content-type"}
+                    for _ in range(30):
+                        if cancel_event.is_set():
+                            return {"shot": shot_idx + 1, "status": "cancelled", "error": "Cancelled."}
+                        time.sleep(4.0)
+                        try:
+                            pr = requests.get(poll_url, headers=poll_headers, timeout=20)
+                            if not pr.ok:
+                                continue
+                            pd = pr.json() if "json" in pr.headers.get("content-type", "").lower() else {}
+                            st_val = str(pd.get("status") or pd.get("state") or "").lower()
+                            p_url = str(pd.get("video_url") or pd.get("url") or (pd.get("output") or {}).get("url") if isinstance(pd.get("output"), dict) else pd.get("video_url") or pd.get("url") or "")
+                            if p_url:
+                                log_fn("[READY]", f"Shot {shot_idx + 1} ready ({rid}).")
+                                return {"shot": shot_idx + 1, "status": "done", "video_url": p_url, "remote_job_id": rid}
+                            if st_val in ("failed", "error", "cancelled"):
+                                err_txt = str(pd.get("error") or f"Upstream status: {st_val}")
+                                log_fn("[ERR]", f"Shot {shot_idx + 1} failed: {err_txt}")
+                                return {"shot": shot_idx + 1, "status": "error", "remote_job_id": rid, "error": err_txt}
+                        except Exception:
+                            continue
+                    return {"shot": shot_idx + 1, "status": "queued", "remote_job_id": rid, "error": f"Still processing remotely (job {rid}). Check provider dashboard."}
+                return {"shot": shot_idx + 1, "status": "error", "error": "Cloud API returned neither video_url nor job id."}
             except requests.exceptions.RequestException as exc:
                 log_fn("[ERR]", f"Cloud error: {exc}")
                 return {"shot": shot_idx + 1, "status": "error", "error": str(exc)}
@@ -1216,11 +1242,52 @@ class OfflineWanProvider(VideoProvider):
             except Exception as exc:
                 return {"shot": shot_idx + 1, "status": "error", "error": f"Remote GPU failed: {exc}"}
 
-        return {
-            "shot": shot_idx + 1,
-            "status": "error",
-            "error": "Local Diffusers worker requires CUDA PyTorch + diffusers + accelerate installed with verified model weights.",
-        }
+        try:
+            import torch
+            from diffusers import DiffusionPipeline
+            from diffusers.utils import export_to_video
+
+            if not torch.cuda.is_available():
+                raise RuntimeError("CUDA GPU is not available in PyTorch.")
+            check = verify_wan_weights(req.model_id, req.local_model_path, req.quant_profile)
+            if check["status"] != "Ready" or not check.get("path"):
+                raise RuntimeError(f"Local weights not ready ({check['tag']}): {check['guidance']}")
+            out_dir = _ai_video_root() / "outputs"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out_file = out_dir / f"{req.job_id}_shot{shot_idx + 1}.mp4"
+            log_fn("[LOCAL]", f"Loading Diffusers pipeline from {check['path']}...")
+            pipe = DiffusionPipeline.from_pretrained(check["path"], torch_dtype=torch.bfloat16)
+            if req.vram_preset == "low_vram":
+                pipe.enable_model_cpu_offload()
+            else:
+                pipe = pipe.to("cuda")
+            ar_spec = next((a for a in ASPECT_RATIOS if a["id"] == req.aspect_ratio), ASPECT_RATIOS[0])
+            gen = torch.Generator(device="cuda").manual_seed(int(req.seed)) if req.seed is not None else None
+            num_frames = max(17, min(121, int(req.duration_sec * 16) + 1))
+            log_fn("[LOCAL]", f"Generating {num_frames} frames ({ar_spec['w']}x{ar_spec['h']}, {req.steps} steps)...")
+            result = pipe(
+                prompt=req.prompt,
+                negative_prompt=req.negative_prompt or None,
+                width=int(ar_spec["w"]),
+                height=int(ar_spec["h"]),
+                num_frames=num_frames,
+                num_inference_steps=int(req.steps),
+                guidance_scale=float(req.cfg),
+                generator=gen,
+            )
+            frames = result.frames[0]
+            export_to_video(frames, str(out_file), fps=16)
+            log_fn("[READY]", f"Shot {shot_idx + 1} saved to {out_file.name}")
+            return {
+                "shot": shot_idx + 1,
+                "status": "done",
+                "output_path": str(out_file),
+                "video_url": f"/api/ai-video/jobs/{req.job_id}/video",
+            }
+        except Exception as exc:
+            msg = f"Local Diffusers execution failed: {exc}"
+            log_fn("[ERR]", msg)
+            return {"shot": shot_idx + 1, "status": "error", "error": msg}
 
 
 def get_provider(mode: str) -> VideoProvider:
@@ -1284,6 +1351,8 @@ def _run_job(req: GenerationRequest, root: Path | None = None) -> None:
                 jobs[req.job_id]["updated_at"] = time.time()
                 _save_jobs(jobs, root)
 
+    st = "error"
+    done_cnt = 0
     with _LOCK:
         jobs = _load_jobs(root)
         if req.job_id in jobs:
